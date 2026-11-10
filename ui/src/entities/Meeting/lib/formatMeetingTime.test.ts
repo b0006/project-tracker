@@ -163,6 +163,33 @@ describe('a range across the viewer\'s midnight (R1 IN-02)', () => {
   })
 })
 
+describe('a row listed under another day than its start (R2 WR-03)', () => {
+  const late = (listedOn: string | undefined, end = '2026-11-12T21:30:00Z') =>
+    meetingTimeText(
+      formatMeetingTime('2026-11-12T20:30:00Z', {
+        viewerZone: 'Europe/Moscow',
+        organizerZone: 'Europe/Moscow',
+        endIso: end,
+        range: true,
+        weekday: false,
+        listedOn,
+      }),
+    )
+
+  it.each([
+    ['under its own day', '2026-11-12', '23:30–00:30 +1 day'],
+    ['under the next day, where it ends', '2026-11-13', 'Thu 23:30–00:30'],
+    ['with no list day', undefined, '23:30–00:30 +1 day'],
+  ])('%s', (_what, listedOn, out) => {
+    expect(late(listedOn)).toBe(out)
+  })
+
+  it('an end two days on still says +1 day relative to the start', () => {
+    // 23:30 Thu to 00:30 Sat cannot be listed on the Friday without a marker.
+    expect(late('2026-11-13', '2026-11-13T21:30:00Z')).toBe('Thu 23:30–00:30 +1 day')
+  })
+})
+
 describe('formatMeetingDate (U6)', () => {
   it('adds the year when it differs from the viewer’s current year', () => {
     expect(formatMeetingDate('2027-01-08T17:00:00Z', 'Europe/Moscow', '2026-11-12T08:00:00Z')).toBe(

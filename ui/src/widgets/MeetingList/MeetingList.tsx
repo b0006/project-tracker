@@ -42,16 +42,24 @@ const byStart = (a: MeetingOccurrence, b: MeetingOccurrence) =>
 /**
  * The occurrences by the day of their start in `zone`, each day sorted by start. The server
  * returns every occurrence that overlaps the window, so one that started on an earlier day and is
- * still on (a call across midnight) is put on today, where it sorts first; one that started
- * earlier and is over keeps its own day, which neither list shows (R1 WR-03).
+ * still on (a call across midnight) is put on today, where it sorts first, when today is a day
+ * the list shows (`showsToday`); one that started earlier and is over keeps its own day, which
+ * neither list shows (R1 WR-03). A week that does not hold today (the previous week opened just
+ * after midnight) keeps the running call on its start day (R2 IN-01).
  */
-const groupByDay = (occurrences: MeetingOccurrence[], zone: string, isLead: boolean, now: number) => {
+const groupByDay = (
+  occurrences: MeetingOccurrence[],
+  zone: string,
+  isLead: boolean,
+  now: number,
+  showsToday: boolean,
+) => {
   const today = dayKeyOf(now, zone)
   const days = new Map<string, MeetingOccurrence[]>()
   for (const occ of [...occurrences].sort(byStart)) {
     if (occ.status === 'skipped' && !isLead) continue
     const started = dayKeyOf(occ.start, zone)
-    const key = started < today && Date.parse(occ.end) > now ? today : started
+    const key = showsToday && started < today && Date.parse(occ.end) > now ? today : started
     const list = days.get(key)
     if (list) list.push(occ)
     else days.set(key, [occ])
@@ -74,7 +82,18 @@ const EmptyState = ({ heading, body, action }: { heading: string; body: ReactNod
 )
 
 /** The bordered box holding a day's rows, each row separated by a border (Contract 4). */
-const RowBox = ({ label, rows, props }: { label: string; rows: MeetingOccurrence[]; props: ListProps }) => {
+const RowBox = ({
+  label,
+  day,
+  rows,
+  props,
+}: {
+  label: string
+  /** The day key the rows are listed under. */
+  day: string
+  rows: MeetingOccurrence[]
+  props: ListProps
+}) => {
   const { token } = theme.useToken()
   return (
     <div
@@ -100,6 +119,7 @@ const RowBox = ({ label, rows, props }: { label: string; rows: MeetingOccurrence
             href={props.hrefOf(occ)}
             onOpen={props.onOpen}
             actionsSlot={props.renderActions?.(occ)}
+            listedOn={day}
           />
         </div>
       ))}
@@ -124,12 +144,12 @@ const DayHeading = ({ children, today }: { children: ReactNode; today?: boolean 
  */
 export const WeekList = ({ monday, ...props }: ListProps & { monday: string }) => {
   const { token } = theme.useToken()
-  const days = groupByDay(props.occurrences, props.viewerZone, props.isLead, props.now)
+  const today = dayKeyOf(props.now, props.viewerZone)
   const inWeek = Array.from({ length: 7 }, (_, i) => shiftDayKey(monday, i))
+  const days = groupByDay(props.occurrences, props.viewerZone, props.isLead, props.now, inWeek.includes(today))
   if (!inWeek.some((key) => days.has(key))) {
     return <EmptyState heading="No meetings this week." body={props.emptyBody} action={props.emptyAction} />
   }
-  const today = dayKeyOf(props.now, props.viewerZone)
   const year = wallParts(props.now, props.viewerZone).year
   return (
     <Flex vertical gap={24} style={{ minWidth: 0 }}>
@@ -141,7 +161,7 @@ export const WeekList = ({ monday, ...props }: ListProps & { monday: string }) =
             <Flex vertical gap={8}>
               <DayHeading today={key === today}>{label}</DayHeading>
               {rows.length > 0 ? (
-                <RowBox label={label} rows={rows} props={props} />
+                <RowBox label={label} day={key} rows={rows} props={props} />
               ) : (
                 <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
                   No meetings
@@ -162,7 +182,7 @@ export const WeekList = ({ monday, ...props }: ListProps & { monday: string }) =
  */
 export const AgendaList = (props: ListProps) => {
   const { token } = theme.useToken()
-  const days = groupByDay(props.occurrences, props.viewerZone, props.isLead, props.now)
+  const days = groupByDay(props.occurrences, props.viewerZone, props.isLead, props.now, true)
   const today = dayKeyOf(props.now, props.viewerZone)
   const tomorrow = shiftDayKey(today, 1)
   const year = wallParts(props.now, props.viewerZone).year
@@ -193,7 +213,7 @@ export const AgendaList = (props: ListProps) => {
               <section key={key} aria-label={label} style={{ minWidth: 0 }}>
                 <Flex vertical gap={8}>
                   <DayHeading>{label}</DayHeading>
-                  <RowBox label={label} rows={days.get(key) ?? []} props={props} />
+                  <RowBox label={label} day={key} rows={days.get(key) ?? []} props={props} />
                 </Flex>
               </section>
             )

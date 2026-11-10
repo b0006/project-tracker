@@ -27,6 +27,8 @@ export interface MeetingRowProps {
   onOpen: (occurrence: MeetingOccurrence, link: HTMLElement) => void
   /** The row's own controls after Join (the RSVP control from 07-17), composed by the page. */
   actionsSlot?: ReactNode
+  /** The viewer's day the list shows the row under: another day than the start's keeps its weekday. */
+  listedOn?: string
 }
 
 const NOWRAP: CSSProperties = { whiteSpace: 'nowrap' }
@@ -40,7 +42,15 @@ const NOWRAP: CSSProperties = { whiteSpace: 'nowrap' }
  * or cancelled rows) and the page's actions. A past row (end before now) is secondary; a skipped
  * or cancelled one is struck through. Titles are React text and wrap anywhere.
  */
-export const MeetingRow = ({ occurrence: occ, viewerZone, now, href, onOpen, actionsSlot }: MeetingRowProps) => {
+export const MeetingRow = ({
+  occurrence: occ,
+  viewerZone,
+  now,
+  href,
+  onOpen,
+  actionsSlot,
+  listedOn,
+}: MeetingRowProps) => {
   const { token } = theme.useToken()
   const past = isPastOccurrence(occ, now)
   const off = isOffStatus(occ.status)
@@ -51,6 +61,7 @@ export const MeetingRow = ({ occurrence: occ, viewerZone, now, href, onOpen, act
     endIso: occ.end,
     range: true,
     weekday: false,
+    listedOn,
   })
   const color = dim ? token.colorTextSecondary : undefined
 

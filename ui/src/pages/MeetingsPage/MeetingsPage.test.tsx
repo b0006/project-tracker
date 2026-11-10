@@ -346,6 +346,8 @@ describe('MeetingsPage: Agenda', () => {
     expect(within(rowOf('Late call')).getByText('Now')).toBeInTheDocument()
     expect(within(rowOf('Late call')).getByRole('link', { name: /^Join/ })).toHaveTextContent('Join now')
     expect(screen.queryByRole('link', { name: 'Ended call' })).toBeNull()
+    // R2 WR-03: its start keeps its own day, and the end under today takes no "+1 day".
+    expect(timeLines()).toEqual(['Sun 23:30–00:30', '09:00–10:00'])
   })
 
   it('the Week puts the same call still on at Monday 00:10 on Monday, not nowhere (R1 WR-03)', async () => {
@@ -359,6 +361,20 @@ describe('MeetingsPage: Agenda', () => {
     ])
     expect(within(rowOf('Late call')).getByRole('link', { name: /^Join/ })).toHaveTextContent('Join now')
     expect(screen.queryByRole('link', { name: 'Ended call' })).toBeNull()
+    expect(timeLines()).toEqual(['Sun 23:30–00:30', '09:00–10:00']) // R2 WR-03
+  })
+
+  it('the previous week opened just after midnight keeps the running Sunday call on Sunday (R2 IN-01)', async () => {
+    freeze(MONDAY_0010)
+    renderPage(member('Europe/Moscow'), acrossMidnight, '/meetings?week=2026-11-02')
+    await screen.findByRole('link', { name: 'Late call' })
+    const sunday = screen.getByRole('region', { name: 'Sun 8 Nov' })
+    expect(within(sunday).getAllByRole('link', { name: /call/ }).map((a) => a.textContent)).toEqual([
+      'Ended call',
+      'Late call',
+    ])
+    expect(within(rowOf('Late call')).getByRole('link', { name: /^Join/ })).toHaveTextContent('Join now')
+    expect(within(rowOf('Late call')).getByText('23:30–00:30 +1 day')).toBeInTheDocument()
   })
 
   it('an empty agenda says No meetings in the next 30 days.', async () => {

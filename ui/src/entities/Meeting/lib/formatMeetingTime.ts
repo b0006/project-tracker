@@ -118,6 +118,12 @@ export interface MeetingTimeOptions {
   relative?: boolean
   /** The current instant, for `relative`. */
   now?: Instant
+  /**
+   * The viewer's day (`YYYY-MM-DD`) a list shows the row under. When it is not the start's day
+   * (a call still on from yesterday, listed under today), the start keeps its weekday and the end
+   * on that day takes no ` +1 day` (`Sun 23:30–00:30` under Mon, R2 WR-03).
+   */
+  listedOn?: string
 }
 
 export interface MeetingTime {
@@ -147,16 +153,20 @@ export const formatMeetingTime = (startIso: string, opts: MeetingTimeOptions): M
   const sameDate = v.date === o.date
   const sameClock = sameDate && v.time === o.time
 
+  const carried = opts.listedOn !== undefined && opts.listedOn !== v.date
   let time = v.time
   if (opts.range && opts.endIso) {
     const end = toMs(opts.endIso)
     time = `${v.time}–${wallParts(end, opts.viewerZone).time}`
-    // Ends on the viewer's next day (an end at 00:00 sharp does not count): ` +1 day` (R1 IN-02).
-    if (wallParts(end - 60_000, opts.viewerZone).date !== v.date) time = `${time} +1 day`
+    // Ends on the viewer's next day (an end at 00:00 sharp does not count): ` +1 day` (R1 IN-02),
+    // unless the row is listed under the end's day with its start's weekday (R2 WR-03).
+    const endDate = wallParts(end - 60_000, opts.viewerZone).date
+    if (endDate !== v.date && !(carried && endDate === opts.listedOn)) time = `${time} +1 day`
   }
 
   const word = dayWord(v, opts)
-  const showWord = !sameDate || opts.weekday !== false || (opts.relative && word !== v.weekday)
+  const showWord =
+    carried || !sameDate || opts.weekday !== false || (opts.relative && word !== v.weekday)
   const when = showWord ? `${word} ${time}` : time
 
   if (sameClock) return { viewer: when, when, hint: null }
