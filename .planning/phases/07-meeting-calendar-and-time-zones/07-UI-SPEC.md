@@ -365,7 +365,7 @@ The server's DM wording (`telegram_format`) should use the same three steps so a
 | Moved line (12px secondary, moved only) | Moved from {Thu 12 Nov 20:00}. |
 | Skipped (lead) | Alert info: title **This occurrence is skipped.** Description: Attendees don't see it, and calendars show it as cancelled. Action: **Restore this occurrence** |
 | Cancelled | Alert info: title **This meeting is cancelled.** Description: Cancelled on {Thu 5 Nov} by {name}. Nothing else is planned for it. |
-| Held when its series was cancelled (`cancelled_at` set, its own status kept, R2 IN-06) | One 12px secondary line: This meeting was cancelled on {Thu 19 Nov}; this call was already on. No answer group (R2 WR-05); Join stays while the call is on |
+| Held when its series was cancelled (`cancelled_at` set, its own status kept, R2 IN-06) | One 12px secondary line, only on an occurrence that is not skipped and started before `cancelled_at` (R3 WR-06): This series was cancelled on {Thu 19 Nov}; this call took place before that. No answer group (R2 WR-05); Join stays while the call is on. A skipped occurrence shows only its skipped Alert |
 | Join row | **Join** / **Join now** · `type="link"` **Copy link** (`CopyOutlined`; toast: Call link copied. / refused: Couldn't copy. Open the meeting and copy the link from the browser.) |
 | No call link | Not rendered |
 | Section **Your answer** | The RSVP control (default size), its extras; `Not invited` for a lead who is not an attendee; on a past occurrence the past wording of the row |

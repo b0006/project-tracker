@@ -238,12 +238,16 @@ const OccurrenceBody = ({ occ, isLead, viewerZone, now, onEditSeries }: BodyProp
             }
           />
         )}
-        {occ.status !== 'cancelled' && occ.cancelled_at && (
-          // A call held (or under way) when its series was cancelled keeps its status (R2 IN-06).
-          <Text type="secondary" style={small}>
-            {`This meeting was cancelled on ${formatMeetingDate(occ.cancelled_at, viewerZone, now)}; this call was already on.`}
-          </Text>
-        )}
+        {occ.status !== 'cancelled' &&
+          occ.status !== 'skipped' &&
+          occ.cancelled_at &&
+          Date.parse(occ.start) < Date.parse(occ.cancelled_at) && (
+            // A call held (or under way) before its series was cancelled keeps its status (R2
+            // IN-06). Never on a skipped one, whose Alert already says it is off (R3 WR-06).
+            <Text type="secondary" style={small}>
+              {`This series was cancelled on ${formatMeetingDate(occ.cancelled_at, viewerZone, now)}; this call took place before that.`}
+            </Text>
+          )}
       </Flex>
 
       {showJoin && (

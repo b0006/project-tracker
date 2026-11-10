@@ -344,7 +344,7 @@ describe('OccurrenceDrawer', () => {
       }),
     )
     expect(
-      await screen.findByText('This meeting was cancelled on Thu 12 Nov; this call was already on.'),
+      await screen.findByText('This series was cancelled on Thu 12 Nov; this call took place before that.'),
     ).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /Join/ })).toBeInTheDocument()
     expect(screen.queryByRole('radiogroup')).toBeNull()
@@ -355,6 +355,21 @@ describe('OccurrenceDrawer', () => {
   it('a live series has no cancelled line', async () => {
     renderDrawer(detail())
     await screen.findByText('Organized by Lead')
+    expect(screen.queryByText(/this call took place before that/)).toBeNull()
+  })
+
+  it('a skipped occurrence of a cancelled series shows the skipped Alert and no held line (R3 WR-06)', async () => {
+    renderDrawer(
+      detail({
+        status: 'skipped',
+        series_cancelled: true,
+        cancelled_at: '2026-11-19T10:00:00Z',
+        cancelled_by: LEAD,
+      }),
+      { viewer: me(1, 'lead') },
+    )
+    expect(await screen.findByText('This occurrence is skipped.')).toBeInTheDocument()
+    expect(screen.queryByText(/This series was cancelled on/)).toBeNull()
     expect(screen.queryByText(/this call was already on/)).toBeNull()
   })
 
