@@ -12,6 +12,13 @@ export const JOB_COPY = [
     name: 'Daily reminder',
     schedule: 'weekdays at the daily due time (13:00 Moscow time)',
   },
+  // Phase 7 (D-20): meeting change notices, 24 h / 15 min reminders and can't alerts, once a
+  // minute (period = the UTC minute); MEETING_NOTIFY_ENABLED=false turns it off.
+  {
+    job: 'meeting_notify',
+    name: 'Meeting notices',
+    schedule: 'every minute: changes, reminders and can’t alerts',
+  },
   { job: 'docs_sync', name: 'Docs sync', schedule: 'once per release, when the docs change' },
   {
     job: 'github_reconcile',

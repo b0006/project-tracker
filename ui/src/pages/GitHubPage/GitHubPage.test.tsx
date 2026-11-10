@@ -671,6 +671,40 @@ describe('GitHubPage: Scheduled jobs card', () => {
     expect(within(row).getByText('Done')).toBeInTheDocument()
   })
 
+  it('shows Meeting notices right after Daily reminder, and its turned-off state (Phase 7)', async () => {
+    serve((path) =>
+      path === '/system/jobs'
+        ? json(200, [
+            ...jobs(),
+            {
+              job: 'daily_reminder',
+              enabled: true,
+              off_reason: null,
+              last_run: run({ period_key: '2026-11-09' }),
+            },
+            { job: 'meeting_notify', enabled: false, off_reason: 'turned_off', last_run: null },
+          ])
+        : undefined,
+    )
+    renderPage()
+    await screen.findByText('Meeting notices')
+    const names = within(card('Scheduled jobs')).getAllByText(
+      /^(Friday drafts|Daily reminder|Meeting notices|Nightly GitHub resync|Missed delivery sweep)$/,
+    )
+    expect(names.map((r) => r.textContent)).toEqual([
+      'Friday drafts',
+      'Daily reminder',
+      'Meeting notices',
+      'Nightly GitHub resync',
+      'Missed delivery sweep',
+    ])
+    const row = jobRow('Meeting notices')
+    expect(
+      within(row).getByText('every minute: changes, reminders and can’t alerts'),
+    ).toBeInTheDocument()
+    expect(within(row).getByText('Turned off in the server settings.')).toBeInTheDocument()
+  })
+
   it('shows Docs sync after Friday drafts when the server lists docs_sync, with its bundle key', async () => {
     serve((path) =>
       path === '/system/jobs'
