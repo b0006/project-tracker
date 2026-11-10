@@ -33,6 +33,27 @@ describe('Redux DevTools (WR-UI-05)', () => {
     expect(JSON.stringify(options.stateSanitizer!(state, 0))).not.toContain('skut_raw')
   })
 
+  it('redacts both calendar feed links from createCalendarFeed (Phase 7 R1 WR-02)', () => {
+    const options = devToolsOptions(true)
+    if (!options) throw new Error('expected DevTools options in development')
+    const TOKEN = 'ulcal_s3cReTfEeDtOkEn'
+    const action = {
+      type: 'api/executeMutation/fulfilled',
+      payload: {
+        url: `https://ulbi.soadap.com/api/v1/calendar/${TOKEN}.ics`,
+        webcal_url: `webcal://ulbi.soadap.com/api/v1/calendar/${TOKEN}.ics`,
+        created_at: '2026-11-10T08:00:00Z',
+      },
+      meta: { arg: { endpointName: 'createCalendarFeed', originalArgs: undefined } },
+    }
+    const dump = JSON.stringify(options.actionSanitizer!(action, 0))
+    expect(dump).not.toContain(TOKEN)
+    expect(dump).not.toContain('webcal://')
+    expect(dump).toContain('2026-11-10T08:00:00Z')
+    const snapshot = JSON.stringify(options.stateSanitizer!({ api: { mutations: { r1: { data: action.payload } } } }, 0))
+    expect(snapshot).not.toContain(TOKEN)
+  })
+
   it('redacts the Telegram deep link, startgroup link and /bindchat command (review round 1 WR-05)', () => {
     const options = devToolsOptions(true)
     if (!options) throw new Error('expected DevTools options in development')

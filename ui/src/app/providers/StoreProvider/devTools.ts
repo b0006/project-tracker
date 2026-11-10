@@ -6,7 +6,8 @@ import type { DevToolsEnhancerOptions } from '@reduxjs/toolkit'
 // recorded in the DevTools history otherwise. The Telegram one-time credentials ride in `url`
 // (`POST /telegram/link`: `t.me/<bot>?start=<token>`), `startgroup_url` and `command`
 // (`/bindchat <token>`, `POST /telegram/team-chat/token`); a plain `url` elsewhere (a PR link) is
-// redacted too, which costs a development tool nothing (review round 1 WR-05).
+// redacted too, which costs a development tool nothing (review round 1 WR-05). The calendar feed
+// credential (`POST /calendar/feed`) rides in `url` and `webcal_url` (Phase 7 R1 WR-02).
 const SECRET_KEYS = new Set([
   'password',
   'current_password',
@@ -15,6 +16,7 @@ const SECRET_KEYS = new Set([
   'access_token',
   'token',
   'url',
+  'webcal_url',
   'startgroup_url',
   'command',
 ])
