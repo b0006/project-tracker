@@ -3,10 +3,12 @@ import {
   browserZone,
   canFormatZone,
   formatClock,
+  MONTHS,
   safeZone,
   teamZoneLabel,
   wallParts,
   wallToUtc,
+  WEEKDAYS,
   zoneLabel,
   zoneOffsetLabel,
   zoneOffsetMinutes,
@@ -109,6 +111,11 @@ describe('wallParts and formatClock', () => {
       time: '00:00',
       weekday: 'Fri',
     })
+  })
+
+  it('the one fixed weekday and month table every meeting surface shares (U6, R1 IN-06)', () => {
+    expect(WEEKDAYS).toEqual(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'])
+    expect(MONTHS).toEqual(['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'])
   })
 
   it('September is Sep on every ICU', () => {

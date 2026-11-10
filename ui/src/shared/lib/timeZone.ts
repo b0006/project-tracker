@@ -97,9 +97,12 @@ export const zoneLabel = (tz: string | null | undefined, at: Date | number = new
   return teamZoneLabel(zone ?? browserZone())
 }
 
-// Fixed English names, so a label never depends on the ICU version (`Sept` in newer en-GB data).
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const
+/**
+ * Fixed English names, so a label never depends on the ICU version (`Sept` in newer en-GB data).
+ * The one table for every meeting surface (U6): `entities/Meeting` imports it from here.
+ */
+export const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const
+export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const
 
 export interface WallParts {
   /** `YYYY-MM-DD` */

@@ -1,4 +1,11 @@
-import { wallParts, zoneLabel, zoneOffsetMinutes, type WallParts } from '@/shared/lib/timeZone'
+import {
+  MONTHS,
+  WEEKDAYS,
+  wallParts,
+  zoneLabel,
+  zoneOffsetMinutes,
+  type WallParts,
+} from '@/shared/lib/timeZone'
 
 /**
  * The meeting time display rule and its date helpers (D-07; Phase 7 UI-SPEC "Time display rule",
@@ -10,8 +17,6 @@ import { wallParts, zoneLabel, zoneOffsetMinutes, type WallParts } from '@/share
 
 const DAY_MS = 86_400_000
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const
 
 type Instant = string | number | Date
 
