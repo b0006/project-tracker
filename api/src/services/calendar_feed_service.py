@@ -252,9 +252,10 @@ def _stamp(meeting: FeedMeeting, day: date) -> tuple[int, datetime]:
     return 0, created[0] if created else meeting.created_at
 
 
-def _description(meeting: FeedMeeting, day: date, ui_url: str) -> str:
+def _description(agenda: str, meeting: FeedMeeting, day: date, ui_url: str) -> str:
+    """One occurrence's DESCRIPTION: the meeting's plain-text agenda (made once per meeting by
+    `render_feed`, R1 WR-01) and the occurrence's link."""
     link = f"{ui_url}/meetings?occ={meeting.id}:{day.isoformat()}"
-    agenda = ics.plain_text(meeting.agenda_md, ics.DESCRIPTION_MAX)
     return f"{agenda}\n\n{link}" if agenda else link
 
 
@@ -271,6 +272,7 @@ def render_feed(data: FeedData) -> str:
     window, skipped ones included as cancelled, sorted by start, then meeting id."""
     found: list[tuple[datetime, int, ics.IcsEvent]] = []
     for meeting in data.meetings:
+        agenda = ics.plain_text(meeting.agenda_md, ics.DESCRIPTION_MAX)  # once, not per occurrence
         for occ in recurrence.expand(
             meeting.rule,
             meeting.exceptions,
@@ -286,7 +288,7 @@ def render_feed(data: FeedData) -> str:
                 end=occ.end,
                 sequence=sequence,
                 summary=meeting.title,
-                description=_description(meeting, occ.occurrence_date, data.ui_url),
+                description=_description(agenda, meeting, occ.occurrence_date, data.ui_url),
                 url=meeting.call_url,
                 status="CANCELLED" if _cancelled(meeting, occ) else "CONFIRMED",
             )

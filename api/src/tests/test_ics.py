@@ -422,3 +422,72 @@ def test_plain_text_cuts_on_a_word() -> None:
     assert plain_text("one two three", 9) == "one two" + ELLIPSIS
     assert plain_text("short", 9) == "short"
     assert plain_text("a" * 20, 9) == "a" * 8 + ELLIPSIS
+
+
+# R1 WR-01: `plain_text` is linear. Each of these 10,000-character agendas made the old patterns
+# rescan the rest of the line once per opener (about 0.1 to 0.3 s each, and the feed did it once
+# per occurrence).
+ADVERSARIAL_AGENDAS = {
+    "unclosed links": "[a](" * 2500,
+    "unclosed images": "![" * 5000,
+    "brackets": "[" * 10000,
+    "unclosed strong": "**a " * 2500,
+    "unclosed strong underscores": "__a " * 2500,
+    "unclosed emphasis": " *a" * 3333,
+    "unclosed emphasis underscores": " _a" * 3333,
+    "unclosed strike": "~~a " * 2500,
+    "unclosed autolinks": "<http:" * 1666,
+    "mixed": "**[a](<http:" * 833,
+}
+
+
+@pytest.mark.parametrize("name", sorted(ADVERSARIAL_AGENDAS))
+def test_plain_text_is_linear_on_unclosed_markup(name):
+    import time
+
+    agenda = ADVERSARIAL_AGENDAS[name][:10_000]
+    started = time.perf_counter()
+    plain_text(agenda)
+    assert time.perf_counter() - started < 0.05, name
+
+
+def test_the_feed_turns_each_agenda_into_text_once_per_meeting(monkeypatch):
+    from src.core import recurrence
+    from src.services import calendar_feed_service as feed
+
+    calls: list[str] = []
+    real = feed.ics.plain_text
+
+    def counting(md: str, limit: int = 2000) -> str:
+        calls.append(md)
+        return real(md, limit)
+
+    monkeypatch.setattr(feed.ics, "plain_text", counting)
+    created = datetime(2026, 10, 1, tzinfo=UTC)
+    data = feed.FeedData(
+        window_start=datetime(2026, 10, 10, tzinfo=UTC),
+        window_end=datetime(2027, 4, 8, tzinfo=UTC),
+        ui_url="https://tracker.example",
+        meetings=(
+            feed.FeedMeeting(
+                id=1,
+                title="Sync",
+                agenda_md="**Demo** the board",
+                call_url=None,
+                rule=recurrence.SeriesRule(
+                    start_local=datetime(2026, 10, 1, 20, 0),
+                    tz="Europe/Moscow",
+                    duration_min=60,
+                    recurrence="weekly",
+                ),
+                exceptions=(),
+                cancelled_at=None,
+                created_at=created,
+                changes=(),
+            ),
+        ),
+    )
+    text = feed.render_feed(data)
+    assert text.count("BEGIN:VEVENT") > 20
+    assert text.count("DESCRIPTION:Demo the board") == text.count("BEGIN:VEVENT")
+    assert calls == ["**Demo** the board"]

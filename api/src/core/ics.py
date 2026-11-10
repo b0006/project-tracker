@@ -88,16 +88,22 @@ def event_uid(meeting_id: int, occurrence_date: date) -> str:
     return f"meeting-{meeting_id}-{occurrence_date.isoformat()}@{UID_DOMAIN}"
 
 
+# Linear on any input (R1 WR-01): every pattern below fails in time proportional to the unit it
+# tried, never to the rest of the line. A link's text and URL hold no bracket (and the URL no
+# parenthesis or `<`), an emphasis span never crosses its own delimiter, and the quantifiers a
+# failed match would otherwise retry are possessive, so a 10,000-character agenda of unclosed
+# openers (`[a](` or `**a ` repeated) is a few milliseconds, not a quadratic scan per opener.
 _FENCE_RE = re.compile(r"^[ \t]*(?:```|~~~).*$\n?", re.MULTILINE)
 _HEADING_RE = re.compile(r"^[ \t]{0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$", re.MULTILINE)
 _QUOTE_RE = re.compile(r"^[ \t]{0,3}>[ \t]?", re.MULTILINE)
-_LINK_RE = re.compile(r"!?\[([^\]\n]*)\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"\n]*\")?\s*\)")
-_AUTOLINK_RE = re.compile(r"<((?:https?|mailto):[^>\s]+)>")
-_CODE_RE = re.compile(r"`([^`\n]+)`")
-_STRONG_RE = re.compile(r"(\*\*|__)(?=\S)(.+?)(?<=\S)\1")
-_EM_STAR_RE = re.compile(r"(?<![\w*])\*(?=\S)(.+?)(?<=\S)\*(?![\w*])")
-_EM_UNDER_RE = re.compile(r"(?<![\w_])_(?=\S)(.+?)(?<=\S)_(?![\w_])")
-_STRIKE_RE = re.compile(r"~~(?=\S)(.+?)(?<=\S)~~")
+_LINK_RE = re.compile(r"!?\[([^\[\]\n]*+)\]\(\s*+<?([^()\[\]<>\s]++)>?(?:\s++\"[^\"\n]*+\")?\s*+\)")
+_AUTOLINK_RE = re.compile(r"<((?:https?|mailto):[^<>\s]++)>")
+_CODE_RE = re.compile(r"`([^`\n]++)`")
+_STRONG_STAR_RE = re.compile(r"\*\*(?=\S)((?:[^*\n]|\*(?!\*))+?)(?<=\S)\*\*")
+_STRONG_UNDER_RE = re.compile(r"__(?=\S)((?:[^_\n]|_(?!_))+?)(?<=\S)__")
+_EM_STAR_RE = re.compile(r"(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])")
+_EM_UNDER_RE = re.compile(r"(?<![\w_])_(?=\S)([^_\n]+?)(?<=\S)_(?![\w_])")
+_STRIKE_RE = re.compile(r"~~(?=\S)((?:[^~\n]|~(?!~))+?)(?<=\S)~~")
 _BLANK_RUN_RE = re.compile(r"\n{3,}")
 
 
@@ -116,7 +122,8 @@ def plain_text(md: str, limit: int = DESCRIPTION_MAX) -> str:
     text = _AUTOLINK_RE.sub(r"\1", text)
     text = _HEADING_RE.sub(r"\1", text)
     text = _QUOTE_RE.sub("", text)
-    text = _STRONG_RE.sub(r"\2", text)
+    text = _STRONG_STAR_RE.sub(r"\1", text)
+    text = _STRONG_UNDER_RE.sub(r"\1", text)
     text = _EM_STAR_RE.sub(r"\1", text)
     text = _EM_UNDER_RE.sub(r"\1", text)
     text = _STRIKE_RE.sub(r"\1", text)
