@@ -444,6 +444,12 @@ def _notifications_up() -> None:
 def _notifications_down() -> None:
     # The 0019 CHECK refuses these reasons without an event, so their notices go first.
     reasons = ", ".join(f"'{r}'" for r in MEETING_REASONS)
+    # Their DMs still waiting go too (R1 IN-05): the 0019 sender knows no `expires_at`, so it
+    # would deliver a reminder after its call started. Sent and failed rows stay as history.
+    op.execute(
+        "DELETE FROM outbound_telegram WHERE kind = 'dm' AND status IN ('pending', 'sending')"
+        f" AND notification_id IN (SELECT id FROM notifications WHERE reason IN ({reasons}))"
+    )
     op.execute(f"DELETE FROM notifications WHERE reason IN ({reasons})")
     _rebuild_notifications(_CHECK_PREV, _drop_meeting_columns)
 

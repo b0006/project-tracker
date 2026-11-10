@@ -2371,6 +2371,35 @@ def test_calendar_migration_rebuilds_notifications_safely(db: Path):
     assert _q(db, "SELECT COUNT(*) FROM notifications WHERE meeting_id IS NOT NULL") == [(0,)]
 
 
+def test_calendar_migration_downgrade_drops_the_waiting_meeting_dms(db: Path):
+    """R1 IN-05: the 0019 sender has no `expires_at`, so a meeting DM still waiting at the
+    downgrade would go out after its call started. Waiting meeting DMs go with their notices;
+    a sent one and every other DM stay."""
+    _ok(db, "upgrade", HEAD)
+    _seed_calendar_notifications(db)  # ids 1..4, none of them a meeting notice
+    _exec(db, (_INSERT_MEETING, ()))
+    for reason in ("meeting_reminder", "meeting_changed", "meeting_created"):  # ids 6..8
+        _exec(db, (_INSERT_MEETING_NOTE, (2, reason, 1, None)))
+    insert = (
+        "INSERT INTO outbound_telegram (kind, user_id, notification_id, dedupe_key, status,"
+        " not_before, created_at) VALUES ('dm', 2, ?, ?, ?, datetime('now'), datetime('now'))"
+    )
+    _exec(
+        db,
+        (insert, (6, "n:6", "pending")),
+        (insert, (7, "n:7", "sending")),
+        (insert, (8, "n:8", "sent")),
+        (insert, (2, "n:2", "pending")),
+    )
+
+    _ok(db, "downgrade", CAL_PREV)
+
+    assert _q(db, "SELECT dedupe_key, status FROM outbound_telegram ORDER BY id") == [
+        ("n:8", "sent"),
+        ("n:2", "pending"),
+    ]
+
+
 def test_calendar_migration_downgrade_restores_the_0019_notifications(db: Path):
     _ok(db, "upgrade", CAL_PREV)
     _make_notifications_autoincrement(db)
