@@ -235,6 +235,9 @@ class MeetingOccurrence(BaseModel):
     notes_path: str | None
     doc_path: str | None
     is_attendee: bool
+    # True once the series is cancelled, on every row of it: an occurrence held before the
+    # cancel keeps its own `status`, but it can no longer be answered (409 `meeting_cancelled`).
+    series_cancelled: bool
 
 
 class OccurrenceAttendee(BaseModel):
@@ -322,6 +325,7 @@ def _occurrence_fields(view: OccurrenceView) -> dict:
         "notes_path": view.notes_path,
         "doc_path": view.doc_path,
         "is_attendee": view.is_attendee,
+        "series_cancelled": view.series_cancelled,
     }
 
 

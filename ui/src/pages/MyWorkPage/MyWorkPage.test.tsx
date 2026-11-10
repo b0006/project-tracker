@@ -373,6 +373,7 @@ describe('MyWorkPage', () => {
     start: '2999-11-12T17:00:00Z',
     end: '2999-11-12T18:00:00Z',
     is_attendee: true,
+    series_cancelled: false,
     kind: 'sync',
     meeting_id: 3,
     moved_from: null,

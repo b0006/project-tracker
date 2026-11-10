@@ -3832,6 +3832,10 @@
           "rsvp_counts": {
             "$ref": "#/components/schemas/RsvpCounts"
           },
+          "series_cancelled": {
+            "title": "Series Cancelled",
+            "type": "boolean"
+          },
           "start": {
             "format": "date-time",
             "title": "Start",
@@ -3873,7 +3877,8 @@
           "rsvp_counts",
           "notes_path",
           "doc_path",
-          "is_attendee"
+          "is_attendee",
+          "series_cancelled"
         ],
         "title": "MeetingOccurrence",
         "type": "object"
@@ -4025,6 +4030,10 @@
           "rsvp_counts": {
             "$ref": "#/components/schemas/RsvpCounts"
           },
+          "series_cancelled": {
+            "title": "Series Cancelled",
+            "type": "boolean"
+          },
           "start": {
             "format": "date-time",
             "title": "Start",
@@ -4079,6 +4088,7 @@
           "notes_path",
           "doc_path",
           "is_attendee",
+          "series_cancelled",
           "agenda_md",
           "organizer",
           "audience",

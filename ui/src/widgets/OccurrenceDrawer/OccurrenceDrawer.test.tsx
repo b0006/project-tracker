@@ -71,6 +71,7 @@ const detail = (over: Partial<MeetingOccurrenceDetail> = {}): MeetingOccurrenceD
   notes_path: 'meetings/2026-11-12-weekly-sync',
   doc_path: 'project/sync',
   is_attendee: true,
+  series_cancelled: false,
   agenda_md: '## Plan\n\n- the release',
   attendees: [
     attendee(LEAD, 'going'),

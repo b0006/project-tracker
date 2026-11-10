@@ -64,6 +64,7 @@ const occurrence = (over: Partial<MeetingOccurrenceDetail> = {}): MeetingOccurre
   notes_path: null,
   doc_path: null,
   is_attendee: true,
+  series_cancelled: false,
   agenda_md: '',
   audience: 'team',
   attendees: [],

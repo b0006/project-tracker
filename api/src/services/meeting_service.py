@@ -127,6 +127,9 @@ class OccurrenceView:
     notes_path: str | None
     doc_path: str | None
     is_attendee: bool
+    # The series is cancelled (R2, for ui WR-05): an occurrence held before the cancel keeps its
+    # own status, but nothing on it can be answered or changed any more.
+    series_cancelled: bool
 
 
 @dataclass(frozen=True)
@@ -856,6 +859,7 @@ def _occurrence_view(
         notes_path=_shown_path(ctx.notes.get((meeting.id, occ.occurrence_date)), ctx),
         doc_path=_shown_path(meeting.doc_path, ctx),
         is_attendee=is_attendee,
+        series_cancelled=meeting.cancelled_at is not None,
     )
 
 

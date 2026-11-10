@@ -799,10 +799,15 @@ async def test_a_cancel_keeps_the_occurrences_held_before_it(
         ("2026-11-19", "scheduled"),
         ("2026-11-26", "cancelled"),
     ]
+    # R2 (ui WR-05): every row of a cancelled series says so, the held ones included, so no
+    # surface offers an answer the server refuses (409 `meeting_cancelled`).
+    assert [r["series_cancelled"] for r in rows] == [True, True, True]
     path = f"/meetings/{meeting['id']}/occurrences"
     held = (await _get(client, alice_auth, f"{path}/2026-11-12", at=during)).json()
     later = (await _get(client, alice_auth, f"{path}/2026-11-26", at=during)).json()
     assert (held["status"], later["status"]) == ("scheduled", "cancelled")
+    assert held["series_cancelled"] is later["series_cancelled"] is True
+    assert meeting["next_occurrences"][0]["series_cancelled"] is False  # before the cancel
 
     monkeypatch.setattr("src.mcp_server.auth._token_user_id", lambda: alice.id)
     with _travel(during):

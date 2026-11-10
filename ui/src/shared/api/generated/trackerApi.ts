@@ -2050,6 +2050,7 @@ export type MeetingOccurrence = {
   occurrence_date: string;
   recurrence: string;
   rsvp_counts: RsvpCounts;
+  series_cancelled: boolean;
   start: string;
   start_local: string;
   status: string;
@@ -2157,6 +2158,7 @@ export type MeetingOccurrenceDetail = {
   recurrence: string;
   revision: number;
   rsvp_counts: RsvpCounts;
+  series_cancelled: boolean;
   start: string;
   start_local: string;
   status: string;

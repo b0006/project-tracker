@@ -62,6 +62,7 @@ const occurrence = (over: Partial<MeetingOccurrence> = {}): MeetingOccurrence =>
   notes_path: null,
   doc_path: null,
   is_attendee: true,
+  series_cancelled: false,
   ...over,
 })
 
