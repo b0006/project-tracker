@@ -18,6 +18,11 @@ meeting's every active non-system user, a `selected` meeting's listed active peo
 actor of the change. A notice for an occurrence that has ended, or for a series with nothing
 upcoming, is dropped.
 
+**Reminders.** Every occurrence starting within `REMINDER_SCAN` (24 h + 1 minute) of a meeting
+that is not cancelled gets, for each attendee whose switch is on and who has not answered
+`cant`, one `meeting_reminder` per lead (`24h`, `15m`) and start: the nearest due lead only, and
+never once the occurrence has started.
+
 Flush only: the scheduler commits the claim, the ledger and the notices together, so a crash
 before the commit leaves nothing behind and the next minute's run does the work once. No network
 call, nothing Telegram.
@@ -34,14 +39,33 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core import recurrence
-from ..models import Meeting, MeetingChange, MeetingNotice, MeetingNotifyCursor
+from ..models import (
+    Meeting,
+    MeetingChange,
+    MeetingNotice,
+    MeetingNotifyCursor,
+    MeetingRsvp,
+    User,
+)
 from . import meeting_service, notification_service
-from .notification_service import MEETING_CANCELLED, MEETING_CHANGED, MEETING_CREATED
+from .notification_service import (
+    MEETING_CANCELLED,
+    MEETING_CHANGED,
+    MEETING_CREATED,
+    MEETING_REMINDER,
+)
 
 # A meeting's burst of changes is turned into notices once its newest row is this old (D-20).
 CHANGE_DEBOUNCE = timedelta(seconds=60)
 # A person taken off a meeting hears about the occurrences they lose within this horizon (A19).
 REMOVED_HORIZON = timedelta(days=14)
+# The reminder leads, nearest first: only the nearest due one goes out (D-20 catch-up).
+REMINDER_LEADS: tuple[tuple[str, timedelta], ...] = (
+    ("15m", timedelta(minutes=15)),
+    ("24h", timedelta(hours=24)),
+)
+# The reminder step reads only the occurrences starting this soon (D-20: 24 h + 1 minute).
+REMINDER_SCAN = timedelta(hours=24, minutes=1)
 
 _LEDGER_KEY = ["user_id", "meeting_id", "occurrence_date", "kind", "variant"]
 
@@ -475,9 +499,105 @@ async def change_notices(db: AsyncSession, *, now: datetime) -> int:
     return written
 
 
+# ── Reminders ────────────────────────────────────────────────────────────────
+
+
+def due_lead(start: datetime, now: datetime) -> str | None:
+    """The nearest reminder lead due for an occurrence starting at `start` (D-20): `15m` once
+    `now >= start - 15 min`, else `24h` once `now >= start - 24 h`, None before that and from
+    the start on. After downtime only the nearest due lead goes out; the farther one never
+    follows (its moment has passed)."""
+    if now >= start:
+        return None
+    for lead, delta in REMINDER_LEADS:
+        if now >= start - delta:
+            return lead
+    return None
+
+
+async def reminders(db: AsyncSession, *, now: datetime) -> int:
+    """The `meeting_reminder` notices due now (D-20 step 2, D-23, D-25, A4, Pitfall 6): for every
+    occurrence of a meeting that is not cancelled, not skipped and starts within
+    `REMINDER_SCAN`, each attendee (now) whose switch for the due lead is on and whose answer is
+    not `cant` gets one reminder per lead and start. The variant `<lead>@<start UTC minute>Z`
+    keys the start, so a moved occurrence is reminded again at its new time and never at the
+    old one. A bounded number of queries for any number of meetings; with nothing due it writes
+    nothing. Returns how many reminders were written."""
+    meetings = list(
+        (await db.execute(select(Meeting).where(Meeting.cancelled_at.is_(None)))).scalars()
+    )
+    if not meetings:
+        return 0
+    ids = [m.id for m in meetings]
+    exceptions = await meeting_service.exception_rules(db, ids)
+    due: list[tuple[Meeting, recurrence.Occurrence, str]] = []
+    for meeting in meetings:
+        for occ in recurrence.expand(
+            meeting_service.rule_of(meeting),
+            exceptions.get(meeting.id, []),
+            start=now,
+            end=now + REMINDER_SCAN,
+        ):
+            lead = due_lead(occ.start, now) if occ.status != "skipped" else None
+            if lead is not None:
+                due.append((meeting, occ, lead))
+    if not due:
+        return 0
+    attendees = await meeting_service.current_attendees(db, [m for m, _, _ in due])
+    people = {uid for users in attendees.values() for uid in users}
+    switches = {
+        uid: {"24h": on_24h, "15m": on_15m}
+        for uid, on_24h, on_15m in await db.execute(
+            select(User.id, User.meeting_remind_24h, User.meeting_remind_15m).where(
+                User.id.in_(people)
+            )
+        )
+    }
+    cant = {
+        (meeting_id, day, uid)
+        for meeting_id, day, uid in await db.execute(
+            select(MeetingRsvp.meeting_id, MeetingRsvp.occurrence_date, MeetingRsvp.user_id).where(
+                MeetingRsvp.meeting_id.in_({m.id for m, _, _ in due}),
+                MeetingRsvp.occurrence_date.in_({occ.occurrence_date for _, occ, _ in due}),
+                MeetingRsvp.response == "cant",
+            )
+        )
+    }
+    written = 0
+    for meeting, occ, lead in due:
+        day = occ.occurrence_date
+        payload = {
+            "scope": "occurrence",
+            "occurrence_date": day.isoformat(),
+            "start": _iso(occ.start),
+            "lead": lead,
+            "title": meeting.title,
+        }
+        variant = f"{lead}@{occ.start.astimezone(UTC):%Y-%m-%dT%H:%M}Z"
+        for uid in sorted(attendees.get(meeting.id, set())):
+            if not switches.get(uid, {}).get(lead) or (meeting.id, day, uid) in cant:
+                continue
+            if await _notice(
+                db,
+                user_id=uid,
+                meeting_id=meeting.id,
+                occurrence_date=day,
+                kind=MEETING_REMINDER,
+                variant=variant,
+                link=link_for(meeting.id, day),
+                payload=payload,
+                now=now,
+            ):
+                written += 1
+    await db.flush()
+    return written
+
+
 async def run(db: AsyncSession, *, now: datetime) -> NotifyResult:
-    """One minute of the `meeting_notify` job (D-20). Flush only; the scheduler commits."""
+    """One minute of the `meeting_notify` job (D-20): the change notices, then the reminders.
+    Flush only; the scheduler commits."""
     now = now.astimezone(UTC)
+    changed = await change_notices(db, now=now)
     return NotifyResult(
-        change_notices=await change_notices(db, now=now), reminders=0, rsvp_alerts=0
+        change_notices=changed, reminders=await reminders(db, now=now), rsvp_alerts=0
     )
