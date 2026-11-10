@@ -235,16 +235,18 @@ async def put_meeting_rsvp(
     db: AsyncSession = Depends(get_db),
 ) -> MeetingOccurrenceDetail:
     """Answer one occurrence for yourself (any attendee): `going`, `maybe` or `cant`, with an
-    optional reason. Allowed until the occurrence ends. Answers the occurrence with `my_rsvp`
-    and the counts. 404 `not_found` (a meeting you may not see); 409 `not_an_attendee`,
+    optional reason. Leave `reason` out to keep the one you gave; send null or "" to clear it.
+    Allowed until the occurrence ends. Answers the occurrence with `my_rsvp`, `my_reason` and
+    the counts. 404 `not_found` (a meeting you may not see); 409 `not_an_attendee`,
     `meeting_cancelled`, `occurrence_past`; 422 `unknown_occurrence`, `invalid_rsvp`."""
+    sent = "reason" in body.model_fields_set  # R1 WR-01: a missing key keeps the stored reason
     view = await meeting_service.set_rsvp(
         db,
         actor=current_user,
         meeting_id=meeting_id,
         date_raw=occurrence_date,
         response=body.response,
-        reason=body.reason,
+        reason=body.reason if sent else meeting_service.KEEP_REASON,
     )
     await db.commit()
     return occurrence_detail_out(view)

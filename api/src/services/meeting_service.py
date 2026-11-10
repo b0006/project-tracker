@@ -122,6 +122,7 @@ class OccurrenceView:
     status: str  # scheduled | moved | skipped (leads only) | cancelled
     moved_from: datetime | None  # the original UTC start of a moved occurrence
     my_rsvp: str | None
+    my_reason: str | None  # the reason of the caller's own answer (R1 WR-01)
     rsvp_counts: RsvpCountsView
     notes_path: str | None
     doc_path: str | None
@@ -794,6 +795,7 @@ def _occurrence_view(
         status=status,
         moved_from=occ.original_start if occ.status == "moved" else None,
         my_rsvp=mine.response if mine is not None else None,
+        my_reason=mine.reason if mine is not None else None,
         rsvp_counts=RsvpCountsView(
             going=counts["going"],
             maybe=counts["maybe"],
@@ -1497,6 +1499,16 @@ RSVP_RESPONSES = RESPONSES
 REASON_MAX = 300
 
 
+class _Keep:
+    """The `reason` of an answer sent without the key (R1 WR-01): the stored reason stays."""
+
+    def __repr__(self) -> str:
+        return "KEEP_REASON"
+
+
+KEEP_REASON: Any = _Keep()
+
+
 def _invalid_rsvp(detail: str) -> UnprocessableError:
     return UnprocessableError("invalid_rsvp", detail)
 
@@ -1574,18 +1586,21 @@ async def set_rsvp(
     meeting_id: int,
     date_raw: str,
     response: object,
-    reason: object = None,
+    reason: object = KEEP_REASON,
     now: datetime | None = None,
 ) -> OccurrenceDetailView:
     """The actor's own answer (`going` | `maybe` | `cant`, with an optional reason of at most
     300 characters, trimmed, blank = none) for one occurrence keyed by its original date
-    (D-18). Answers the occurrence with `my_rsvp` and the counts."""
+    (D-18). `reason` left out (`KEEP_REASON`) keeps the stored reason, so re-sending an answer
+    from a list row never wipes it; an explicit null or blank clears it (R1 WR-01). Answers the
+    occurrence with `my_rsvp`, `my_reason` and the counts."""
     at = _at(now)
     meeting, day, me = await _answerable(db, actor, meeting_id, date_raw, at)
     if not isinstance(response, str) or response not in RSVP_RESPONSES:
         raise _invalid_rsvp("Answer going, maybe or cant.")
-    text = _reason(reason)
     row = await _rsvp_row(db, meeting.id, day, me)
+    stored = row.reason if row is not None else None
+    text = stored if reason is KEEP_REASON else _reason(reason)
     old = row.response if row is not None else None
     if row is None:
         db.add(

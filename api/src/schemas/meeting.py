@@ -88,7 +88,8 @@ class ExceptionPut(BaseModel):
 
 class RsvpPut(BaseModel):
     """`PUT /meetings/{id}/occurrences/{date}/rsvp`: your own answer for one occurrence,
-    `going`, `maybe` or `cant`, with an optional `reason` (at most 300 characters; blank = none).
+    `going`, `maybe` or `cant`, with an optional `reason` (at most 300 characters). A `reason`
+    left out keeps the stored one; null or blank clears it.
     Anything else is 422 `invalid_rsvp`; any other key, a user field included, is 422
     `invalid_input` (you only ever answer for yourself)."""
 
@@ -184,6 +185,9 @@ class MeetingOccurrence(BaseModel):
     status: str
     moved_from: datetime | None
     my_rsvp: str | None
+    # The reason of your own answer (null when none or you have not answered), so a list row can
+    # re-send or show it (R1 WR-01).
+    my_reason: str | None
     rsvp_counts: RsvpCounts
     notes_path: str | None
     doc_path: str | None
@@ -270,6 +274,7 @@ def _occurrence_fields(view: OccurrenceView) -> dict:
         "status": view.status,
         "moved_from": view.moved_from,
         "my_rsvp": view.my_rsvp,
+        "my_reason": view.my_reason,
         "rsvp_counts": _counts(view.rsvp_counts),
         "notes_path": view.notes_path,
         "doc_path": view.doc_path,

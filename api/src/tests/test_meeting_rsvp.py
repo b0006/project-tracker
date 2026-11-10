@@ -292,6 +292,36 @@ async def test_the_reason_is_trimmed_and_capped(client, lead, alice, login):
     assert await alice_reason() == "Dentist"
 
 
+async def test_a_reason_left_out_is_kept_and_null_or_blank_clears_it(client, lead, alice, login):
+    """R1 WR-01: re-sending an answer without `reason` (a list row's Maybe) keeps the stored one;
+    an explicit null (Going) or "" clears it. List rows carry `my_reason`, the caller's own."""
+    lead_auth, alice_auth = await _auths(client, login, lead, alice)
+    meeting = await _make(client, lead_auth)
+    path = _rsvp_path(meeting, "2026-11-12")
+    detail = f"/meetings/{meeting['id']}/occurrences/2026-11-12"
+
+    async def answer(body: dict) -> tuple[str | None, str | None]:
+        r = await _call(client, "PUT", alice_auth, path, json=body)
+        assert r.status_code == 200, r.text
+        assert r.json()["my_reason"] == next(
+            a["reason"] for a in r.json()["attendees"] if a["user"]["id"] == alice.id
+        )
+        rows = (await _call(client, "GET", alice_auth, "/meetings")).json()
+        row = next(x for x in rows if x["occurrence_date"] == "2026-11-12")
+        return row["my_rsvp"], row["my_reason"]
+
+    assert await answer({"response": "cant", "reason": "may be late"}) == ("cant", "may be late")
+    assert await answer({"response": "maybe"}) == ("maybe", "may be late")
+    assert await answer({"response": "cant"}) == ("cant", "may be late")
+    assert await answer({"response": "going", "reason": None}) == ("going", None)
+    assert await answer({"response": "maybe", "reason": "train"}) == ("maybe", "train")
+    assert await answer({"response": "maybe", "reason": ""}) == ("maybe", None)
+    # Another person's reason never shows as `my_reason` on the lead's rows.
+    lead_rows = (await _call(client, "GET", lead_auth, "/meetings")).json()
+    assert {r["my_reason"] for r in lead_rows} == {None}
+    assert (await _call(client, "GET", lead_auth, detail)).json()["my_reason"] is None
+
+
 async def test_only_a_changed_answer_writes_a_change_row(client, lead, alice, login):
     lead_auth, alice_auth = await _auths(client, login, lead, alice)
     meeting = await _make(client, lead_auth)
