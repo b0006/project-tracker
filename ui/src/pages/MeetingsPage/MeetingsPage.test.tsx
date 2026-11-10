@@ -315,6 +315,45 @@ describe('MeetingsPage: Agenda', () => {
     expect(listRequests()[0].params.get('to')).toBe('2026-12-11T21:00:00.000Z')
   })
 
+  // Mon 9 Nov 00:10 in Moscow. The server returns every occurrence that overlaps the window:
+  // a late call from Sunday 23:30 still on until 00:30, and one from 23:00 that ended at 00:05.
+  const MONDAY_0010 = '2026-11-08T21:10:00Z'
+  const acrossMidnight = [
+    occurrence({ meeting_id: 6, title: 'Late call', start: '2026-11-08T20:30:00Z', end: '2026-11-08T21:30:00Z', occurrence_date: '2026-11-08' }),
+    occurrence({ meeting_id: 7, title: 'Ended call', start: '2026-11-08T20:00:00Z', end: '2026-11-08T21:05:00Z', occurrence_date: '2026-11-08' }),
+    occurrence({ meeting_id: 8, title: 'Morning sync', start: '2026-11-09T06:00:00Z', end: '2026-11-09T07:00:00Z', occurrence_date: '2026-11-09' }),
+  ]
+
+  it('a call still on from yesterday sits first under Today with Join now; nothing gets a heading before today (R1 WR-03)', async () => {
+    freeze(MONDAY_0010)
+    renderPage(member('Europe/Moscow'), acrossMidnight, '/meetings?view=agenda')
+    await screen.findByRole('link', { name: 'Morning sync' })
+    expect(screen.getAllByRole('heading', { level: 5 }).map((h) => h.textContent)).toEqual([
+      'Today · Mon 9 Nov',
+    ])
+    const today = screen.getByRole('region', { name: 'Today · Mon 9 Nov' })
+    expect(within(today).getAllByRole('link', { name: /call|sync/ }).map((a) => a.textContent)).toEqual([
+      'Late call',
+      'Morning sync',
+    ])
+    expect(within(rowOf('Late call')).getByText('Now')).toBeInTheDocument()
+    expect(within(rowOf('Late call')).getByRole('link', { name: /^Join/ })).toHaveTextContent('Join now')
+    expect(screen.queryByRole('link', { name: 'Ended call' })).toBeNull()
+  })
+
+  it('the Week puts the same call still on at Monday 00:10 on Monday, not nowhere (R1 WR-03)', async () => {
+    freeze(MONDAY_0010)
+    renderPage(member('Europe/Moscow'), acrossMidnight)
+    await screen.findByRole('link', { name: 'Morning sync' })
+    const monday = screen.getByRole('region', { name: 'Mon 9 Nov' })
+    expect(within(monday).getAllByRole('link', { name: /call|sync/ }).map((a) => a.textContent)).toEqual([
+      'Late call',
+      'Morning sync',
+    ])
+    expect(within(rowOf('Late call')).getByRole('link', { name: /^Join/ })).toHaveTextContent('Join now')
+    expect(screen.queryByRole('link', { name: 'Ended call' })).toBeNull()
+  })
+
   it('an empty agenda says No meetings in the next 30 days.', async () => {
     freeze(WED)
     renderPage(member('Europe/Moscow'), [], '/meetings?view=agenda')

@@ -39,12 +39,19 @@ interface ListProps {
 const byStart = (a: MeetingOccurrence, b: MeetingOccurrence) =>
   Date.parse(a.start) - Date.parse(b.start) || a.meeting_id - b.meeting_id
 
-/** The occurrences by the day of their start in `zone`, each day sorted by start. */
-const groupByDay = (occurrences: MeetingOccurrence[], zone: string, isLead: boolean) => {
+/**
+ * The occurrences by the day of their start in `zone`, each day sorted by start. The server
+ * returns every occurrence that overlaps the window, so one that started on an earlier day and is
+ * still on (a call across midnight) is put on today, where it sorts first; one that started
+ * earlier and is over keeps its own day, which neither list shows (R1 WR-03).
+ */
+const groupByDay = (occurrences: MeetingOccurrence[], zone: string, isLead: boolean, now: number) => {
+  const today = dayKeyOf(now, zone)
   const days = new Map<string, MeetingOccurrence[]>()
   for (const occ of [...occurrences].sort(byStart)) {
     if (occ.status === 'skipped' && !isLead) continue
-    const key = dayKeyOf(occ.start, zone)
+    const started = dayKeyOf(occ.start, zone)
+    const key = started < today && Date.parse(occ.end) > now ? today : started
     const list = days.get(key)
     if (list) list.push(occ)
     else days.set(key, [occ])
@@ -117,7 +124,7 @@ const DayHeading = ({ children, today }: { children: ReactNode; today?: boolean 
  */
 export const WeekList = ({ monday, ...props }: ListProps & { monday: string }) => {
   const { token } = theme.useToken()
-  const days = groupByDay(props.occurrences, props.viewerZone, props.isLead)
+  const days = groupByDay(props.occurrences, props.viewerZone, props.isLead, props.now)
   const inWeek = Array.from({ length: 7 }, (_, i) => shiftDayKey(monday, i))
   if (!inWeek.some((key) => days.has(key))) {
     return <EmptyState heading="No meetings this week." body={props.emptyBody} action={props.emptyAction} />
@@ -150,15 +157,17 @@ export const WeekList = ({ monday, ...props }: ListProps & { monday: string }) =
 
 /**
  * The Agenda tab's list (U20): today plus 30 days, only the dates with meetings, headed
- * `Today · Thu 12 Nov`, `Tomorrow · Fri 13 Nov` or `Mon 16 Nov`, after the intro line.
+ * `Today · Thu 12 Nov`, `Tomorrow · Fri 13 Nov` or `Mon 16 Nov`, after the intro line. A call
+ * still on from yesterday sits first under today; nothing gets a heading before today.
  */
 export const AgendaList = (props: ListProps) => {
   const { token } = theme.useToken()
-  const days = groupByDay(props.occurrences, props.viewerZone, props.isLead)
+  const days = groupByDay(props.occurrences, props.viewerZone, props.isLead, props.now)
   const today = dayKeyOf(props.now, props.viewerZone)
   const tomorrow = shiftDayKey(today, 1)
   const year = wallParts(props.now, props.viewerZone).year
-  const keys = [...days.keys()].sort()
+  // No heading for a day before today: what is left there is over (R1 WR-03).
+  const keys = [...days.keys()].filter((key) => key >= today).sort()
   const heading = (key: string) => {
     const date = formatDayKey(key, year)
     if (key === today) return `Today · ${date}`
