@@ -61,6 +61,7 @@ from .doc import (
 from .event import (
     EventResponse,
     MarkReadRequest,
+    NotificationMeeting,
     NotificationResponse,
     NotificationSubjectUser,
     UnreadCountResponse,
@@ -315,6 +316,7 @@ __all__ = [
     "MyReportStatus",
     "MyWorkGroup",
     "MyWorkResponse",
+    "NotificationMeeting",
     "NotificationResponse",
     "NotificationSubjectUser",
     "PersonWipOut",

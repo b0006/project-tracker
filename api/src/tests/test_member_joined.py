@@ -133,8 +133,9 @@ async def test_notify_user_with_a_subject_still_refuses_other_reasons(lead, reas
 
 async def test_the_test_db_check_lets_member_joined_through_and_nothing_else(lead):
     """The conftest schema (create_all from the model) holds the notifications CHECK (widened
-    by the flow migration for `daily_reminder`, D-16): an event-less `member_joined` row flushes,
-    an event-less `watching` row is refused."""
+    by the flow migration for `daily_reminder`, D-16, and by the calendar migration for the five
+    meeting reasons, Phase 7 D-21): an event-less `member_joined` row flushes, an event-less
+    `watching` row is refused."""
     async with SessionLocal() as db:
         ddl = (
             await db.execute(
@@ -143,7 +144,10 @@ async def test_the_test_db_check_lets_member_joined_through_and_nothing_else(lea
                 )
             )
         ).scalar_one()
-        assert "reason IN ('report_reminder', 'member_joined', 'daily_reminder')" in ddl
+        assert (
+            "reason IN ('report_reminder', 'member_joined', 'daily_reminder', 'meeting_created', "
+            "'meeting_changed', 'meeting_cancelled', 'meeting_reminder', 'meeting_rsvp')"
+        ) in ddl
         db.add(Notification(user_id=lead.id, event_id=None, reason=MEMBER_JOINED))
         await db.flush()
         db.add(Notification(user_id=lead.id, event_id=None, reason="watching"))

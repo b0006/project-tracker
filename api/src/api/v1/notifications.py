@@ -1,8 +1,11 @@
 """/api/v1/notifications — inbox + mark-read + unread-count.
 
 Ticket notifications carry their event; a notice without one (`report_reminder`, D-06;
-`member_joined`, D-21) carries `event: null` and its `link`. A `member_joined` row also carries
-`subject_user` (who registered, D-32), or null when that account is gone.
+`member_joined`, D-21; `daily_reminder`; the five meeting notices, Phase 7 D-21) carries
+`event: null` and its `link`. A `member_joined` row also carries `subject_user` (who registered,
+D-32), or null when that account is gone; a `meeting_rsvp` row names who answered the same way.
+A meeting notice carries `meeting` (null when the meeting is gone or the reader may no longer
+see it, D-09) and its `payload`. Events, subjects and meetings are each loaded in one IN query.
 """
 
 from __future__ import annotations
@@ -15,14 +18,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...core.db import get_db
 from ...core.deps import get_current_user
-from ...models import ActivityEvent, Notification, User
+from ...models import ActivityEvent, Meeting, Notification, User
 from ...schemas import (
     EventResponse,
     MarkReadRequest,
+    NotificationMeeting,
     NotificationResponse,
     NotificationSubjectUser,
     UnreadCountResponse,
 )
+from ...services import meeting_service
 
 router = APIRouter()
 
@@ -63,6 +68,24 @@ async def list_notifications(
         user_rows = (await db.execute(select(User).where(User.id.in_(subject_ids)))).scalars().all()
         subjects_by_id = {u.id: u for u in user_rows}
 
+    # The meetings the meeting notices are about, in one IN query, through the one meeting
+    # visibility filter (D-09): someone taken off a `selected` meeting no longer sees it here.
+    meeting_ids = {n.meeting_id for n in rows if n.meeting_id is not None}
+    meetings_by_id: dict[int, Meeting] = {}
+    if meeting_ids:
+        meeting_rows = (
+            (
+                await db.execute(
+                    select(Meeting).where(
+                        Meeting.id.in_(meeting_ids), meeting_service.visible_clause(current_user)
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        meetings_by_id = {m.id: m for m in meeting_rows}
+
     out: list[NotificationResponse] = []
     for n in rows:
         # A row with no event (the report reminder, D-06) is served with its link. A row whose
@@ -71,6 +94,7 @@ async def list_notifications(
         if n.event_id is not None and ev is None:
             continue
         subject = subjects_by_id.get(n.subject_user_id) if n.subject_user_id is not None else None
+        meeting = meetings_by_id.get(n.meeting_id) if n.meeting_id is not None else None
         out.append(
             NotificationResponse(
                 id=n.id,
@@ -91,6 +115,18 @@ async def list_notifications(
                     if subject is not None
                     else None
                 ),
+                meeting=(
+                    NotificationMeeting(
+                        id=meeting.id,
+                        title=meeting.title,
+                        call_url=meeting.call_url,
+                        tz=meeting.tz,
+                        recurrence=meeting.recurrence,
+                    )
+                    if meeting is not None
+                    else None
+                ),
+                payload=n.payload_json,
             )
         )
     return out

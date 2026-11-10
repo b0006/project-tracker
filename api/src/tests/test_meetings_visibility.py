@@ -24,7 +24,7 @@ import time_machine
 
 from src.core.db import SessionLocal
 from src.models import User
-from src.services import docs_service
+from src.services import docs_service, notification_service
 
 NOV_9 = datetime(2026, 11, 9, 9, 0, tzinfo=UTC)  # a Monday, 12:00 Moscow
 API = "/api/v1"
@@ -240,3 +240,34 @@ async def test_a_member_creating_notes_on_the_hidden_meeting_learns_nothing(clie
     )
     assert hidden_r.status_code == 403, hidden_r.text
     assert hidden_r.json() == missing_r.json()
+
+
+# ── The bell (07-10): a meeting notice's `meeting` summary goes through the same filter ──
+
+
+async def test_the_bell_names_only_a_meeting_the_reader_may_see(client, alice, bob, hidden):
+    """A notice naming the 1:1 in alice's bell (as if she had been on it and was taken off)
+    carries `meeting: null`; the team meeting's notice names it. bob, on the 1:1, sees it."""
+    one_on_one, team = hidden["one_on_one"], hidden["team"]
+    async with SessionLocal() as db:
+        for user_id, meeting_id in ((alice.id, one_on_one), (alice.id, team), (bob.id, one_on_one)):
+            await notification_service.notify_user(
+                db,
+                user_id=user_id,
+                reason=notification_service.MEETING_CHANGED,
+                link=f"/meetings?occ={meeting_id}:{DAY}",
+                meeting_id=meeting_id,
+                payload={"occurrence_date": DAY},
+            )
+        await db.commit()
+
+    async def bell(auth) -> dict[str, dict | None]:
+        r = await _call(client, "GET", auth, "/notifications")
+        assert r.status_code == 200, r.text
+        return {row["link"]: row["meeting"] for row in r.json()}
+
+    seen = await bell(hidden["alice"])
+    assert seen[f"/meetings?occ={one_on_one}:{DAY}"] is None
+    assert seen[f"/meetings?occ={team}:{DAY}"]["title"] == "Thursday sync"
+    seen = await bell(hidden["bob"])
+    assert seen[f"/meetings?occ={one_on_one}:{DAY}"]["title"] == "1:1 Bob"

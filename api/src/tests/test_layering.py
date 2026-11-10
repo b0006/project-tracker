@@ -243,14 +243,15 @@ def test_the_writer_rule_sees_the_notice_writer():
     assert not _constructs(tree, {"ActivityEvent"})
 
 
-# The CHECK that lets a notice have no ticket event (model, the flow migration `*_daily.py`, and
-# through `create_all` the test DB that conftest builds). Found by its slug, so the D-27 renumber
-# touches only the migration file.
+# The CHECK that lets a notice have no ticket event (model, the migration that last set it, the
+# calendar migration `*_calendar.py`, and through `create_all` the test DB that conftest builds).
+# Found by its slug, so a renumber touches only the migration file.
 _EVENTLESS_CHECK = "ck_notifications_event_or_reminder"
 
 
-def _flow_migration_path() -> Path:
-    (path,) = sorted((SRC.parent / "alembic" / "versions").glob("*_daily.py"))
+def _check_migration_path() -> Path:
+    """The migration that last set the notifications CHECK (Phase 7: the calendar one)."""
+    (path,) = sorted((SRC.parent / "alembic" / "versions").glob("*_calendar.py"))
     return path
 
 
@@ -275,17 +276,32 @@ def test_eventless_reasons_mirror_the_notifications_check():
 
     reasons = set(re.findall(r"'([^']*)'", _model_check_text()))
     assert reasons == set(EVENTLESS_REASONS)
-    assert reasons == {"report_reminder", "member_joined", "daily_reminder"}
+    assert reasons == {
+        "report_reminder",
+        "member_joined",
+        "daily_reminder",
+        "meeting_created",
+        "meeting_changed",
+        "meeting_cancelled",
+        "meeting_reminder",
+        "meeting_rsvp",
+    }
+    # Each fits `notifications.reason` (String(20)).
+    assert all(len(r) <= 20 for r in reasons)
 
 
 def test_the_model_check_is_the_flow_migration_check():
-    """The model (and so the conftest `create_all` schema) carries the flow migration's CHECK."""
-    spec = importlib.util.spec_from_file_location("flow_migration", _flow_migration_path())
+    """The model (and so the conftest `create_all` schema) carries the CHECK of the migration
+    that last set it (the calendar migration, Phase 7 D-21)."""
+    spec = importlib.util.spec_from_file_location("check_migration", _check_migration_path())
     assert spec is not None and spec.loader is not None
     migration = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(migration)
     assert migration._NOTIFICATIONS_CHECK == _EVENTLESS_CHECK
-    assert _model_check_text() == migration._CHECK_DAILY
+    assert _model_check_text() == migration._CHECK_CALENDAR
+    from src.services.notification_service import MEETING_REASONS
+
+    assert set(migration.MEETING_REASONS) == set(MEETING_REASONS)
 
 
 # ── ТЗ links: only `ticket_service` writes `ticket_tz_links` (Phase 5.3, IN-07) ──

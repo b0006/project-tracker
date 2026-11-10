@@ -25,6 +25,11 @@ D-01, D-36 (CONTEXT of Phase 7).
 - meeting_changes (D-11, A6): the append-only history of every meeting write and the notices'
   source. AUTOINCREMENT; UPDATE and DELETE are refused by the two triggers below (the 0019
   form, mirrored in `tests/conftest.py`). Its FK to meetings has no ON DELETE.
+- notifications (D-21): rebuilt once, last in `upgrade()` and first in `downgrade()`: the
+  event-or-reminder CHECK gains the five meeting reasons (`_CHECK_CALENDAR`), plus nullable
+  `meeting_id` (fk_notifications_meeting_id_meetings, ON DELETE SET NULL) and `payload_json`.
+  AUTOINCREMENT and the `sqlite_sequence` mark are kept (0019's recipe). The downgrade deletes
+  the meeting notices first, then restores 0019's CHECK text exactly.
 
 Later plans of Phase 7 extend this file (it is never deployed between them): each adds its own
 `_<part>_up` / `_<part>_down` helper pair, `upgrade()` runs the parts in order and
@@ -41,10 +46,11 @@ Create Date: 2026-11-09
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 import sqlalchemy as sa
 from alembic import op
+from alembic.operations import BatchOperations
 
 revision: str = "0020"
 down_revision: str | None = "0019"
@@ -232,13 +238,120 @@ def _meeting_prefs_down() -> None:
         op.drop_column("users", column)
 
 
+# --- notifications: the meeting notices (D-21, D-36) -----------------------------------------
+# One batch rebuild of `notifications` only (no FTS, no triggers, nothing references it; never
+# `tickets` or `comments`): the event-or-reminder CHECK gains the five meeting reasons, and the
+# table gains `meeting_id` (FK meetings ON DELETE SET NULL, so a notice outlives its meeting) and
+# `payload_json` (the details the bell and Telegram word the notice from). Both are nullable, so
+# the 0019 release, which names its columns, still reads and writes the table during the deploy
+# swap. The helpers are copied from 0019 (a migration imports no app code).
+
+_NOTIFICATIONS_CHECK = "ck_notifications_event_or_reminder"
+# _CHECK_PREV must equal the CHECK text at the down revision (0019's `_CHECK_DAILY`), and
+# _CHECK_CALENDAR must keep every reason it has. `models/notification.py` carries
+# _CHECK_CALENDAR exactly (`test_layering.py`).
+_CHECK_PREV = (
+    "event_id IS NOT NULL OR reason IN ('report_reminder', 'member_joined', 'daily_reminder')"
+)
+MEETING_REASONS = (
+    "meeting_created",
+    "meeting_changed",
+    "meeting_cancelled",
+    "meeting_reminder",
+    "meeting_rsvp",
+)
+_CHECK_CALENDAR = (
+    "event_id IS NOT NULL OR reason IN ('report_reminder', 'member_joined', 'daily_reminder', "
+    "'meeting_created', 'meeting_changed', 'meeting_cancelled', 'meeting_reminder', "
+    "'meeting_rsvp')"
+)
+_FK_MEETING = "fk_notifications_meeting_id_meetings"
+
+
+def _notifications_sequence(bind: sa.engine.Connection) -> int | None:
+    """The `sqlite_sequence` mark of `notifications`, or None (no such table, or no row)."""
+    has_sequence = bind.execute(
+        sa.text("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sqlite_sequence'")
+    ).first()
+    if has_sequence is None:
+        return None
+    return bind.execute(
+        sa.text("SELECT seq FROM sqlite_sequence WHERE name = 'notifications'")
+    ).scalar()
+
+
+def _rebuild_notifications(
+    check: str, extra: Callable[[BatchOperations], None] | None = None
+) -> None:
+    """Rebuild `notifications` (the 0019 way) with the event-or-reminder CHECK set to `check`,
+    running `extra(b)` inside the same batch (one rebuild for the CHECK and the columns). Rows,
+    the other columns, indexes and FK cascades survive; the CHECK keeps its name.
+
+    A batch rebuild drops AUTOINCREMENT unless told, and its drop-and-rename resets the
+    `sqlite_sequence` mark to max(id), so a deleted top row's id would be handed out again (the
+    Telegram watermark relies on ids never coming back). So the flag is read from the live DDL,
+    and the mark ends at max(saved, current)."""
+    bind = op.get_bind()
+    ddl = bind.execute(
+        sa.text("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'notifications'")
+    ).scalar()
+    autoincrement = "AUTOINCREMENT" in (ddl or "").upper()
+    table_kwargs = {"sqlite_autoincrement": True} if autoincrement else {}
+    saved = _notifications_sequence(bind)
+    with op.batch_alter_table("notifications", recreate="always", table_kwargs=table_kwargs) as b:
+        if extra is not None:
+            extra(b)
+        b.drop_constraint(_NOTIFICATIONS_CHECK, type_="check")
+        b.create_check_constraint(_NOTIFICATIONS_CHECK, check)
+    if saved is None:
+        return
+    current = _notifications_sequence(bind)
+    if current is None:
+        bind.execute(
+            sa.text("INSERT INTO sqlite_sequence (name, seq) VALUES ('notifications', :seq)"),
+            {"seq": saved},
+        )
+    elif current < saved:
+        bind.execute(
+            sa.text("UPDATE sqlite_sequence SET seq = :seq WHERE name = 'notifications'"),
+            {"seq": saved},
+        )
+
+
+def _add_meeting_columns(b: BatchOperations) -> None:
+    b.add_column(sa.Column("meeting_id", sa.Integer(), nullable=True))
+    b.add_column(sa.Column("payload_json", sa.JSON(), nullable=True))
+    b.create_foreign_key(_FK_MEETING, "meetings", ["meeting_id"], ["id"], ondelete="SET NULL")
+
+
+def _drop_meeting_columns(b: BatchOperations) -> None:
+    b.drop_constraint(_FK_MEETING, type_="foreignkey")
+    b.drop_column("payload_json")
+    b.drop_column("meeting_id")
+
+
+def _notifications_up() -> None:
+    _rebuild_notifications(_CHECK_CALENDAR, _add_meeting_columns)
+
+
+def _notifications_down() -> None:
+    # The 0019 CHECK refuses these reasons without an event, so their notices go first.
+    reasons = ", ".join(f"'{r}'" for r in MEETING_REASONS)
+    op.execute(f"DELETE FROM notifications WHERE reason IN ({reasons})")
+    _rebuild_notifications(_CHECK_PREV, _drop_meeting_columns)
+
+
 def upgrade() -> None:
     _users_timezone_up()
     _meetings_up()
     _meeting_prefs_up()
+    # Last: the FK needs `meetings`. Later sections go before this line.
+    _notifications_up()
 
 
 def downgrade() -> None:
+    # First: the FK names `meetings`. Later sections go after this line.
+    _notifications_down()
     _meeting_prefs_down()
     _meetings_down()
     _users_timezone_down()

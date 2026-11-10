@@ -4770,6 +4770,47 @@
         "title": "NotesResult",
         "type": "object"
       },
+      "NotificationMeeting": {
+        "description": "The meeting a meeting notice is about (D-21): enough for the bell to name it, offer the\ncall link and word its time in the reader's zone (with `payload`).",
+        "properties": {
+          "call_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Call Url"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "recurrence": {
+            "title": "Recurrence",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tz": {
+            "title": "Tz",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "call_url",
+          "tz",
+          "recurrence"
+        ],
+        "title": "NotificationMeeting",
+        "type": "object"
+      },
       "NotificationResponse": {
         "properties": {
           "created_at": {
@@ -4812,6 +4853,28 @@
               }
             ],
             "title": "Link"
+          },
+          "meeting": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotificationMeeting"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payload": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payload"
           },
           "read_at": {
             "anyOf": [
