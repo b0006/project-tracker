@@ -1,10 +1,10 @@
 import { configureStore } from '@reduxjs/toolkit'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { authReducer } from '@/entities/User'
+import { authReducer, setUser, type User } from '@/entities/User'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { NotificationsPanel } from './NotificationsPanel'
 
@@ -97,11 +97,25 @@ afterEach(() => {
 // Shows where a click-through navigated to.
 const Where = () => <div data-testid="where">{useLocation().pathname + useLocation().search}</div>
 
-const renderPanel = () => {
+const renderPanel = (zone?: string) => {
   const store = configureStore({
     reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
     middleware: (gDM) => gDM().concat(rtkApi.middleware),
   })
+  if (zone) {
+    store.dispatch(
+      setUser({
+        id: 2,
+        username: 'ivan',
+        name: 'Ivan',
+        role: 'member',
+        is_active: true,
+        must_change_password: false,
+        avatar_color: null,
+        timezone: zone,
+      } as User),
+    )
+  }
   return render(
     <Provider store={store}>
       <MemoryRouter>
@@ -457,5 +471,257 @@ describe('NotificationsPanel: the 13:00 daily reminder (D-16, U32)', () => {
     expect(screen.getByText('Report').closest('.ant-tag')).not.toBeNull()
     expect(screen.getByText('(@ivan) registered themselves')).toBeInTheDocument()
     expect(screen.getByText('New member').closest('.ant-tag')).not.toBeNull()
+  })
+})
+
+// --- Meeting notices (07-19, D-17, D-21, U34-U36) -------------------------------------------------
+
+describe('NotificationsPanel: meeting notices in the reader\'s zone (D-21, U34-U36)', () => {
+  const SYNC = {
+    id: 3,
+    title: 'Weekly sync',
+    call_url: 'https://meet.example.com/sync',
+    tz: 'Europe/Moscow',
+    recurrence: 'weekly',
+  }
+  // Thu 12 Nov 2026 20:00 Moscow.
+  const START = '2026-11-12T17:00:00Z'
+  const meetingNote = (
+    id: number,
+    reason: string,
+    payload: Record<string, unknown> | null,
+    over: Record<string, unknown> = {},
+  ) => ({
+    id,
+    user_id: 2,
+    event_id: null,
+    reason,
+    read_at: null,
+    created_at: '2026-11-11T10:00:00Z',
+    event: null,
+    link: '/meetings?occ=3:2026-11-12',
+    meeting: SYNC,
+    payload,
+    ...over,
+  })
+  const occ = (p: Record<string, unknown> = {}) => ({
+    scope: 'occurrence',
+    occurrence_date: '2026-11-12',
+    start: START,
+    old_start: null,
+    title: 'Weekly sync',
+    recurrence: 'weekly',
+    ...p,
+  })
+
+  /** The text of the meeting row (the part inside the row's button, without the timestamp). */
+  const rowText = async (lead: string | RegExp) => {
+    const el = await screen.findByText((_, node) => {
+      if (!node || node.tagName !== 'SPAN' || !node.hasAttribute('data-meeting-text')) return false
+      const text = node.textContent ?? ''
+      return typeof lead === 'string' ? text.includes(lead) : lead.test(text)
+    })
+    return el.textContent
+  }
+
+  beforeEach(() => {
+    // Only Date is faked: Wed 11 Nov 2026 13:00 Moscow.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-11-11T10:00:00Z'))
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('meeting_created, weekly: the Meeting tag and "every Thu at 20:00, first on Thu 12 Nov."', async () => {
+    NOTIFICATIONS = [meetingNote(40, 'meeting_created', occ({ scope: 'series', old_start: null }))]
+    renderPanel('Europe/Moscow')
+    expect(await rowText('New meeting')).toBe('MeetingNew meeting: Weekly sync, every Thu at 20:00, first on Thu 12 Nov.')
+    const tag = screen.getByText('Meeting').closest('.ant-tag') as HTMLElement
+    expect(tag.querySelector('.anticon-calendar')).not.toBeNull()
+    expect(screen.getByText('Weekly sync')).toHaveClass('ant-typography')
+    expect(screen.getByText('Weekly sync').tagName).toBe('STRONG')
+  })
+
+  it('meeting_created, every 2 weeks and one-off', async () => {
+    NOTIFICATIONS = [
+      meetingNote(41, 'meeting_created', occ({ scope: 'series', recurrence: 'biweekly' })),
+      meetingNote(42, 'meeting_created', occ({ scope: 'series', recurrence: 'once' }), {
+        meeting: { ...SYNC, id: 4, title: 'Retro', recurrence: 'once' },
+        link: '/meetings?occ=4:2026-11-12',
+      }),
+    ]
+    renderPanel('Europe/Moscow')
+    expect(await rowText('every 2 weeks')).toBe(
+      'MeetingNew meeting: Weekly sync, every 2 weeks on Thu at 20:00, first on Thu 12 Nov.',
+    )
+    expect(await rowText('Retro')).toBe('MeetingNew meeting: Retro, Thu 12 Nov 20:00.')
+  })
+
+  it('says (your time) only when the organizer\'s wall time differs', async () => {
+    NOTIFICATIONS = [meetingNote(43, 'meeting_created', occ({ recurrence: 'once' }), { meeting: { ...SYNC, recurrence: 'once' } })]
+    renderPanel('Asia/Yekaterinburg')
+    expect(await rowText('New meeting')).toBe('MeetingNew meeting: Weekly sync, Thu 12 Nov 22:00 (your time).')
+  })
+
+  it('meeting_changed: one occurrence moved, and the series retimed', async () => {
+    NOTIFICATIONS = [
+      meetingNote(44, 'meeting_changed', occ({ old_start: START, start: '2026-11-13T17:00:00Z' })),
+      meetingNote(45, 'meeting_changed', occ({ scope: 'series', occurrence_date: '2026-11-19', start: '2026-11-19T17:00:00Z', old_start: START }), {
+        link: '/meetings?occ=3:2026-11-19',
+      }),
+    ]
+    renderPanel('Europe/Moscow')
+    expect(await rowText('moved to')).toBe('MeetingWeekly sync on Thu 12 Nov moved to Fri 13 Nov 20:00.')
+    expect(await rowText('now starts')).toBe('MeetingWeekly sync now starts at Thu 20:00, from Thu 19 Nov.')
+  })
+
+  it('meeting_cancelled: one occurrence, the series, and taken off the attendees', async () => {
+    NOTIFICATIONS = [
+      meetingNote(46, 'meeting_cancelled', occ()),
+      meetingNote(47, 'meeting_cancelled', occ({ scope: 'series' })),
+      // A removed reader may no longer see a selected meeting: `meeting` is null, the payload keeps the title.
+      meetingNote(48, 'meeting_cancelled', occ({ scope: 'removed', lost_dates: ['2026-11-12'] }), { meeting: null }),
+    ]
+    renderPanel('Europe/Moscow')
+    expect(await rowText('is off')).toBe('MeetingWeekly sync on Thu 12 Nov is off.')
+    expect(await rowText('is cancelled')).toBe('MeetingWeekly sync is cancelled.')
+    expect(await rowText('no longer invited')).toBe("MeetingYou're no longer invited to Weekly sync.")
+  })
+
+  it.each([
+    // [now, start, text]: Wed 20:00 MSK → Thu 20:00; Wed 11:00 → Wed 12:00; Wed 20:00 → Sat 20:00.
+    ['2026-11-11T17:00:00Z', START, 'Weekly sync tomorrow at 20:00'],
+    ['2026-11-11T08:00:00Z', '2026-11-11T09:00:00Z', 'Weekly sync today at 12:00'],
+    ['2026-11-11T17:00:00Z', '2026-11-14T17:00:00Z', 'Weekly sync on Sat 14 Nov at 20:00'],
+  ])('meeting_reminder 24h, now %s, start %s: "%s" with the Reminder tag', async (now, start, text) => {
+    vi.setSystemTime(new Date(now))
+    NOTIFICATIONS = [
+      meetingNote(49, 'meeting_reminder', {
+        scope: 'occurrence',
+        occurrence_date: start.slice(0, 10),
+        start,
+        lead: '24h',
+        title: 'Weekly sync',
+      }),
+    ]
+    renderPanel('Europe/Moscow')
+    expect(await rowText('Weekly sync')).toBe(`Reminder${text}`)
+    const tag = screen.getByText('Reminder').closest('.ant-tag') as HTMLElement
+    expect(tag.querySelector('.anticon-clock-circle')).not.toBeNull()
+  })
+
+  it('meeting_reminder 24h for a Vladivostok reader: tomorrow at 03:00 (your time)', async () => {
+    vi.setSystemTime(new Date('2026-11-11T17:00:00Z'))
+    NOTIFICATIONS = [meetingNote(50, 'meeting_reminder', { scope: 'occurrence', occurrence_date: '2026-11-12', start: START, lead: '24h', title: 'Weekly sync' })]
+    renderPanel('Asia/Vladivostok')
+    // 17:00Z on the 11th is the 12th 03:00 in Vladivostok, and the meeting is 03:00 on the 13th.
+    expect(await rowText('Weekly sync')).toBe('ReminderWeekly sync tomorrow at 03:00 (your time)')
+  })
+
+  describe('meeting_reminder 15m and its Join', () => {
+    const fifteen = (over: Record<string, unknown> = {}) =>
+      meetingNote(51, 'meeting_reminder', { scope: 'occurrence', occurrence_date: '2026-11-12', start: START, lead: '15m', title: 'Weekly sync' }, over)
+
+    it('reads "in 15 minutes." with a Join anchor after the row button, never inside it', async () => {
+      vi.setSystemTime(new Date('2026-11-12T16:45:00Z'))
+      NOTIFICATIONS = [fifteen()]
+      renderPanel('Europe/Moscow')
+      expect(await rowText('in 15 minutes')).toBe('ReminderWeekly sync in 15 minutes.')
+      const join = screen.getByRole('link', { name: /Join/ })
+      expect(join).toHaveAttribute('href', 'https://meet.example.com/sync')
+      expect(join).toHaveAttribute('target', '_blank')
+      expect(join).toHaveAttribute('rel', 'noopener noreferrer')
+      const button = screen.getByText('in 15 minutes.', { exact: false }).closest('[role="button"]') as HTMLElement
+      expect(button.contains(join)).toBe(false)
+      expect(within(button).queryByRole('link')).toBeNull()
+      // A click on Join opens neither the Drawer nor marks the notice read.
+      fireEvent.click(join)
+      await new Promise((r) => setTimeout(r, 20))
+      expect(screen.getByTestId('where').textContent).toBe('/')
+      expect(READ_BODIES).toEqual([])
+    })
+
+    it('no Join once the meeting is over, nor for a link that is not https', async () => {
+      vi.setSystemTime(new Date('2026-11-12T19:00:00Z'))
+      NOTIFICATIONS = [fifteen(), { ...fifteen({ meeting: { ...SYNC, id: 5, call_url: 'http://meet.example.com/x' } }), id: 52 }]
+      renderPanel('Europe/Moscow')
+      expect(await screen.findAllByText('in 15 minutes.', { exact: false })).toHaveLength(2)
+      expect(screen.queryByRole('link', { name: /Join/ })).toBeNull()
+    })
+
+    it('no Join for an http link even before the start', async () => {
+      vi.setSystemTime(new Date('2026-11-12T16:45:00Z'))
+      NOTIFICATIONS = [fifteen({ meeting: { ...SYNC, call_url: 'javascript:alert(1)' } })]
+      renderPanel('Europe/Moscow')
+      await screen.findByText('in 15 minutes.', { exact: false })
+      expect(screen.queryByRole('link', { name: /Join/ })).toBeNull()
+    })
+  })
+
+  it("meeting_rsvp: \"{name} can't make {title} on Thu 12 Nov.\" with the reason as a second line", async () => {
+    NOTIFICATIONS = [
+      meetingNote(53, 'meeting_rsvp', { ...occ(), response: 'cant', reason: 'At work until 21:00' }, {
+        subject_user: { id: 9, username: 'olya', name: 'Olya', github_login: null },
+      }),
+    ]
+    renderPanel('Europe/Moscow')
+    expect(await rowText("can't make")).toBe("MeetingOlya can't make Weekly sync on Thu 12 Nov.")
+    const reason = screen.getByText('At work until 21:00')
+    expect(reason).toHaveClass('ant-typography-secondary')
+    expect(reason).toHaveClass('ant-typography-ellipsis')
+  })
+
+  it('a notice whose meeting is gone reads "A meeting notice." and opens /meetings', async () => {
+    NOTIFICATIONS = [meetingNote(54, 'meeting_changed', occ(), { meeting: null })]
+    renderPanel('Europe/Moscow')
+    fireEvent.click(await screen.findByText('A meeting notice.'))
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/meetings'))
+    expect(READ_BODIES).toEqual([{ ids: [54] }])
+  })
+
+  it('a matching link opens that occurrence (the Drawer route) and marks it read', async () => {
+    NOTIFICATIONS = [meetingNote(55, 'meeting_cancelled', occ())]
+    renderPanel('Europe/Moscow')
+    fireEvent.click(await screen.findByText('is off.', { exact: false }))
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/meetings?occ=3:2026-11-12'))
+    expect(READ_BODIES).toEqual([{ ids: [55] }])
+  })
+
+  it.each([
+    ['https://evil.example/meetings?occ=3:2026-11-12'],
+    ['/meetings?occ=3:2026-11-12&next=/users'],
+    ['/meetings?occ=3'],
+    ['/meetings/../users'],
+    ['/users'],
+    [null],
+  ])('a link %s that is not an occ link opens /meetings', async (link) => {
+    NOTIFICATIONS = [meetingNote(56, 'meeting_cancelled', occ(), { link })]
+    renderPanel('Europe/Moscow')
+    fireEvent.click(await screen.findByText('is off.', { exact: false }))
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/meetings'))
+  })
+
+  it('renders a markup title, name and reason as text and lets them wrap anywhere', async () => {
+    const evil = '<img src=x onerror=alert(1)>'
+    NOTIFICATIONS = [
+      meetingNote(57, 'meeting_rsvp', { ...occ(), response: 'cant', reason: evil }, {
+        meeting: { ...SYNC, title: evil },
+        subject_user: { id: 9, username: 'olya', name: evil, github_login: null },
+      }),
+    ]
+    renderPanel('Europe/Moscow')
+    expect(await rowText("can't make")).toBe(`Meeting${evil} can't make ${evil} on Thu 12 Nov.`)
+    expect(document.querySelector('img')).toBeNull()
+    const text = document.querySelector('[data-meeting-text]') as HTMLElement
+    expect(text).toHaveStyle({ overflowWrap: 'anywhere' })
+  })
+
+  it('keeps the timestamp line and the ticket rows beside the meeting rows', async () => {
+    NOTIFICATIONS = [meetingNote(58, 'meeting_cancelled', occ()), ...BASE_NOTIFICATIONS]
+    renderPanel('Europe/Moscow')
+    expect(await screen.findByText('added it to 2026-W46')).toBeInTheDocument()
+    const row = screen.getByText('is off.', { exact: false }).closest('[role="button"]') as HTMLElement
+    expect(row.textContent).toContain(new Date('2026-11-11T10:00:00Z').toLocaleString())
   })
 })
