@@ -277,7 +277,8 @@ async def test_the_bell_names_only_a_meeting_the_reader_may_see(client, alice, b
 async def test_an_outsider_never_gets_a_meeting_notice_for_the_1_1(lead, alice, bob, hidden):
     """The bell case of the sweep (07-12, D-09, D-32): after the 1:1's creation, a move and the
     whole reminder window, alice (a member, not invited) has no meeting notice for it at all,
-    while bob has his created, changed and both reminders. The team meeting reaches her."""
+    while bob has his `meeting_created`, `meeting_changed` and both `meeting_reminder`s. The
+    team meeting reaches her."""
     one_on_one, team = hidden["one_on_one"], hidden["team"]
 
     async def notify(at: datetime) -> None:

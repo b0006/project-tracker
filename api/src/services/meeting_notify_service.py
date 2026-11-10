@@ -23,6 +23,10 @@ that is not cancelled gets, for each attendee whose switch is on and who has not
 `cant`, one `meeting_reminder` per lead (`24h`, `15m`) and start: the nearest due lead only, and
 never once the occurrence has started.
 
+**RSVP alerts.** An `rsvp` row is part of its meeting's burst like any change; when the burst is
+ready, an answer that moved into `cant` before the occurrence started is one `meeting_rsvp`
+notice for the organizer (subject: who answered), once per person and occurrence.
+
 Flush only: the scheduler commits the claim, the ledger and the notices together, so a crash
 before the commit leaves nothing behind and the next minute's run does the work once. No network
 call, nothing Telegram.
@@ -48,11 +52,13 @@ from ..models import (
     User,
 )
 from . import meeting_service, notification_service
+from .authz import is_lead
 from .notification_service import (
     MEETING_CANCELLED,
     MEETING_CHANGED,
     MEETING_CREATED,
     MEETING_REMINDER,
+    MEETING_RSVP,
 )
 
 # A meeting's burst of changes is turned into notices once its newest row is this old (D-20).
@@ -456,12 +462,99 @@ def _plan_burst(
     return unique
 
 
-async def change_notices(db: AsyncSession, *, now: datetime) -> int:
-    """Turn every ready burst of `meeting_changes` into notices and move its meeting's cursor
-    past it (D-20, A5). Returns how many notices were written. Flush only."""
+# ── RSVP alerts ──────────────────────────────────────────────────────────────
+
+
+async def rsvp_alerts(
+    db: AsyncSession,
+    meeting: Meeting,
+    rows: list[MeetingChange],
+    *,
+    attendees: set[int],
+    roster: set[int],
+    exceptions: list[recurrence.ExceptionRule],
+    now: datetime,
+) -> int:
+    """The organizer's `meeting_rsvp` notices for one ready burst (D-18, D-20 step 3, A4, A6).
+    It runs inside the burst processing, before the cursor moves past the burst's `rsvp` rows
+    (07-11 hand-off: there is no second reader of the change rows). Per person and occurrence
+    in the burst: an alert when their answer moved into `cant` (the first row's `from` is not
+    `cant`, the last row's `to` is), the occurrence has not started, and the organizer is
+    active, non-system, can see the meeting and is not the one who answered. The variant is
+    `cant:<responder id>`: a second can't of the same person for the same occurrence is not
+    re-alerted, another person's is. The reason is read from their answer now. Returns how
+    many alerts were written."""
+    if meeting.cancelled_at is not None:
+        return 0
+    organizer = meeting.organizer_id
+    by_answer: dict[tuple[int, date], list[MeetingChange]] = {}
+    for r in rows:
+        if r.kind == "rsvp" and r.occurrence_date is not None:
+            by_answer.setdefault((r.payload_json["user_id"], r.occurrence_date), []).append(r)
+    into_cant = [
+        key
+        for key, answers in by_answer.items()
+        if key[0] != organizer
+        and answers[0].payload_json.get("from") != "cant"
+        and answers[-1].payload_json.get("to") == "cant"
+    ]
+    if not into_cant or organizer not in roster:
+        return 0
+    lead = await db.get(User, organizer)
+    if lead is None or not (is_lead(lead) or meeting.audience == "team" or organizer in attendees):
+        return 0
+    rule = meeting_service.rule_of(meeting)
+    answers = {
+        (row.user_id, row.occurrence_date): row
+        for row in (
+            await db.execute(
+                select(MeetingRsvp).where(
+                    MeetingRsvp.meeting_id == meeting.id,
+                    MeetingRsvp.user_id.in_({uid for uid, _ in into_cant}),
+                    MeetingRsvp.occurrence_date.in_({day for _, day in into_cant}),
+                )
+            )
+        ).scalars()
+    }
+    written = 0
+    for uid, day in sorted(into_cant, key=lambda key: (key[1], key[0])):
+        answer = answers.get((uid, day))
+        occ = recurrence.occurrence_on(rule, exceptions, day)
+        if answer is None or answer.response != "cant":
+            continue
+        if occ is None or occ.status == "skipped" or occ.start <= now:
+            continue
+        payload = {
+            "scope": "occurrence",
+            "occurrence_date": day.isoformat(),
+            "start": _iso(occ.start),
+            "title": meeting.title,
+            "response": "cant",
+            "reason": answer.reason,
+        }
+        if await _notice(
+            db,
+            user_id=organizer,
+            meeting_id=meeting.id,
+            occurrence_date=day,
+            kind=MEETING_RSVP,
+            variant=f"cant:{uid}",
+            link=link_for(meeting.id, day),
+            payload=payload,
+            now=now,
+            subject_user_id=uid,
+        ):
+            written += 1
+    return written
+
+
+async def change_notices(db: AsyncSession, *, now: datetime) -> tuple[int, int]:
+    """Turn every ready burst of `meeting_changes` into notices and the organizer's RSVP alerts,
+    and move its meeting's cursor past it (D-20, A5). Returns `(change notices, rsvp alerts)`
+    written. Flush only."""
     ready = await _ready_bursts(db, now)
     if not ready:
-        return 0
+        return 0, 0
     ids = [meeting_id for meeting_id, _, _ in ready]
     meetings = {
         m.id: m for m in (await db.execute(select(Meeting).where(Meeting.id.in_(ids)))).scalars()
@@ -469,7 +562,7 @@ async def change_notices(db: AsyncSession, *, now: datetime) -> int:
     attendees = await meeting_service.current_attendees(db, list(meetings.values()))
     roster = await meeting_service.roster_ids(db)
     exceptions = await meeting_service.exception_rules(db, ids)
-    written = 0
+    written = alerts = 0
     for meeting_id, cursor_id, last_id in ready:
         meeting = meetings[meeting_id]
         rows = await _burst_rows(db, meeting_id, cursor_id, last_id)
@@ -494,9 +587,18 @@ async def change_notices(db: AsyncSession, *, now: datetime) -> int:
                 now=now,
             ):
                 written += 1
+        alerts += await rsvp_alerts(
+            db,
+            meeting,
+            rows,
+            attendees=attendees.get(meeting_id, set()),
+            roster=roster,
+            exceptions=exceptions.get(meeting_id, []),
+            now=now,
+        )
         await _advance(db, meeting_id, last_id)
     await db.flush()
-    return written
+    return written, alerts
 
 
 # ── Reminders ────────────────────────────────────────────────────────────────
@@ -594,10 +696,11 @@ async def reminders(db: AsyncSession, *, now: datetime) -> int:
 
 
 async def run(db: AsyncSession, *, now: datetime) -> NotifyResult:
-    """One minute of the `meeting_notify` job (D-20): the change notices, then the reminders.
-    Flush only; the scheduler commits."""
+    """One minute of the `meeting_notify` job (D-20): the change notices with the organizer's
+    RSVP alerts (one pass over the ready bursts), then the reminders. Flush only; the scheduler
+    commits."""
     now = now.astimezone(UTC)
-    changed = await change_notices(db, now=now)
+    changed, alerts = await change_notices(db, now=now)
     return NotifyResult(
-        change_notices=changed, reminders=await reminders(db, now=now), rsvp_alerts=0
+        change_notices=changed, reminders=await reminders(db, now=now), rsvp_alerts=alerts
     )

@@ -471,3 +471,42 @@ async def test_a_deactivated_organizer_gets_no_alert(lead, alice):
     await _set(lead, is_active=False)
     assert (await _notify(T + SETTLED)).rsvp_alerts == 0
     assert await _alerts(lead) == []
+
+
+async def test_a_burst_that_starts_and_ends_at_cant_is_no_change(lead, alice, bob):
+    meeting_id = await _create(lead)
+    # alice's can't while the organizer was deactivated was never alerted.
+    await _set(lead, is_active=False)
+    await _rsvp(alice, meeting_id, T, "cant")
+    await _notify(T + SETTLED)
+    await _set(lead, is_active=True)
+    # One burst each: alice cant -> going -> cant (she ends where she began); bob going -> cant
+    # -> going (he ends going). Neither is a change into can't.
+    later = T + timedelta(minutes=10)
+    await _rsvp(alice, meeting_id, later, "going")
+    await _rsvp(bob, meeting_id, later, "going")
+    await _rsvp(alice, meeting_id, later + timedelta(seconds=10), "cant")
+    await _rsvp(bob, meeting_id, later + timedelta(seconds=10), "cant")
+    await _rsvp(bob, meeting_id, later + timedelta(seconds=20), "going")
+    assert (await _notify(later + timedelta(seconds=20) + SETTLED)).rsvp_alerts == 0
+    assert await _alerts(lead) == []
+
+
+async def test_a_cant_in_the_burst_that_cancels_the_series_is_no_alert(lead, alice):
+    meeting_id = await _create(lead)
+    await _rsvp(alice, meeting_id, T, "cant")
+    await _write(
+        lead, T + timedelta(seconds=10), meeting_service.cancel_meeting, meeting_id=meeting_id
+    )
+    assert (await _notify(T + timedelta(seconds=10) + SETTLED)).rsvp_alerts == 0
+    assert await _alerts(lead) == []
+
+
+async def test_an_organizer_who_can_no_longer_see_the_meeting_gets_no_alert(lead, alice):
+    # A selected meeting that does not list its organizer; the organizer is then made a member,
+    # so they no longer see it (D-09) and must not read alice's reason.
+    meeting_id = await _create(lead, audience="selected", attendee_ids=[alice.id])
+    await _rsvp(alice, meeting_id, T, "cant", reason="Private")
+    await _set(lead, role="member")
+    assert (await _notify(T + SETTLED)).rsvp_alerts == 0
+    assert await _alerts(lead) == []
