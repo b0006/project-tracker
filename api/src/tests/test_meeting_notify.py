@@ -281,6 +281,7 @@ async def test_a_series_time_edit_names_the_next_occurrence_under_the_new_rule(l
         "old_start": "2026-11-12T17:00:00Z",
         "title": "Thursday sync",
         "recurrence": "weekly",
+        "change": "retimed",
     }
 
     # A later second time edit is a new change: a second notice (a new variant).
@@ -348,6 +349,7 @@ async def test_a_move_names_both_starts_and_a_later_move_back_is_a_new_notice(le
         "old_start": "2026-11-12T17:00:00Z",
         "title": "Thursday sync",
         "recurrence": "weekly",
+        "change": "moved",
     }
 
     # Back to the first time in a later burst (A4: the variant is the later change's id).
@@ -378,6 +380,34 @@ async def test_a_skip_cancels_the_occurrence_and_a_restore_changes_it_back(lead,
     restore = (await _since(mark))[-1]
     assert (restore.reason, restore.payload_json["scope"]) == (MEETING_CHANGED, "occurrence")
     assert restore.payload_json["start"] == "2026-11-19T17:00:00Z"
+    # R1 WR-05: back on after a skip, not moved from anywhere.
+    assert (restore.payload_json["old_start"], restore.payload_json["change"]) == (None, "back_on")
+
+
+async def test_a_move_of_a_skipped_occurrence_is_back_on_not_moved_from_the_cancelled_slot(
+    lead, alice
+):
+    """R1 WR-05: people were told 19 Nov was cancelled; a move of that skipped occurrence to
+    20 Nov reads as "back on" at the new time, never "moved from Thu 19 Nov"."""
+    meeting_id = await _announced(lead)
+    await _skip(lead, meeting_id, "2026-11-19", T1)
+    await _notify(T1 + timedelta(seconds=61))
+    mark = await _last_note_id()
+    later = T1 + timedelta(minutes=5)
+    await _move(lead, meeting_id, "2026-11-19", "2026-11-20T20:00", later)
+    assert await _notify(later + timedelta(seconds=61)) == 1
+    (note,) = await _since(mark)
+    assert note.reason == MEETING_CHANGED
+    assert note.payload_json["start"] == "2026-11-20T17:00:00Z"
+    assert (note.payload_json["old_start"], note.payload_json["change"]) == (None, "back_on")
+
+    # A later move of the now-moved occurrence is a plain move again.
+    last = later + timedelta(minutes=5)
+    await _move(lead, meeting_id, "2026-11-19", "2026-11-21T20:00", last)
+    assert await _notify(last + timedelta(seconds=61)) == 1
+    moved = (await _since(mark))[-1]
+    assert moved.payload_json["old_start"] == "2026-11-20T17:00:00Z"
+    assert moved.payload_json["change"] == "moved"
 
 
 async def test_a_restore_on_a_cancelled_series_announces_nothing(lead, alice):

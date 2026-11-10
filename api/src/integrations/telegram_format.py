@@ -86,6 +86,10 @@ REASON_WORDS: dict[str, str] = {
 MEETING_REASONS = frozenset(
     {"meeting_created", "meeting_changed", "meeting_cancelled", "meeting_reminder", "meeting_rsvp"}
 )
+# A `meeting_changed` notice for an occurrence back on after a skip (payload `change`
+# `back_on`, R1 WR-05): it did not move from anywhere, it is happening again.
+BACK_ON_TEXT = "Meeting is back on"
+CHANGE_BACK_ON = "back_on"
 DEFAULT_MEETING_TITLE = "A meeting"
 LEAD_15M_TEXT = "in 15 minutes"
 JOIN_TEXT = "Join"
@@ -156,6 +160,8 @@ class DmInput:
     call_url: str | None = None
     detail: str | None = None
     lead: str | None = None
+    # A `meeting_changed` notice's payload `change`: `moved`, `back_on` or `retimed` (R1 WR-05).
+    change: str | None = None
 
 
 def _href(base_url: str, path: str) -> str:
@@ -194,6 +200,8 @@ def _meeting_line(item: DmInput, words: str, base_url: str) -> str:
     """A meeting notice (D-22, D-34): every text escaped, the Join link only for `https://`,
     the tracker link only for a path inside the tracker."""
     sep = f" {MIDDLE_DOT} "
+    if item.reason == "meeting_changed" and item.change == CHANGE_BACK_ON:
+        words = BACK_ON_TEXT
     out = [f"<b>{esc(words)}</b>", sep, esc(item.meeting_title or DEFAULT_MEETING_TITLE)]
     if item.reason == "meeting_reminder" and item.lead == "15m":
         out += [sep, esc(LEAD_15M_TEXT)]

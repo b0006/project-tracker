@@ -75,6 +75,13 @@ REMINDER_SCAN = timedelta(hours=24, minutes=1)
 
 _LEDGER_KEY = ["user_id", "meeting_id", "occurrence_date", "kind", "variant"]
 
+# What a `meeting_changed` notice's payload `change` says happened (R1 WR-05), so the bell and
+# Telegram word it: one occurrence moved (`old_start` its start before), one occurrence back on
+# after a skip (`old_start` null: there was no slot to move from), or the series' time edited.
+CHANGE_MOVED = "moved"
+CHANGE_BACK_ON = "back_on"
+CHANGE_RETIMED = "retimed"
+
 
 @dataclass(frozen=True)
 class NotifyResult:
@@ -322,11 +329,14 @@ def _occurrence_notice(
 ) -> tuple[str, datetime, datetime | None] | None:
     """`(kind, start, old_start)` for one occurrence's moves, skips and restores in a burst, from
     its state before the burst (the first row) and now: skipped now → `meeting_cancelled`;
-    happening at another time, or again after a skip → `meeting_changed`; the same as before
-    (moved and moved back in one burst), over, or no longer a series date → nothing."""
+    happening at another time → `meeting_changed` with the old start; happening again after a
+    skip (a restore or a move of the skipped occurrence, R1 WR-05) → `meeting_changed` with
+    `old_start` None ("back on"); the same as before (moved and moved back in one burst), over,
+    or no longer a series date → nothing. The first row's `was` (on restore, move and skip rows)
+    says whether it was skipped before the burst."""
     first, last = rows[0].payload_json, rows[-1]
     before_start = _instant(first["from_start"])
-    before_skipped = rows[0].kind == "restore" and first.get("was") == "skip"
+    before_skipped = first.get("was") == "skip"
     occ = recurrence.occurrence_on(rule, exceptions, day)
     if occ is None:
         return None
@@ -416,6 +426,7 @@ def _plan_burst(
                 occurrence_date=nxt.occurrence_date,
                 start=nxt.start,
                 old_start=old.start if old else None,
+                change=CHANGE_RETIMED,
             )
             planned += to(
                 told - actors(timed), MEETING_CHANGED, nxt.occurrence_date, timed[-1], payload
@@ -430,8 +441,16 @@ def _plan_burst(
         if found is None:
             continue
         kind, start, old_start = found
+        extra = {}
+        if kind == MEETING_CHANGED:
+            extra["change"] = CHANGE_BACK_ON if old_start is None else CHANGE_MOVED
         payload = _payload(
-            meeting, scope="occurrence", occurrence_date=day, start=start, old_start=old_start
+            meeting,
+            scope="occurrence",
+            occurrence_date=day,
+            start=start,
+            old_start=old_start,
+            **extra,
         )
         planned += to(told - actors(day_rows), kind, day, day_rows[-1], payload)
 

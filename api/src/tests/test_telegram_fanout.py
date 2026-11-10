@@ -628,6 +628,28 @@ async def test_all_five_meeting_reasons_fan_out_and_only_to_people_who_may_get_d
     assert await watermark() == await top_notice()
 
 
+@pytest.mark.parametrize(
+    ("payload", "words"),
+    [
+        ({"old_start": None, "change": "back_on"}, "Meeting is back on"),
+        ({"old_start": None}, "Meeting is back on"),  # written before R1 WR-05
+        ({"old_start": "2026-11-11T17:00:00Z", "change": "moved"}, "Meeting moved"),
+        ({"scope": "series", "old_start": None, "change": "retimed"}, "Meeting moved"),
+    ],
+)
+async def test_a_meeting_back_on_after_a_skip_is_never_worded_moved(lead, member, payload, words):
+    """R1 WR-05: a `meeting_changed` notice with `change: back_on` (a restore or a move of a
+    skipped occurrence) reads "Meeting is back on"."""
+    await link(member, MEMBER_CHAT)
+    meeting_id = await new_meeting(lead)
+    await meeting_notice(member, meeting_id, "meeting_changed", at=NOW, **payload)
+
+    api = FakeBotApi()
+    await tick(api)
+
+    assert _only_text(api, MEMBER_CHAT).startswith(f"<b>{words}</b> · Retro")
+
+
 async def test_a_meeting_notice_older_than_the_max_age_gets_no_row(lead, member):
     await link(member, MEMBER_CHAT)
     meeting_id = await new_meeting(lead)

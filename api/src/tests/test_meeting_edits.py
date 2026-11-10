@@ -109,6 +109,7 @@ async def test_tracer_lead_moves_one_occurrence_attendees_see_it_moved(client, l
         "from_start": "2026-11-12T17:00:00Z",
         "to_start": "2026-11-13T17:00:00Z",
         "duration_min": 60,
+        "was": None,
     }
 
     r = await _call(client, "DELETE", lead_auth, path)
@@ -535,6 +536,7 @@ async def test_a_skipped_call_disappears_for_members_and_stays_for_leads(
         "from_start": "2026-11-19T17:00:00Z",
         "to_start": None,
         "duration_min": 60,
+        "was": None,
     }
 
 
@@ -658,6 +660,7 @@ async def test_a_move_back_to_the_original_time_is_a_restore(client, lead, alice
         "from_start": "2026-11-12T17:00:00Z",
         "to_start": "2026-11-13T18:00:00Z",
         "duration_min": 30,
+        "was": None,
     }
     assert changes[3].payload_json == {
         "from_start": "2026-11-12T17:00:00Z",

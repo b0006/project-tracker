@@ -1116,6 +1116,7 @@ async def set_exception(
         if start_local is not None or duration_min is not None:
             raise _invalid_move("A skip takes no new start or duration.")
         if row is None or row.action != "skip":
+            was = row.action if row is not None else None
             if row is None:
                 row = MeetingException(meeting_id=meeting.id, occurrence_date=day)
                 db.add(row)
@@ -1131,6 +1132,7 @@ async def set_exception(
                     "from_start": _iso(occ.start),
                     "to_start": None,
                     "duration_min": current_minutes,
+                    "was": was,
                 },
                 at=at,
             )
@@ -1182,6 +1184,9 @@ async def set_exception(
         and row.duration_min == minutes
     )
     if not same:
+        # What the occurrence was before (R1 WR-05): a move of a skipped occurrence puts it back
+        # on, it does not move it from a slot people were told was cancelled.
+        was = row.action if row is not None else None
         if row is None:
             row = MeetingException(meeting_id=meeting.id, occurrence_date=day)
             db.add(row)
@@ -1197,6 +1202,7 @@ async def set_exception(
                 "from_start": _iso(occ.start),
                 "to_start": _iso(new_start),
                 "duration_min": effective_minutes,
+                "was": was,
             },
             at=at,
         )

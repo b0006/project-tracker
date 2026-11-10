@@ -274,6 +274,15 @@ async def _meeting_dm_input(db: AsyncSession, note: Notification, *, now: dateti
         reason = payload.get("reason")
         detail = f"{name}: {reason}" if isinstance(reason, str) and reason.strip() else name
     lead = payload.get("lead")
+    change = payload.get("change")
+    if (
+        note.reason == "meeting_changed"
+        and not isinstance(change, str)
+        and payload.get("scope") == "occurrence"
+        and "old_start" in payload
+        and payload["old_start"] is None
+    ):
+        change = "back_on"  # a notice written before R1 WR-05: a restore after a skip
     return DmInput(
         reason=note.reason,
         link=note.link if meeting is not None else None,
@@ -286,6 +295,7 @@ async def _meeting_dm_input(db: AsyncSession, note: Notification, *, now: dateti
         ),
         detail=detail,
         lead=lead if isinstance(lead, str) else None,
+        change=change if isinstance(change, str) else None,
     )
 
 
