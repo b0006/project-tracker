@@ -107,6 +107,8 @@ const serve = (handler: Handler = () => undefined) => {
     if (path === '/reports/9/regenerate') return json(200, {})
     if (path === '/reports/team/drafts') return json(200, { created: 1 })
     if (path === '/notifications/read') return new Response(null, { status: 204 })
+    // Upcoming meetings (07-19): none coming, so the card is not rendered.
+    if (path === '/meetings') return json(200, [])
     return json(404, { detail: 'nope', code: 'not_found' })
   })
 }
@@ -361,6 +363,71 @@ describe('MyWorkPage', () => {
       'Reviews requested',
       'Cycle progress',
     ])
+  })
+
+  // 07-19 (D-17, U31, Interaction Contract 8): right after Your daily in both layouts.
+  const upcoming = {
+    call_url: null,
+    doc_path: null,
+    duration_min: 60,
+    start: '2999-11-12T17:00:00Z',
+    end: '2999-11-12T18:00:00Z',
+    is_attendee: true,
+    kind: 'sync',
+    meeting_id: 3,
+    moved_from: null,
+    my_rsvp: null,
+    notes_path: null,
+    occurrence_date: '2999-11-12',
+    recurrence: 'once',
+    rsvp_counts: { going: 0, maybe: 0, cant: 0, none: 1 },
+    start_local: '2999-11-12T20:00',
+    status: 'scheduled',
+    title: 'Weekly sync',
+    tz: 'Europe/Moscow',
+  }
+
+  it('puts Upcoming meetings right after Your daily on narrow screens', async () => {
+    serve((path) => (path === '/meetings' ? json(200, [upcoming]) : undefined))
+    renderPage()
+    await screen.findByText('Upcoming meetings')
+    const titles = Array.from(document.querySelectorAll('.ant-card-head-title')).map((el) => el.textContent)
+    expect(titles.slice(0, 3)).toEqual(['My report', 'Your daily', 'Upcoming meetings'])
+  })
+
+  it('puts Upcoming meetings right after Your daily in the right column from lg', async () => {
+    const wide = vi.spyOn(window, 'matchMedia').mockImplementation(
+      (media: string) =>
+        ({
+          matches: true,
+          media,
+          onchange: null,
+          addListener: () => {},
+          removeListener: () => {},
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          dispatchEvent: () => false,
+        }) as MediaQueryList,
+    )
+    try {
+      serve((path) => (path === '/meetings' ? json(200, [upcoming]) : undefined))
+      renderPage()
+      await screen.findByText('Upcoming meetings')
+      const titles = Array.from(document.querySelectorAll('.ant-card-head-title')).map((el) => el.textContent)
+      expect(titles.slice(0, 4)).toEqual(['This week', 'My report', 'Your daily', 'Upcoming meetings'])
+    } finally {
+      wide.mockRestore()
+    }
+  })
+
+  it('a failed /meetings shows the card with its reload and leaves the rest of My work', async () => {
+    serve((path) =>
+      path === '/meetings' ? json(500, { detail: 'boom', code: 'internal_error' }) : undefined,
+    )
+    renderPage()
+    expect(await screen.findByText("Couldn't load your meetings.")).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Reload meetings' })).toBeInTheDocument()
+    expect(await screen.findByText('Login page')).toBeInTheDocument()
   })
 
   it("shows Your daily right after My report, and a failed /daily/me leaves the rest of My work", async () => {

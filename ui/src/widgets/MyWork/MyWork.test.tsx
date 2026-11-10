@@ -2,14 +2,20 @@ import { configureStore } from '@reduxjs/toolkit'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MINUTE_MS, type DailyPost, type MyDailyResponse } from '@/entities/Daily'
 import type { TeamPr } from '@/entities/GitHub'
+import type { MeetingOccurrence } from '@/entities/Meeting'
 import type { MentionRow, TeamTicket } from '@/entities/Team'
-import { authReducer } from '@/entities/User'
+import { authReducer, setUser, type User } from '@/entities/User'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
-import { MyCycleTicketsPanel, ReviewsRequestedPanel, YourDailyCard } from './index'
+import {
+  MyCycleTicketsPanel,
+  ReviewsRequestedPanel,
+  UpcomingMeetingsCard,
+  YourDailyCard,
+} from './index'
 import { WaitingOnYouPanel } from './WaitingOnYouPanel'
 
 // AntD's ellipsis measures text; jsdom has no ResizeObserver.
@@ -500,5 +506,196 @@ describe('MyCycleTicketsPanel stuck reasons (D-14, U30)', () => {
     ).toBeInTheDocument()
 
     expect(within(rowOf('Old server')).getByText('Stuck · 3 days')).toBeInTheDocument()
+  })
+})
+
+// --- Upcoming meetings (07-19, D-17, U31, U32) ---------------------------------------------------
+
+const occurrence = (over: Partial<MeetingOccurrence> = {}): MeetingOccurrence => ({
+  call_url: 'https://meet.example.com/sync',
+  doc_path: null,
+  duration_min: 60,
+  start: '2026-11-12T17:00:00Z',
+  end: '2026-11-12T18:00:00Z',
+  is_attendee: true,
+  kind: 'sync',
+  meeting_id: 3,
+  moved_from: null,
+  my_rsvp: null,
+  notes_path: null,
+  occurrence_date: '2026-11-12',
+  recurrence: 'weekly',
+  rsvp_counts: { going: 0, maybe: 0, cant: 0, none: 1 },
+  start_local: '2026-11-12T20:00',
+  status: 'scheduled',
+  title: 'Weekly sync',
+  tz: 'Europe/Moscow',
+  ...over,
+})
+
+const viewer = (timezone: string) =>
+  ({
+    id: 4,
+    username: 'max',
+    name: 'Max',
+    role: 'member',
+    is_active: true,
+    must_change_password: false,
+    avatar_color: null,
+    timezone,
+  }) as User
+
+const Where = () => {
+  const { pathname, search } = useLocation()
+  return <div data-testid="where">{pathname + search}</div>
+}
+
+type MeetingsAnswer = { status: number; body: unknown }
+
+/** `GET /meetings` answers each item of `answers` in turn (the last one repeats); null = pending. */
+const renderUpcoming = (answers: MeetingsAnswer[] | MeetingOccurrence[] | null, zone = 'Asia/Vladivostok') => {
+  const queue =
+    answers === null
+      ? null
+      : answers.length > 0 && 'status' in answers[0] && 'body' in answers[0]
+        ? [...(answers as MeetingsAnswer[])]
+        : [{ status: 200, body: answers }]
+  fetchMock.mockImplementation(async (input: unknown) => {
+    const req = input as Request
+    const url = new URL(req.url)
+    const path = url.pathname.replace(/^\/api\/v1/, '')
+    requests.push({ method: req.method, path: path + url.search, body: null })
+    if (path === '/meetings') {
+      if (!queue) return new Promise<Response>(() => {})
+      const next = queue.length > 1 ? queue.shift()! : queue[0]
+      return json(next.status, next.body)
+    }
+    return json(404, { detail: 'nope', code: 'not_found' })
+  })
+  const store = configureStore({
+    reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
+    middleware: (gDM) => gDM().concat(rtkApi.middleware),
+  })
+  store.dispatch(setUser(viewer(zone)))
+  return render(
+    <Provider store={store}>
+      <MemoryRouter initialEntries={['/']}>
+        <App>
+          <Routes>
+            <Route path="/" element={<UpcomingMeetingsCard />} />
+            <Route path="/meetings" element={<div>Meetings page</div>} />
+          </Routes>
+          <Where />
+        </App>
+      </MemoryRouter>
+    </Provider>,
+  )
+}
+
+const timeLines = () =>
+  Array.from(document.querySelectorAll('[data-time-line]')).map((el) => el.textContent)
+
+describe('UpcomingMeetingsCard (D-17, U31, U32)', () => {
+  beforeEach(() => {
+    // Only Date is faked: Thu 2026-11-12 18:00 in Vladivostok (08:00Z).
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-11-12T08:00:00Z'))
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('tracer: two meetings in 7 days are two rows in my own time, relative, with the organizer hint', async () => {
+    renderUpcoming([
+      // 20:00 in Vladivostok, organized there: no hint.
+      occurrence({
+        meeting_id: 5,
+        title: 'Design review',
+        start: '2026-11-12T10:00:00Z',
+        end: '2026-11-12T11:00:00Z',
+        tz: 'Asia/Vladivostok',
+        start_local: '2026-11-12T20:00',
+      }),
+      // 20:00 Moscow is 03:00 on Friday in Vladivostok.
+      occurrence(),
+    ])
+    expect(await screen.findByText('Upcoming meetings')).toBeInTheDocument()
+    expect(timeLines()).toEqual(['Today 20:00', 'Tomorrow 03:00 (your time) · Thu 20:00 MSK'])
+    expect(screen.getByRole('link', { name: 'Design review' })).toHaveAttribute(
+      'href',
+      '/meetings?occ=5%3A2026-11-12',
+    )
+    expect(screen.getByRole('link', { name: 'All meetings' })).toHaveAttribute('href', '/meetings')
+    // Join and the answer control on line 3 of each row.
+    expect(screen.getAllByRole('link', { name: /^Join/ })).toHaveLength(2)
+    expect(screen.getAllByRole('radiogroup')).toHaveLength(2)
+    // The range is now → now + 7 days, as UTC instants.
+    const get = requests.find((r) => r.path.startsWith('/meetings?'))!
+    const params = new URLSearchParams(get.path.split('?')[1])
+    expect(params.get('from')).toBe('2026-11-12T08:00:00Z')
+    expect(params.get('to')).toBe('2026-11-19T08:00:00Z')
+  })
+
+  it('shows at most 3, drops skipped, cancelled and ended ones, and tags the one on now', async () => {
+    renderUpcoming([
+      occurrence({ meeting_id: 1, title: 'Ended', start: '2026-11-12T06:00:00Z', end: '2026-11-12T07:00:00Z' }),
+      occurrence({ meeting_id: 2, title: 'On now', start: '2026-11-12T07:30:00Z', end: '2026-11-12T08:30:00Z' }),
+      occurrence({ meeting_id: 3, title: 'Skipped one', status: 'skipped' }),
+      occurrence({ meeting_id: 4, title: 'Cancelled one', status: 'cancelled' }),
+      occurrence({ meeting_id: 6, title: 'Moved one', status: 'moved', start: '2026-11-13T17:00:00Z', end: '2026-11-13T18:00:00Z', occurrence_date: '2026-11-13' }),
+      occurrence({ meeting_id: 7, title: 'Second', start: '2026-11-14T17:00:00Z', end: '2026-11-14T18:00:00Z', occurrence_date: '2026-11-14' }),
+      occurrence({ meeting_id: 8, title: 'Fourth', start: '2026-11-15T17:00:00Z', end: '2026-11-15T18:00:00Z', occurrence_date: '2026-11-15' }),
+    ])
+    expect(await screen.findByRole('link', { name: 'On now' })).toBeInTheDocument()
+    const titles = Array.from(document.querySelectorAll('[data-upcoming-row] a[href^="/meetings?occ"]')).map(
+      (a) => a.textContent,
+    )
+    expect(titles).toEqual(['On now', 'Moved one', 'Second'])
+    expect(screen.getByText('Now')).toHaveClass('ant-tag-success')
+    expect(screen.getAllByText('Now')).toHaveLength(1)
+    expect(screen.getByRole('link', { name: 'Join now' })).toBeInTheDocument()
+  })
+
+  it('renders no card when nothing is coming in the next 7 days', async () => {
+    renderUpcoming([])
+    await waitFor(() => expect(requests.some((r) => r.path.startsWith('/meetings'))).toBe(true))
+    await act(async () => {})
+    expect(screen.queryByText('Upcoming meetings')).not.toBeInTheDocument()
+    expect(document.querySelector('.ant-card')).toBeNull()
+  })
+
+  it('renders no card (no skeleton) while the meetings load', () => {
+    renderUpcoming(null)
+    expect(screen.queryByText('Upcoming meetings')).not.toBeInTheDocument()
+    expect(document.querySelector('.ant-skeleton')).toBeNull()
+  })
+
+  it("says Couldn't load your meetings. and Reload meetings loads them", async () => {
+    renderUpcoming([
+      { status: 500, body: { detail: 'boom', code: 'internal_error' } },
+      { status: 200, body: [occurrence()] },
+    ])
+    expect(await screen.findByText("Couldn't load your meetings.")).toBeInTheDocument()
+    expect(screen.getByText('Upcoming meetings')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Reload meetings' }))
+    expect(await screen.findByRole('link', { name: 'Weekly sync' })).toBeInTheDocument()
+  })
+
+  it('a click on the title pushes the occ link of the Drawer', async () => {
+    renderUpcoming([occurrence()])
+    fireEvent.click(await screen.findByRole('link', { name: 'Weekly sync' }))
+    expect(await screen.findByText('Meetings page')).toBeInTheDocument()
+    expect(screen.getByTestId('where')).toHaveTextContent('/meetings?occ=3%3A2026-11-12')
+  })
+
+  it('renders a markup title as text and lets a long one wrap anywhere', async () => {
+    const long = 'x'.repeat(120)
+    renderUpcoming([
+      occurrence({ title: '<img src=x onerror=alert(1)>' }),
+      occurrence({ meeting_id: 9, title: long, start: '2026-11-13T17:00:00Z', end: '2026-11-13T18:00:00Z', occurrence_date: '2026-11-13' }),
+    ])
+    expect(await screen.findByText('<img src=x onerror=alert(1)>')).toBeInTheDocument()
+    expect(document.querySelector('img')).toBeNull()
+    expect(screen.getByRole('link', { name: long })).toHaveStyle({ overflowWrap: 'anywhere' })
   })
 })

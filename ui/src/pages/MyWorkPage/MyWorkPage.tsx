@@ -11,6 +11,7 @@ import {
   MyCycleTicketsPanel,
   ReportStatusCard,
   ReviewsRequestedPanel,
+  UpcomingMeetingsCard,
   WaitingOnYouPanel,
   YourDailyCard,
 } from '@/widgets/MyWork'
@@ -50,7 +51,7 @@ const TitleRow = ({ work }: { work?: MyWork }) => {
  * `/dashboard` (Interaction Contract 4). No statistic tiles and no per-person numbers (DASH-02).
  *
  * Layout (Interaction Contract 7, U28): from `lg` This week on the left (16) and My report →
- * Your daily (05.4-12, U27) → Waiting on you → Reviews requested → Cycle progress on the right (8); below `lg` one column with My report (then Your daily) first, in DOM order too,
+ * Your daily (05.4-12, U27) → Upcoming meetings (07-19, U31) → Waiting on you → Reviews requested → Cycle progress on the right (8); below `lg` one column with My report (then Your daily) first, in DOM order too,
  * because on Friday that is the thing to do. CSS `order` alone cannot give both a stacked right
  * column and that DOM order, so the breakpoint picks the arrangement. `lg === false` decides, so
  * the first render never flashes the stacked layout on a desktop.
@@ -83,6 +84,9 @@ export const MyWorkPage = () => {
   // Right after My report in both layouts (U27); its own `/daily/me` load and error, so a failed
   // daily never hides the rest of My work.
   const daily = <YourDailyCard />
+  // Right after Your daily in both layouts (D-17, U31, Interaction Contract 8): its own
+  // `/meetings` load; it renders nothing while loading or when no meeting is coming.
+  const meetings = <UpcomingMeetingsCard />
   // When /me/work fails, the tickets and report cards carry the error and the reload buttons;
   // the cards with no copy of their own step aside instead of loading forever.
   const failed = isError && !work
@@ -134,6 +138,7 @@ export const MyWorkPage = () => {
         <Flex vertical gap={16}>
           {report}
           {daily}
+          {meetings}
           {thisWeek}
           {waiting}
           {reviews}
@@ -148,6 +153,7 @@ export const MyWorkPage = () => {
             <Flex vertical gap={16}>
               {report}
               {daily}
+              {meetings}
               {waiting}
               {reviews}
               {progress}
