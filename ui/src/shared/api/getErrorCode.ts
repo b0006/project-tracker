@@ -170,6 +170,29 @@ const ERROR_COPY: Record<string, string> = {
   invalid_day: 'Pick a day up to today, like 2026-11-10.',
   // Time zones (Phase 7, D-35). Shown under the zone field of the form that sent it.
   invalid_timezone: 'Pick a time zone from the list.',
+  // Phase 7: meetings (D-35, U52; UI-SPEC "Error code → copy map additions"). One static line per
+  // code; the meeting form shows the field codes under their fields (Contract 6), the rest toast.
+  // `revision_required` and `not_found` keep their lines above.
+  invalid_meeting_title: 'Give the meeting a title of up to 120 characters.',
+  invalid_meeting_kind: 'Pick a meeting type from the list.',
+  invalid_meeting_duration: 'Use a length from 5 minutes to 8 hours.',
+  invalid_recurrence:
+    'Pick Once, Weekly or Every 2 weeks, with an end date on or after the first meeting.',
+  invalid_attendees: "Some of the people picked can't be invited. Pick 1 to 50 active teammates.",
+  invalid_call_url: 'Use a call link that starts with https://, up to 500 characters.',
+  meeting_too_long: 'The agenda can have up to 10,000 characters.',
+  unknown_doc: "That Docs page doesn't exist, or you can't see it. Pick another one.",
+  invalid_range: "Couldn't show meetings for those dates. Go back to this week and try again.",
+  unknown_occurrence: "That meeting doesn't happen on that date. Reload to see the current schedule.",
+  invalid_occurrence_move:
+    'Another occurrence of this meeting already starts then. Pick a different time.',
+  invalid_rsvp: "Pick Going, Maybe or Can't. A reason can have up to 300 characters.",
+  stale_meeting: 'Someone else changed this meeting. Reload it to see their version.',
+  meeting_cancelled: "This meeting is cancelled, so it can't be changed.",
+  occurrence_past: "This meeting is already over, so it can't be changed.",
+  not_an_attendee: "You're not invited to this meeting, so you can't answer for it.",
+  notes_template_missing:
+    'The notes template (the Docs page meetings/template) is missing. Create it in Docs, then try again.',
 }
 
 // Field name in a 422 `loc` → the domain code the service would have returned for it.

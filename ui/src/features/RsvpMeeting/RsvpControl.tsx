@@ -1,7 +1,8 @@
-import { useState } from 'react'
-import { App, Flex, Radio, Typography, theme } from 'antd'
+import { useId, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react'
+import { App, Button, Flex, Form, Input, Modal, Radio, Typography, theme } from 'antd'
 import {
   formatMeetingDate,
+  useDeleteMeetingRsvpMutation,
   usePutMeetingRsvpMutation,
   type MeetingOccurrence,
 } from '@/entities/Meeting'
@@ -13,6 +14,9 @@ const { Text } = Typography
 /** The toast of a failed save with no specific line (UI-SPEC "RSVP control"). */
 const SAVE_FAILED = "Couldn't save your answer. Check your connection and try again."
 
+/** At most this many characters in a reason (the server's `REASON_MAX`, D-18). */
+const REASON_MAX = 300
+
 /** `errorMessage(code)`, or the RSVP fallback for a network failure or a code with no line. */
 const failureCopy = (error: unknown): string => {
   const code = getErrorCode(error)
@@ -22,9 +26,66 @@ const failureCopy = (error: unknown): string => {
 
 type Answer = 'going' | 'maybe' | 'cant'
 
+const isAnswer = (value: unknown): value is Answer =>
+  value === 'going' || value === 'maybe' || value === 'cant'
+
 interface Saved {
   answer: string | null
   reason: string | null
+}
+
+export interface CantModalProps {
+  open: boolean
+  title: string
+  dateLabel: string
+  /** The reason the field starts with (the saved one for **Edit reason**). */
+  initialReason: string
+  /** **Keep my answer**, the close button, Esc or the mask: nothing is sent. */
+  onKeep: () => void
+  /** **Send answer** with the trimmed reason (`''` for none). */
+  onSend: (reason: string) => void
+}
+
+/**
+ * The Can't modal (D-18; UI-SPEC "RSVP control"): "Can't make {title} on {date}?" with one
+ * optional field, "Let the organizer know why (optional)", up to 300 characters with a counter,
+ * focused on open. **Keep my answer** keeps the previous answer; **Send answer** sends the trimmed
+ * reason. Mount it with a fresh `key` per opening, so the field starts from `initialReason`.
+ */
+export const CantModal = ({ open, title, dateLabel, initialReason, onKeep, onSend }: CantModalProps) => {
+  const fieldId = useId()
+  const [text, setText] = useState(initialReason)
+  return (
+    <Modal
+      open={open}
+      title={`Can't make ${title} on ${dateLabel}?`}
+      onCancel={onKeep}
+      destroyOnHidden
+      footer={[
+        <Button key="keep" onClick={onKeep}>
+          Keep my answer
+        </Button>,
+        <Button key="send" type="primary" onClick={() => onSend(text.trim())}>
+          Send answer
+        </Button>,
+      ]}
+    >
+      <Form layout="vertical" component="div">
+        <Form.Item label="Let the organizer know why (optional)" htmlFor={fieldId} style={{ marginBottom: 0 }}>
+          <Input.TextArea
+            id={fieldId}
+            autoFocus
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            maxLength={REASON_MAX}
+            showCount
+            autoSize={{ minRows: 2, maxRows: 5 }}
+            placeholder="For example: at work until 21:00"
+          />
+        </Form.Item>
+      </Form>
+    </Modal>
+  )
 }
 
 export interface RsvpControlProps {
@@ -41,17 +102,25 @@ export interface RsvpControlProps {
   reason?: string | null
   /** `small` in rows from `md`, the default size elsewhere. */
   size?: 'small' | 'middle'
-  /** The Drawer's extras under the group: the saved reason shown back. */
+  /**
+   * The Drawer's extras under the group: "Your reason: …" when given, **Edit reason** on Can't
+   * and **Clear my answer** when answered.
+   */
   showExtras?: boolean
 }
 
 /**
  * The answer group (D-18, U13; UI-SPEC "RSVP control", Interaction Contract 7): **Going** ·
- * **Maybe** · **Can't** as solid buttons, labelled "Your answer for {title} on {date}". A click on
- * Going or Maybe sends one `PUT …/rsvp` at once (Maybe re-sends the saved reason, Going drops
- * it). The clicked choice shows while the request runs and the group is disabled until the
- * answer; no optimistic cache patch. A success toasts and the meeting tags refresh the counts; a
- * failure returns to the saved answer and toasts the mapped copy.
+ * **Maybe** · **Can't** as solid buttons, labelled "Your answer for {title} on {date}".
+ * - A pointer click on Going or Maybe sends one `PUT …/rsvp` at once (Maybe re-sends the saved
+ *   reason, Going drops it). Can't opens the Can't modal and sends nothing until **Send answer**;
+ *   Can't again from Can't does nothing (the Radio does not fire).
+ * - The keyboard: the group is one tab stop and the arrows move and select (AntD), but an arrow
+ *   selection commits only on Space or Enter, or when the focus leaves the group, so arrowing
+ *   past an option sends nothing (the 5.4 date-input rule).
+ * - The chosen answer shows while the request runs and the group is disabled until the answer;
+ *   no optimistic cache patch. A success toasts and the meeting tags refresh the counts; a
+ *   failure returns to the saved answer and toasts the mapped copy.
  */
 export const RsvpControl = ({
   meetingId,
@@ -66,11 +135,18 @@ export const RsvpControl = ({
   const { message } = App.useApp()
   const { token } = theme.useToken()
   const [putRsvp] = usePutMeetingRsvpMutation()
+  const [deleteRsvp] = useDeleteMeetingRsvpMutation()
   // The choice on screen while a request runs (`value: null` is a clear).
   const [pending, setPending] = useState<{ value: string | null } | null>(null)
   // The server's answer to the last save, until the refetched props catch up: kept against the
   // props it was saved over, so a newer answer from the server always wins.
   const [confirmed, setConfirmed] = useState<{ over: Saved; value: Saved } | null>(null)
+  // An arrow-key selection not committed yet (Space, Enter or leaving the group commits it).
+  const [draft, setDraft] = useState<Answer | null>(null)
+  // The Can't modal: `fromGroup` shows Can't selected while it is open (not for Edit reason).
+  const [cant, setCant] = useState<{ key: number; initial: string; fromGroup: boolean } | null>(null)
+  // Set by a pointer press on the group, read by the change it causes.
+  const pointerRef = useRef(false)
 
   const props: Saved = { answer, reason }
   const saved =
@@ -78,13 +154,12 @@ export const RsvpControl = ({
       ? confirmed.value
       : props
 
-  const send = async (response: Answer, nextReason: string | null) => {
-    setPending({ value: response })
+  const run = async (next: Saved, request: () => Promise<unknown>) => {
+    setPending({ value: next.answer })
     try {
-      const body = nextReason ? { response, reason: nextReason } : { response }
-      const result = await putRsvp({ meetingId, occurrenceDate, rsvpPut: body }).unwrap()
-      setConfirmed({ over: props, value: { answer: result.my_rsvp ?? response, reason: nextReason } })
-      message.success(savedToast(response))
+      await request()
+      setConfirmed({ over: props, value: next })
+      message.success(savedToast(next.answer))
     } catch (e) {
       message.error(failureCopy(e))
     } finally {
@@ -92,31 +167,109 @@ export const RsvpControl = ({
     }
   }
 
-  const choose = (value: Answer) => {
+  const put = (response: Answer, nextReason: string | null) =>
+    run({ answer: response, reason: nextReason }, () =>
+      putRsvp({
+        meetingId,
+        occurrenceDate,
+        rsvpPut: nextReason ? { response, reason: nextReason } : { response },
+      }).unwrap(),
+    )
+
+  const clear = () =>
+    run({ answer: null, reason: null }, () => deleteRsvp({ meetingId, occurrenceDate }).unwrap())
+
+  const openCant = (initial: string, fromGroup: boolean) =>
+    setCant((c) => ({ key: (c?.key ?? 0) + 1, initial, fromGroup }))
+
+  /** Commit a choice: Going and Maybe send at once, Can't opens the modal; the saved one is a no-op. */
+  const commit = (value: Answer) => {
+    setDraft(null)
     if (pending || value === saved.answer) return
-    if (value === 'going') void send('going', null)
-    else if (value === 'maybe') void send('maybe', saved.reason)
+    if (value === 'going') void put('going', null)
+    else if (value === 'maybe') void put('maybe', saved.reason)
+    else openCant(saved.reason ?? '', true)
   }
 
-  const shown = pending ? pending.value : saved.answer
+  const onChange = (value: unknown) => {
+    const byPointer = pointerRef.current
+    pointerRef.current = false
+    if (!isAnswer(value)) return
+    if (byPointer) commit(value)
+    else setDraft(value)
+  }
 
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    pointerRef.current = false
+    if (e.key !== ' ' && e.key !== 'Enter') return
+    const focused = (e.target as HTMLInputElement).value
+    const value = isAnswer(focused) ? focused : draft
+    if (value === null) return
+    e.preventDefault()
+    commit(value)
+  }
+
+  const onBlur = (e: FocusEvent<HTMLDivElement>) => {
+    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return
+    if (draft !== null) commit(draft)
+  }
+
+  const keep = () => setCant(null)
+  const sendCant = (text: string) => {
+    setCant(null)
+    void put('cant', text || null)
+  }
+
+  let shown: string | null = saved.answer
+  if (pending) shown = pending.value
+  else if (cant?.fromGroup) shown = 'cant'
+  else if (draft !== null) shown = draft
+
+  const busy = pending !== null
   const group = (
-    <Radio.Group
-      optionType="button"
-      buttonStyle="solid"
-      size={size}
-      aria-label={`Your answer for ${title} on ${dateLabel}`}
-      value={shown}
-      disabled={pending !== null}
-      onChange={(e) => choose(e.target.value as Answer)}
-      options={[
-        { label: 'Going', value: 'going' },
-        { label: 'Maybe', value: 'maybe' },
-        { label: "Can't", value: 'cant' },
-      ]}
+    <div
+      onPointerDown={() => (pointerRef.current = true)}
+      onMouseDown={() => (pointerRef.current = true)}
+      onKeyDown={onKeyDown}
+      onBlur={onBlur}
+      style={{ minWidth: 0 }}
+    >
+      <Radio.Group
+        optionType="button"
+        buttonStyle="solid"
+        size={size}
+        aria-label={`Your answer for ${title} on ${dateLabel}`}
+        value={shown}
+        disabled={busy}
+        onChange={(e) => onChange(e.target.value)}
+        options={[
+          { label: 'Going', value: 'going' },
+          { label: 'Maybe', value: 'maybe' },
+          { label: "Can't", value: 'cant' },
+        ]}
+      />
+    </div>
+  )
+  const modal = cant && (
+    <CantModal
+      key={cant.key}
+      open
+      title={title}
+      dateLabel={dateLabel}
+      initialReason={cant.initial}
+      onKeep={keep}
+      onSend={sendCant}
     />
   )
-  if (!showExtras) return group
+  if (!showExtras) {
+    return (
+      <>
+        {group}
+        {modal}
+      </>
+    )
+  }
+  const answered = saved.answer !== null
   return (
     <Flex vertical gap={4} style={{ minWidth: 0 }}>
       {group}
@@ -125,6 +278,31 @@ export const RsvpControl = ({
           Your reason: {saved.reason}
         </Text>
       )}
+      {answered && (
+        <Flex gap={8} wrap>
+          {saved.answer === 'cant' && (
+            <Button
+              type="link"
+              size="small"
+              disabled={busy}
+              style={{ paddingInline: 0 }}
+              onClick={() => openCant(saved.reason ?? '', false)}
+            >
+              Edit reason
+            </Button>
+          )}
+          <Button
+            type="link"
+            size="small"
+            disabled={busy}
+            style={{ paddingInline: 0 }}
+            onClick={() => void clear()}
+          >
+            Clear my answer
+          </Button>
+        </Flex>
+      )}
+      {modal}
     </Flex>
   )
 }
