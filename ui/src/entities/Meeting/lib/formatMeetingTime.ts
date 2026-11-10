@@ -217,3 +217,17 @@ export const formatWeekLabel = (monday: string, currentYear: number): string => 
     `${p.d} ${MONTHS[p.m - 1]}${withYear ? ` ${p.y}` : ''}`
   return `${end(a)} – ${end(b)}`
 }
+
+export interface RepeatSource {
+  /** The organizer's wall time of the first occurrence, `YYYY-MM-DDTHH:MM` in `tz`. */
+  start_local: string
+  tz: string
+  /** `once` | `weekly` | `biweekly`. */
+  recurrence: string
+  duration_min: number
+  /** The last day of a repeat (`YYYY-MM-DD`, inclusive), if any. */
+  until_date?: string | null
+}
+
+/** The repeat line of the Drawer (UI-SPEC "Occurrence Drawer"). Not implemented yet (RED). */
+export const describeRepeat: (series: RepeatSource, now?: Instant) => string = () => ''
