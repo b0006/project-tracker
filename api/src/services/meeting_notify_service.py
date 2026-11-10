@@ -35,15 +35,18 @@ call, nothing Telegram.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, replace
+import traceback
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.exc import StatementError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core import recurrence
+from ..core.errors import AppError
 from ..models import (
     Meeting,
     MeetingChange,
@@ -592,38 +595,78 @@ def reset_stuck_log() -> None:
 
 
 class MeetingNotifyError(RuntimeError):
-    """Every unit of a `meeting_notify` run failed (R2 WR-03): the run is `failed` in
-    `scheduled_runs` (retried, at most 3 attempts a minute) instead of a healthy-looking `done`.
-    The message names counts and an exception class only; the cause carries the traceback."""
+    """A `meeting_notify` run in which at least two different meetings failed and no unit
+    succeeded (R2 WR-03, R3 WR-03): a systemic fault, so the minute is `failed` in
+    `scheduled_runs` instead of a healthy-looking `done`. It is not retried: a failed minute is
+    re-claimable only after `RETRY_AFTER`, when it is no longer the current minute, so the next
+    minute's run picks the same work up (the ledger dedupes, R3 IN-01). The message names counts
+    and an exception class only, and it is raised `from None`, so no cause's text reaches the
+    scheduler's log (R3 WR-02)."""
+
+
+def describe_failure(exc: BaseException) -> str:
+    """The class of `exc` and, when it has one, its code (R3 WR-02): an `AppError`'s `code`, a
+    database error's driver exception class. Never the exception's text or arguments: a
+    SQLAlchemy error's `str()` carries `[SQL: …] [parameters: …]` (a notice payload, a meeting
+    title), and a `KeyError`'s carries the key it missed."""
+    name = type(exc).__name__
+    if isinstance(exc, AppError):
+        return f"{name} ({exc.code})"
+    if isinstance(exc, StatementError) and exc.orig is not None:
+        return f"{name} ({type(exc.orig).__name__})"
+    return name
+
+
+def _frames(exc: BaseException) -> str:
+    """The traceback of `exc` as frames only (file, line, function, source line), with no
+    exception line and no chained cause (R3 WR-02)."""
+    return "Traceback (frames only):\n" + "".join(traceback.format_tb(exc.__traceback__))
 
 
 @dataclass
 class _Failures:
-    """The units of one run (a ready burst, one meeting's reminders) and the ones that failed."""
+    """The units of one run (a ready burst, one meeting's reminders, a failed expansion), the
+    ones that failed and the meetings they belong to."""
 
     attempted: int = 0
     failed: int = 0
+    failed_meetings: set[int] = field(default_factory=set)
     first: BaseException | None = None
     traced: bool = False
 
     def check(self) -> None:
-        """Raise when every unit attempted in the run failed: a systemic fault (a regression in
-        `notify_user`, a schema drift) must not read as a healthy minute."""
-        if self.attempted and self.failed == self.attempted and self.first is not None:
+        """Raise only for a systemic fault (a regression in `notify_user`, a schema drift): every
+        unit attempted in the run failed, and they belong to at least two different meetings
+        (R3 WR-03). One poison meeting alone (a zone the tzdata dropped, a hand-repaired change
+        row) is logged, throttled, and the minute stays `done`: in most minutes it is the only
+        meeting with work, and its cure is the cursor procedure (deploy/README.md "Meetings")."""
+        if (
+            self.attempted
+            and self.failed == self.attempted
+            and len(self.failed_meetings) >= 2
+            and self.first is not None
+        ):
             raise MeetingNotifyError(
-                f"meeting_notify: all {self.failed} meeting unit(s) failed, first "
-                f"{type(self.first).__name__}"
-            ) from self.first
+                f"meeting_notify: all {self.failed} unit(s) of {len(self.failed_meetings)} "
+                f"meetings failed, first {type(self.first).__name__}"
+            ) from None
+
+
+def _recovered(meeting_id: int, step: str) -> None:
+    """A unit of `meeting_id` worked (R3 IN-03): its next failure is logged at once again."""
+    _stuck_logged.pop((meeting_id, step), None)
 
 
 def _skipped(
     meeting_id: int, step: str, exc: BaseException, *, failures: _Failures, now: datetime
 ) -> None:
-    """R1 WR-03: one meeting that fails is logged by id and exception class only (no payload
-    text) and skipped; the rest of the minute goes on and commits. R2 WR-03: the first line of a
-    run carries the traceback (DB-only code: no token, no call link in it), and a meeting that
-    keeps failing is logged at most once an hour (`STUCK_LOG_EVERY`, in-process)."""
+    """R1 WR-03: one meeting that fails is logged by id and `describe_failure` (class and code,
+    never the exception's text: R3 WR-02) and skipped; the rest of the minute goes on and
+    commits. The first line of a run adds the traceback's frames (no exception text, no SQL
+    parameters), and a meeting that keeps failing is logged at most once an hour per step
+    (`STUCK_LOG_EVERY`, in-process, R2 WR-03) until one of its units works again (R3 IN-03)."""
     failures.failed += 1
+    failures.failed_meetings.add(meeting_id)
     if failures.first is None:
         failures.first = exc
     key = (meeting_id, step)
@@ -632,11 +675,11 @@ def _skipped(
         return
     _stuck_logged[key] = now
     log.warning(
-        "meeting_notify: meeting %s skipped (%s): %s",
+        "meeting_notify: meeting %s skipped (%s): %s%s",
         meeting_id,
         step,
-        type(exc).__name__,
-        exc_info=None if failures.traced else exc,
+        describe_failure(exc),
+        "" if failures.traced else "\n" + _frames(exc),
     )
     failures.traced = True
 
@@ -716,6 +759,7 @@ async def change_notices(
         except Exception as exc:
             _skipped(meeting_id, "changes", exc, failures=failures, now=now)
             continue
+        _recovered(meeting_id, "changes")
         written += w
         alerts += a
     await db.flush()
@@ -770,10 +814,14 @@ async def reminders(db: AsyncSession, *, now: datetime, failures: _Failures | No
             failures.attempted += 1
             _skipped(meeting.id, "reminders", exc, failures=failures, now=now)
             continue
+        has_due = False
         for occ in found:
             lead = due_lead(occ.start, now) if occ.status != "skipped" else None
             if lead is not None:
                 due.append((meeting, occ, lead))
+                has_due = True
+        if not has_due:  # expanded cleanly with nothing due: its reminders work again
+            _recovered(meeting.id, "reminders")
     if not due:
         return 0
     attendees = await meeting_service.current_attendees(db, [m for m, _, _ in due])
@@ -839,6 +887,7 @@ async def reminders(db: AsyncSession, *, now: datetime, failures: _Failures | No
         except Exception as exc:
             _skipped(meeting_id, "reminders", exc, failures=failures, now=now)
             continue
+        _recovered(meeting_id, "reminders")
         written += count
     await db.flush()
     return written
@@ -894,8 +943,9 @@ async def _remind(
 async def run(db: AsyncSession, *, now: datetime) -> NotifyResult:
     """One minute of the `meeting_notify` job (D-20): the change notices with the organizer's
     RSVP alerts (one pass over the ready bursts), then the reminders. Flush only; the scheduler
-    commits. When every unit of the run failed it raises `MeetingNotifyError` (R2 WR-03), so the
-    minute is `failed` with the traceback in the worker log, not a healthy `done`."""
+    commits. When every unit of the run failed and at least two meetings failed it raises
+    `MeetingNotifyError` (R2 WR-03, R3 WR-03), so a systemic fault makes the minute `failed`,
+    not a healthy `done`; one failing meeting alone is only logged."""
     now = now.astimezone(UTC)
     failures = _Failures()
     changed, alerts = await change_notices(db, now=now, failures=failures)

@@ -599,17 +599,9 @@ async def test_a_crash_after_the_ledger_rolls_everything_back_and_the_next_minut
 
     monkeypatch.setattr(meeting_notify_service.notification_service, "notify_user", boom)
     outcomes = await _run(MONDAY + timedelta(seconds=61))
-    # R1 WR-03: the meeting's savepoint rolls its burst back. R2 WR-03: every unit of the minute
-    # failed, so the run is `failed` (a systemic fault never reads as a healthy minute).
-    assert [o.status for o in outcomes] == ["failed"]
-    assert outcomes[0].error == (
-        "MeetingNotifyError: meeting_notify: all 1 meeting unit(s) failed, first RuntimeError"
-    )
-    async with SessionLocal() as db:
-        (run,) = (
-            await db.execute(select(ScheduledRun).where(ScheduledRun.job == "meeting_notify"))
-        ).scalars()
-        assert (run.status, run.attempts) == ("failed", 1)
+    # R1 WR-03: the meeting's savepoint rolls its burst back. R3 WR-03: one failing meeting
+    # alone never fails the run (it is logged), so the minute is `done` with nothing written.
+    assert [o.status for o in outcomes] == ["done"]
     assert await _count(MeetingNotice) == 0
     assert await _notices() == []
     async with SessionLocal() as db:
@@ -619,6 +611,84 @@ async def test_a_crash_after_the_ledger_rolls_everything_back_and_the_next_minut
     assert [o.status for o in await _run(MONDAY + timedelta(seconds=121))] == ["done"]
     assert sorted(n.user_id for n in await _notices()) == sorted([alice.id, bob.id])
     assert await _count(MeetingNotice) == 2
+
+
+async def test_two_meetings_failing_with_nothing_else_fail_the_run(lead, alice, monkeypatch):
+    """R2 WR-03, R3 WR-03: a systemic fault (here `notify_user` raising for every meeting)
+    fails the minute once the failures span two meetings and nothing succeeded."""
+    await _create(lead, MONDAY)
+    await _create(lead, MONDAY, start_local="2026-11-13T20:00")
+
+    async def boom(*_args: Any, **_kwargs: Any) -> None:
+        raise RuntimeError("crash after the ledger insert")
+
+    monkeypatch.setattr(meeting_notify_service.notification_service, "notify_user", boom)
+    outcomes = await _run(MONDAY + timedelta(seconds=61))
+    assert [o.status for o in outcomes] == ["failed"]
+    assert outcomes[0].error == (
+        "MeetingNotifyError: meeting_notify: all 2 unit(s) of 2 meetings failed, first RuntimeError"
+    )
+    async with SessionLocal() as db:
+        (run,) = (
+            await db.execute(select(ScheduledRun).where(ScheduledRun.job == "meeting_notify"))
+        ).scalars()
+        assert (run.status, run.attempts) == ("failed", 1)
+    assert await _count(MeetingNotice) == 0
+
+
+async def test_a_failing_statement_never_puts_a_title_in_the_log(lead, alice, caplog, monkeypatch):
+    """R3 WR-02: a SQLAlchemy error's text carries `[parameters: …]` (here a notice payload with
+    the meeting title). The skip line names the class and the driver class, its traceback is
+    frames only, and the failed run's scheduler line has no chained cause: "Secret" appears in
+    no record of any logger, at any level."""
+    from sqlalchemy.exc import IntegrityError
+
+    await _create(lead, MONDAY, title="Secret retro")
+    await _create(lead, MONDAY, title="Secret planning", start_local="2026-11-13T20:00")
+
+    async def leak(*_args: Any, **_kwargs: Any) -> None:
+        raise IntegrityError(
+            "INSERT INTO notifications (payload_json) VALUES (?)",
+            {"payload_json": '{"title": "Secret retro"}'},
+            Exception("Secret driver text"),
+        )
+
+    monkeypatch.setattr(meeting_notify_service.notification_service, "notify_user", leak)
+    caplog.set_level(logging.DEBUG, logger="tracker")
+    outcomes = await _run(MONDAY + timedelta(seconds=61))
+    assert [o.status for o in outcomes] == ["failed"]
+    assert "Secret" not in (outcomes[0].error or "")
+    skips = [r for r in caplog.records if r.getMessage().startswith("meeting_notify: meeting ")]
+    assert [r.getMessage().split("\n")[0].split(": ", 1)[1] for r in skips] == [
+        "meeting 1 skipped (changes): IntegrityError (Exception)",
+        "meeting 2 skipped (changes): IntegrityError (Exception)",
+    ]
+    assert "Traceback (frames only):" in skips[0].getMessage()
+    assert [r for r in caplog.records if "job meeting_notify failed" in r.getMessage()]
+    assert all(r.exc_info is None for r in skips)
+    assert "Secret" not in caplog.text
+    for record in caplog.records:
+        assert "Secret" not in record.getMessage()
+        if record.exc_info:
+            assert "Secret" not in "".join(logging.Formatter().formatException(record.exc_info))
+
+
+async def test_one_poison_meeting_alone_keeps_the_minute_done(lead, alice, caplog):
+    """R3 WR-03: a meeting whose zone the tzdata dropped, with no other meeting due, is logged
+    once (a warning, by class) and the minute stays `done`, with nothing at ERROR."""
+    bad = await _create(lead, MONDAY)
+    await _poison_zone(bad)
+    caplog.set_level(logging.DEBUG, logger="tracker")
+    for minutes in (1, 2, 3):
+        outcomes = await _run(MONDAY + timedelta(minutes=minutes, seconds=1))
+        assert [o.status for o in outcomes] == ["done"]
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+    lines = [r for r in caplog.records if r.getMessage().startswith("meeting_notify: meeting ")]
+    assert [r.getMessage().split("\n")[0] for r in lines] == [
+        f"meeting_notify: meeting {bad} skipped (changes): ZoneInfoNotFoundError",
+        f"meeting_notify: meeting {bad} skipped (reminders): ZoneInfoNotFoundError",
+    ]
+    assert [r.levelno for r in lines] == [logging.WARNING] * 2
 
 
 async def _poison_zone(meeting_id: int) -> None:
@@ -683,14 +753,16 @@ async def test_one_failing_meeting_is_skipped_and_never_stops_the_others(lead, a
     assert torn_cursor.last_change_id < last_torn  # not moved past the failing burst
 
     lines = [r for r in caplog.records if "meeting_notify: meeting" in r.getMessage()]
-    assert {r.getMessage() for r in lines} == {
+    assert {r.getMessage().split("\n")[0] for r in lines} == {
         f"meeting_notify: meeting {bad} skipped (changes): ZoneInfoNotFoundError",
         f"meeting_notify: meeting {bad} skipped (reminders): ZoneInfoNotFoundError",
         f"meeting_notify: meeting {torn} skipped (changes): KeyError",
     }
-    # R2 WR-03: the run's first line carries the traceback, the others only the class.
-    assert lines[0].exc_info is not None
-    assert all(r.exc_info is None for r in lines[1:])
+    # R2 WR-03: the run's first line carries the traceback, the others only the class. R3
+    # WR-02: as frames in the message, never `exc_info` (whose text could carry user text).
+    assert lines[0].getMessage().split("\n")[1] == "Traceback (frames only):"
+    assert all("\n" not in r.getMessage() for r in lines[1:])
+    assert all(r.exc_info is None for r in lines)
 
 
 async def test_a_meeting_that_keeps_failing_is_logged_once_an_hour(lead, alice, caplog):
@@ -712,7 +784,7 @@ async def test_a_meeting_that_keeps_failing_is_logged_once_an_hour(lead, alice, 
 
     first = MONDAY + timedelta(seconds=61)
     assert [o.status for o in await _run(first)] == ["done"]
-    assert lines() == [
+    assert [line.split("\n")[0] for line in lines()] == [
         f"meeting_notify: meeting {bad} skipped (changes): ZoneInfoNotFoundError",
         f"meeting_notify: meeting {bad} skipped (reminders): ZoneInfoNotFoundError",
     ]
@@ -722,6 +794,54 @@ async def test_a_meeting_that_keeps_failing_is_logged_once_an_hour(lead, alice, 
     assert len(lines()) == 2  # still failing, not logged again within the hour
     await _run(first + timedelta(minutes=60))
     assert len(lines()) == 4
+
+
+async def test_a_meeting_that_recovers_is_logged_again_at_its_next_failure(lead, alice, caplog):
+    """R3 IN-03: the hourly throttle is forgotten once the meeting works again, so a new failure
+    within the hour is logged (and not lost)."""
+    from sqlalchemy import update
+
+    bad = await _create(lead, MONDAY)
+    await _poison_zone(bad)
+    caplog.set_level(logging.WARNING, logger="tracker.worker")
+
+    def lines() -> list[str]:
+        return [
+            r.getMessage().split("\n")[0]
+            for r in caplog.records
+            if r.getMessage().startswith(f"meeting_notify: meeting {bad} ")
+        ]
+
+    first = MONDAY + timedelta(seconds=61)
+    await _run(first)
+    assert len(lines()) == 2
+    async with SessionLocal() as db:  # fixed: the zone is known again
+        await db.execute(update(Meeting).where(Meeting.id == bad).values(tz="Europe/Moscow"))
+        await db.commit()
+    await _run(first + timedelta(minutes=1))
+    assert len(lines()) == 2
+    await _poison_zone(bad)  # broken again, with a waiting change row
+    async with SessionLocal() as db:
+        db.add(
+            MeetingChange(
+                meeting_id=bad,
+                actor_id=lead.id,
+                kind="move",
+                occurrence_date=NOV_12,
+                payload_json={},
+                created_at=first + timedelta(minutes=1),
+            )
+        )
+        await db.commit()
+    await _run(first + timedelta(minutes=3))
+    assert (
+        lines()
+        == [
+            f"meeting_notify: meeting {bad} skipped (changes): ZoneInfoNotFoundError",
+            f"meeting_notify: meeting {bad} skipped (reminders): ZoneInfoNotFoundError",
+        ]
+        * 2
+    )
 
 
 async def test_the_cursor_moves_only_past_a_ready_burst_and_changes_stay_untouched(lead, alice):
