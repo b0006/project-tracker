@@ -1844,7 +1844,8 @@ def notes_path_for(
     """The notes path of one occurrence (A2): `meetings/<YYYY-MM-DD>-<kind slug>`; a 1:1 adds
     its attendees' usernames except the organizer's (sorted case-insensitively, each `_slug`ged,
     empty parts dropped, joined by `-`). A path in `taken` (linked to another occurrence) gets
-    `-<meeting id>`. At most `PATH_MAX` characters, never ending in `-`; always a valid team path
+    `-<meeting id>`, then `-<meeting id>-2` and so on while that is taken too. At most
+    `PATH_MAX` characters, never ending in `-`; always a valid team path
     (`docs_service.check_team_path`)."""
     from . import docs_service  # here, not at the top: no service imports (module docstring)
 
@@ -1853,10 +1854,14 @@ def notes_path_for(
     if meeting.kind == "one_on_one":
         names = sorted(attendee_usernames, key=lambda n: (n.casefold(), n))
         parts.extend(s for s in (_slug(n) for n in names) if s)
-    path = _cut(f"{NOTES_ROOT}/{'-'.join(parts)}", limit)
-    if path in taken:
-        suffix = f"-{meeting.id}"
-        path = _cut(path, limit - len(suffix)) + suffix
+    base = _cut(f"{NOTES_ROOT}/{'-'.join(parts)}", limit)
+    path, n = base, 1
+    # R1 IN-03: the suffixed path may itself be taken (a 1:1 with someone whose name slugs to
+    # `olya-7`), so try `-<id>`, `-<id>-2`, ... until one is free.
+    while path in taken:
+        suffix = f"-{meeting.id}" if n == 1 else f"-{meeting.id}-{n}"
+        path = _cut(base, limit - len(suffix)) + suffix
+        n += 1
     docs_service.check_team_path(path)
     return path
 

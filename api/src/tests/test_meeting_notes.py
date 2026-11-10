@@ -322,6 +322,40 @@ def test_the_collision_suffix_survives_the_cut():
     assert taken != base
 
 
+def test_a_taken_suffixed_path_tries_the_next_suffix():
+    """R1 IN-03: `-<id>` may itself be taken (a 1:1 with someone whose name slugs to it)."""
+    meeting = Meeting(id=7, kind="one_on_one", organizer_id=1)
+    day = date(2026, 11, 12)
+    taken = {
+        "meetings/2026-11-12-one-on-one-olya",
+        "meetings/2026-11-12-one-on-one-olya-7",
+        "meetings/2026-11-12-one-on-one-olya-7-2",
+    }
+    path = meeting_service.notes_path_for(meeting, day, ["olya"], taken)
+    assert path == "meetings/2026-11-12-one-on-one-olya-7-3"
+
+
+async def test_a_1_1_whose_suffix_is_another_persons_path_gets_its_own_page(
+    client, lead, mk_user, login
+):
+    """R1 IN-03: before the fix the second suffix clash ended in an IntegrityError (500)."""
+    (lead_auth,) = await _auths(client, login, lead)
+    await _template(lead)
+    olya = await mk_user("olya", "Olya")
+    late = await _make(client, lead_auth, _one_on_one(lead.id, olya.id))
+    namesake = await mk_user(f"olya_{late['id']}", "Olya Too")
+    other = await _make(client, lead_auth, _one_on_one(lead.id, namesake.id))
+    first = await _make(client, lead_auth, _one_on_one(lead.id, olya.id))
+    for meeting, expected in (
+        (other, f"meetings/{DAY}-one-on-one-olya-{late['id']}"),
+        (first, f"meetings/{DAY}-one-on-one-olya"),
+        (late, f"meetings/{DAY}-one-on-one-olya-{late['id']}-2"),
+    ):
+        r = await _call(client, "POST", lead_auth, _notes(meeting))
+        assert r.status_code == 200, r.text
+        assert r.json() == {"notes_path": expected, "created": True}
+
+
 @pytest.mark.parametrize(
     ("kind", "names", "expected"),
     [
