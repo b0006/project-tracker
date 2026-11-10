@@ -10,7 +10,8 @@ agenda) is people-written and returned as stored, never rendered by the API.
 The lead-only bodies (`MeetingCreate`, `MeetingPatch`, `ExceptionPut`) are loose on purpose (R1
 WR-04, WR-07, IN-01; the Phase 5.4 `TeamSettingsPatch` pattern): every value is `Any` and any
 key and any JSON value get through, so `meeting_service` checks `require_lead` before anything
-in the body and a member always gets 403. The published schema stays a closed object of the
+in the body and a member gets 403 for any well-formed JSON body (a missing or non-JSON body is
+the framework's 422 for everyone, before the handler). The published schema stays a closed object of the
 documented types. The service then refuses an unknown key (422 `invalid_input`) and checks each
 value strictly with its own code (422 `invalid_meeting_title`, `invalid_meeting_kind`,
 `invalid_timezone` with `field: "tz"`, `invalid_input` with `field` for a malformed
