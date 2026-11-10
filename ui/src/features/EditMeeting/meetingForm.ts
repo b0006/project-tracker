@@ -320,9 +320,11 @@ export const pastWarning = (v: MeetingFormValues, now: number): string | null =>
 
 /**
  * The preview line (D-17, U24), client-side from the form values: the rule in the meeting's zone
- * and the next two dates on or after today there (`date + k·7` or `k·14` days, stopping at Ends):
+ * and the next two dates still ahead there (`date + k·7` or `k·14` days, stopping at Ends):
  * `Every Thu 20:00 MSK · next: Thu 12 Nov, Thu 19 Nov`, `Every 2 weeks on Thu 20:00 MSK · …`,
- * `Once · Thu 12 Nov 20:00 MSK`, `… · until Thu 17 Dec`, `… · next: Thu 12 Nov (last one)`. When
+ * `Once · Thu 12 Nov 20:00 MSK`, `… · until Thu 17 Dec`, `… · next: Thu 12 Nov (last one)`, and
+ * `… · until Thu 1 Oct (ended)` once the last date is behind it. A date whose time has passed
+ * today is not next. When
  * the lead's wall clock differs (the time display rule), a second sentence `For you: Thu 22:00.`
  * A one-off shows the instant the server will store (a spring-forward 02:30 reads 03:30, A1).
  */
@@ -344,7 +346,11 @@ export const previewLine = (
     const step = v.recurrence === 'weekly' ? 7 : 14
     const today = dayKeyOf(now, tz)
     const behind = Math.round((Date.parse(today) - Date.parse(v.date)) / DAY_MS)
-    const k = behind > 0 ? Math.ceil(behind / step) : 0
+    let k = behind > 0 ? Math.ceil(behind / step) : 0
+    // Today's occurrence whose time has already passed is not "next" (R1 IN-03).
+    const startOf = (key: string) => wallToUtc(key, v.time, tz)
+    const firstAt = startOf(shiftDayKey(v.date, k * step))
+    if (firstAt !== null && Date.parse(firstAt) <= now) k += 1
     const until = isDayKey(v.until_date) ? v.until_date : null
     const next: string[] = []
     for (let i = 0; i < 2; i += 1) {
@@ -359,7 +365,9 @@ export const previewLine = (
     const parts = [v.recurrence === 'weekly' ? `Every ${where}` : `Every 2 weeks on ${where}`]
     if (next.length === 2) parts.push(`next: ${day(next[0])}, ${day(next[1])}`)
     if (next.length === 1) parts.push(`next: ${day(next[0])} (last one)`)
-    if (until !== null && next.length !== 1) parts.push(`until ${day(until)}`)
+    // A series whose last date is behind it says so (R1 IN-03).
+    if (until !== null && next.length === 0) parts.push(`until ${day(until)} (ended)`)
+    if (until !== null && next.length === 2) parts.push(`until ${day(until)}`)
     main = parts.join(' · ')
   }
   const mine = formatMeetingTime(new Date(at).toISOString(), { viewerZone: leadZone, organizerZone: tz })

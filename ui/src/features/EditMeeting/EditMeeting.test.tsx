@@ -267,9 +267,23 @@ describe('meetingForm: previewLine (D-17, U24)', () => {
     ['a past start (the next dates from today)', { date: '2026-11-05' }, 'Every Thu 20:00 MSK · next: Thu 12 Nov, Thu 19 Nov'],
     ['next year', { date: '2027-01-07' }, 'Every Thu 20:00 MSK · next: Thu 7 Jan 2027, Thu 14 Jan 2027'],
     ['no date', { date: '' }, 'Pick a date and a start time to see when it happens.'],
+    // R1 IN-03: a series that is over says so instead of listing nothing.
+    ['an end already behind', { date: '2026-09-03', until_date: '2026-10-01' }, 'Every Thu 20:00 MSK · until Thu 1 Oct (ended)'],
     ['no time', { time: '' }, 'Pick a date and a start time to see when it happens.'],
   ])('%s', (_name, over, line) => {
     expect(previewLine(weekly(over), moscow)).toBe(line)
+  })
+
+  it("today's date whose time has passed is not next (R1 IN-03)", () => {
+    // Thu 12 Nov, 23:00 in Moscow: today's 20:00 is over.
+    const late = { leadZone: 'Europe/Moscow', now: Date.parse('2026-11-12T20:00:00Z') }
+    expect(previewLine(weekly(), late)).toBe('Every Thu 20:00 MSK · next: Thu 19 Nov, Thu 26 Nov')
+    expect(previewLine(weekly({ date: '2026-11-05' }), late)).toBe('Every Thu 20:00 MSK · next: Thu 19 Nov, Thu 26 Nov')
+    // Ten minutes before the start, today still is.
+    const early = { leadZone: 'Europe/Moscow', now: Date.parse('2026-11-12T16:50:00Z') }
+    expect(previewLine(weekly(), early)).toBe('Every Thu 20:00 MSK · next: Thu 12 Nov, Thu 19 Nov')
+    // The last date is today and already over: ended.
+    expect(previewLine(weekly({ until_date: '2026-11-12' }), late)).toBe('Every Thu 20:00 MSK · until Thu 12 Nov (ended)')
   })
 
   it("adds For you when the lead's zone differs (Yekaterinburg lead, Moscow meeting)", () => {
