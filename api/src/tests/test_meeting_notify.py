@@ -599,8 +599,17 @@ async def test_a_crash_after_the_ledger_rolls_everything_back_and_the_next_minut
 
     monkeypatch.setattr(meeting_notify_service.notification_service, "notify_user", boom)
     outcomes = await _run(MONDAY + timedelta(seconds=61))
-    # R1 WR-03: the meeting's savepoint rolls its burst back; the minute itself is done.
-    assert [o.status for o in outcomes] == ["done"]
+    # R1 WR-03: the meeting's savepoint rolls its burst back. R2 WR-03: every unit of the minute
+    # failed, so the run is `failed` (a systemic fault never reads as a healthy minute).
+    assert [o.status for o in outcomes] == ["failed"]
+    assert outcomes[0].error == (
+        "MeetingNotifyError: meeting_notify: all 1 meeting unit(s) failed, first RuntimeError"
+    )
+    async with SessionLocal() as db:
+        (run,) = (
+            await db.execute(select(ScheduledRun).where(ScheduledRun.job == "meeting_notify"))
+        ).scalars()
+        assert (run.status, run.attempts) == ("failed", 1)
     assert await _count(MeetingNotice) == 0
     assert await _notices() == []
     async with SessionLocal() as db:
@@ -679,7 +688,40 @@ async def test_one_failing_meeting_is_skipped_and_never_stops_the_others(lead, a
         f"meeting_notify: meeting {bad} skipped (reminders): ZoneInfoNotFoundError",
         f"meeting_notify: meeting {torn} skipped (changes): KeyError",
     }
-    assert all(r.exc_info is None for r in lines)
+    # R2 WR-03: the run's first line carries the traceback, the others only the class.
+    assert lines[0].exc_info is not None
+    assert all(r.exc_info is None for r in lines[1:])
+
+
+async def test_a_meeting_that_keeps_failing_is_logged_once_an_hour(lead, alice, caplog):
+    """R2 WR-03: a poison burst keeps its cursor and fails again every minute; its warning is
+    written at most once an hour (in-process), and the minute stays `done` while another
+    meeting's work goes through."""
+    bad = await _create(lead, MONDAY)
+    await _poison_zone(bad)
+    # Tuesday 11:00 Moscow, inside the 24 h lead all along: its reminders are a unit that works.
+    good = await _create(lead, MONDAY, start_local="2026-11-10T11:00", recurrence="once")
+    caplog.set_level(logging.WARNING, logger="tracker.worker")
+
+    def lines() -> list[str]:
+        return [
+            r.getMessage()
+            for r in caplog.records
+            if r.getMessage().startswith(f"meeting_notify: meeting {bad} ")
+        ]
+
+    first = MONDAY + timedelta(seconds=61)
+    assert [o.status for o in await _run(first)] == ["done"]
+    assert lines() == [
+        f"meeting_notify: meeting {bad} skipped (changes): ZoneInfoNotFoundError",
+        f"meeting_notify: meeting {bad} skipped (reminders): ZoneInfoNotFoundError",
+    ]
+    assert [n.meeting_id for n in await _notices(MEETING_CREATED)] == [good]
+    for minutes in (1, 2, 59):
+        assert [o.status for o in await _run(first + timedelta(minutes=minutes))] == ["done"]
+    assert len(lines()) == 2  # still failing, not logged again within the hour
+    await _run(first + timedelta(minutes=60))
+    assert len(lines()) == 4
 
 
 async def test_the_cursor_moves_only_past_a_ready_burst_and_changes_stay_untouched(lead, alice):

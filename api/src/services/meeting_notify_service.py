@@ -584,10 +584,66 @@ async def rsvp_alerts(
     return written
 
 
-def _skipped(meeting_id: int, step: str, exc: BaseException) -> None:
+# How often one meeting that keeps failing is logged (R2 WR-03): a poison burst keeps its cursor,
+# so it fails again every minute; its line is written at most once an hour per meeting and step.
+STUCK_LOG_EVERY = timedelta(hours=1)
+# In-process, (meeting id, step) → when its last line was written; a restart logs it again.
+_stuck_logged: dict[tuple[int, str], datetime] = {}
+
+
+def reset_stuck_log() -> None:
+    """Forget when each failing meeting was last logged (the test suite, between tests)."""
+    _stuck_logged.clear()
+
+
+class MeetingNotifyError(RuntimeError):
+    """Every unit of a `meeting_notify` run failed (R2 WR-03): the run is `failed` in
+    `scheduled_runs` (retried, at most 3 attempts a minute) instead of a healthy-looking `done`.
+    The message names counts and an exception class only; the cause carries the traceback."""
+
+
+@dataclass
+class _Failures:
+    """The units of one run (a ready burst, one meeting's reminders) and the ones that failed."""
+
+    attempted: int = 0
+    failed: int = 0
+    first: BaseException | None = None
+    traced: bool = False
+
+    def check(self) -> None:
+        """Raise when every unit attempted in the run failed: a systemic fault (a regression in
+        `notify_user`, a schema drift) must not read as a healthy minute."""
+        if self.attempted and self.failed == self.attempted and self.first is not None:
+            raise MeetingNotifyError(
+                f"meeting_notify: all {self.failed} meeting unit(s) failed, first "
+                f"{type(self.first).__name__}"
+            ) from self.first
+
+
+def _skipped(
+    meeting_id: int, step: str, exc: BaseException, *, failures: _Failures, now: datetime
+) -> None:
     """R1 WR-03: one meeting that fails is logged by id and exception class only (no payload
-    text, no traceback) and skipped; the rest of the minute goes on and commits."""
-    log.warning("meeting_notify: meeting %s skipped (%s): %s", meeting_id, step, type(exc).__name__)
+    text) and skipped; the rest of the minute goes on and commits. R2 WR-03: the first line of a
+    run carries the traceback (DB-only code: no token, no call link in it), and a meeting that
+    keeps failing is logged at most once an hour (`STUCK_LOG_EVERY`, in-process)."""
+    failures.failed += 1
+    if failures.first is None:
+        failures.first = exc
+    key = (meeting_id, step)
+    last = _stuck_logged.get(key)
+    if last is not None and abs(now - last) < STUCK_LOG_EVERY:
+        return
+    _stuck_logged[key] = now
+    log.warning(
+        "meeting_notify: meeting %s skipped (%s): %s",
+        meeting_id,
+        step,
+        type(exc).__name__,
+        exc_info=None if failures.traced else exc,
+    )
+    failures.traced = True
 
 
 async def _one_burst(
@@ -630,12 +686,15 @@ async def _one_burst(
     return written, alerts
 
 
-async def change_notices(db: AsyncSession, *, now: datetime) -> tuple[int, int]:
+async def change_notices(
+    db: AsyncSession, *, now: datetime, failures: _Failures | None = None
+) -> tuple[int, int]:
     """Turn every ready burst of `meeting_changes` into notices and the organizer's RSVP alerts,
     and move its meeting's cursor past it (D-20, A5). Each burst runs in its own savepoint (R1
     WR-03): one that raises (a hand-repaired change row, a zone the tzdata no longer has) is
     rolled back, logged and skipped with its cursor where it was, and never holds back another
     meeting's notices. Returns `(change notices, rsvp alerts)` written. Flush only."""
+    failures = failures if failures is not None else _Failures()
     ready = await _ready_bursts(db, now)
     if not ready:
         return 0, 0
@@ -646,6 +705,7 @@ async def change_notices(db: AsyncSession, *, now: datetime) -> tuple[int, int]:
     exceptions = await meeting_service.exception_rules(db, ids)
     written = alerts = 0
     for meeting_id, cursor_id, last_id in ready:
+        failures.attempted += 1
         try:
             async with db.begin_nested():
                 w, a = await _one_burst(
@@ -659,7 +719,7 @@ async def change_notices(db: AsyncSession, *, now: datetime) -> tuple[int, int]:
                     now=now,
                 )
         except Exception as exc:
-            _skipped(meeting_id, "changes", exc)
+            _skipped(meeting_id, "changes", exc, failures=failures, now=now)
             continue
         written += w
         alerts += a
@@ -683,7 +743,7 @@ def due_lead(start: datetime, now: datetime) -> str | None:
     return None
 
 
-async def reminders(db: AsyncSession, *, now: datetime) -> int:
+async def reminders(db: AsyncSession, *, now: datetime, failures: _Failures | None = None) -> int:
     """The `meeting_reminder` notices due now (D-20 step 2, D-23, D-25, A4, Pitfall 6): for every
     occurrence of a meeting that is not cancelled, not skipped and starts within
     `REMINDER_SCAN`, each attendee (now) whose switch for the due lead is on and whose answer is
@@ -691,6 +751,7 @@ async def reminders(db: AsyncSession, *, now: datetime) -> int:
     `15m` one per start (variant `15m@<start UTC minute>Z`), so a moved occurrence gets its
     15-minute reminder at its new time and never at the old one. A bounded number of queries for any number of meetings; with nothing due it writes
     nothing. Returns how many reminders were written."""
+    failures = failures if failures is not None else _Failures()
     meetings = list(
         (await db.execute(select(Meeting).where(Meeting.cancelled_at.is_(None)))).scalars()
     )
@@ -710,7 +771,9 @@ async def reminders(db: AsyncSession, *, now: datetime) -> int:
                 end=now + REMINDER_SCAN,
             )
         except Exception as exc:  # R1 WR-03: one bad meeting never stops every reminder
-            _skipped(meeting.id, "reminders", exc)
+            # A failed expansion is a unit of the run; a clean one with nothing due is not.
+            failures.attempted += 1
+            _skipped(meeting.id, "reminders", exc, failures=failures, now=now)
             continue
         for occ in found:
             lead = due_lead(occ.start, now) if occ.status != "skipped" else None
@@ -761,6 +824,7 @@ async def reminders(db: AsyncSession, *, now: datetime) -> int:
         by_meeting.setdefault(meeting.id, []).append((occ, lead))
     written = 0
     for meeting_id, items in by_meeting.items():
+        failures.attempted += 1
         try:
             async with db.begin_nested():  # R1 WR-03: one savepoint per meeting
                 count = 0
@@ -778,7 +842,7 @@ async def reminders(db: AsyncSession, *, now: datetime) -> int:
                         now=now,
                     )
         except Exception as exc:
-            _skipped(meeting_id, "reminders", exc)
+            _skipped(meeting_id, "reminders", exc, failures=failures, now=now)
             continue
         written += count
     await db.flush()
@@ -835,9 +899,11 @@ async def _remind(
 async def run(db: AsyncSession, *, now: datetime) -> NotifyResult:
     """One minute of the `meeting_notify` job (D-20): the change notices with the organizer's
     RSVP alerts (one pass over the ready bursts), then the reminders. Flush only; the scheduler
-    commits."""
+    commits. When every unit of the run failed it raises `MeetingNotifyError` (R2 WR-03), so the
+    minute is `failed` with the traceback in the worker log, not a healthy `done`."""
     now = now.astimezone(UTC)
-    changed, alerts = await change_notices(db, now=now)
-    return NotifyResult(
-        change_notices=changed, reminders=await reminders(db, now=now), rsvp_alerts=alerts
-    )
+    failures = _Failures()
+    changed, alerts = await change_notices(db, now=now, failures=failures)
+    reminded = await reminders(db, now=now, failures=failures)
+    failures.check()
+    return NotifyResult(change_notices=changed, reminders=reminded, rsvp_alerts=alerts)

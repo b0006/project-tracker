@@ -250,6 +250,10 @@ async def _truncate(_init_db):
         # The AUTOINCREMENT tables (phases, phase_imports, tz_items) keep their counters here.
         await conn.execute(sa_text("DELETE FROM sqlite_sequence"))
         await conn.execute(sa_text("PRAGMA foreign_keys=ON"))
+    # In-process state about rows just wiped: when each failing meeting was last logged.
+    from src.services import meeting_notify_service
+
+    meeting_notify_service.reset_stuck_log()
     yield
 
 

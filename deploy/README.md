@@ -140,6 +140,42 @@ Replace `<lead>` with an active lead's username. It adds the short «Созво�
 
 **Ask the edge owner** (the lead, who owns the shared Caddy edge) to add `/api/v1/calendar/` to the edge's access-log redaction, next to the `/mcp/t/` rule it already has: a calendar feed link carries its token in the path. Never edit the edge from this repo (box contract). Inside this repo the path is already kept out of the logs: the api's access log drops it and the ui's nginx serves it with `access_log off`. Until the edge drops it too, a link can appear in the edge's access log; this is an accepted risk (a person can regenerate or revoke their link in Settings → Meetings, and a lead password reset revokes it).
 
+**A meeting whose notices are stuck.** The `meeting_notify` job runs every meeting's changes in its own savepoint, so one meeting that raises (a hand-repaired row, a zone a tzdata update dropped) is skipped and the others go on. Its cursor stays put, so it fails again every minute; the worker log names it at most once an hour per meeting, the first line of a run with its traceback:
+
+```
+meeting_notify: meeting 7 skipped (changes): KeyError
+```
+
+When every meeting of a minute fails (a code fault, not one bad row), the run itself is `failed` and the lead's `/github` page (`GET /system/jobs`) shows `meeting_notify` failing, with `MeetingNotifyError: meeting_notify: all N meeting unit(s) failed, first <Class>`; that needs a code fix, not the steps below. A `(reminders)` line means the meeting's own time cannot be read (usually a zone the tzdata dropped): moving the cursor does not help there, the series needs a zone it knows (Edit series). For a `(changes)` line, first look at the meeting's waiting changes (ids, kinds and dates only, no text) in the box shell:
+
+```bash
+$DC exec -T worker python - <<'PY'
+import sqlite3
+from src.core.config import settings
+db = sqlite3.connect(settings.DATABASE_URL.split("///", 1)[1])
+MEETING = 7  # the id from the log line
+cursor = db.execute("SELECT last_change_id FROM meeting_notify_cursors WHERE meeting_id = ?", (MEETING,)).fetchone()
+print("cursor:", cursor[0] if cursor else None)
+for row in db.execute("SELECT id, kind, occurrence_date, created_at FROM meeting_changes WHERE meeting_id = ? AND id > ? ORDER BY id", (MEETING, cursor[0] if cursor else 0)):
+    print(row)
+PY
+```
+
+Then move the cursor past the waiting changes: set `NEWEST` to the last id printed and run
+
+```bash
+$DC exec -T worker python - <<'PY'
+import sqlite3
+from src.core.config import settings
+db = sqlite3.connect(settings.DATABASE_URL.split("///", 1)[1])
+MEETING, NEWEST = 7, 1234  # the meeting id and the last change id printed above
+db.execute("INSERT INTO meeting_notify_cursors (meeting_id, last_change_id) VALUES (?, ?) ON CONFLICT (meeting_id) DO UPDATE SET last_change_id = excluded.last_change_id", (MEETING, NEWEST))
+db.commit()
+PY
+```
+
+The notices those changes would have sent are never sent (the meeting page, the calendar feed and the reminders are still right); the meeting's later changes are announced again from the next minute. Only ever move the cursor: **never edit or delete `meeting_changes` rows** (they are append-only, and the database refuses it).
+
 **Calendar apps refresh on their own schedule.** The feed asks for an hourly refresh, but Google Calendar can take hours to a day to show a new, moved or cancelled meeting. The tracker, the bell and Telegram are always current.
 
 ## GitHub
