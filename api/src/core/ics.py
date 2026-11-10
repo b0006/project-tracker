@@ -97,7 +97,11 @@ def event_uid(meeting_id: int, occurrence_date: date) -> str:
 # failed match would otherwise retry are possessive, so a 10,000-character agenda of unclosed
 # openers (`[a](` or `**a ` repeated) is a few milliseconds, not a quadratic scan per opener.
 _FENCE_RE = re.compile(r"^[ \t]*(?:```|~~~).*$\n?", re.MULTILINE)
-_HEADING_RE = re.compile(r"^[ \t]{0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$", re.MULTILINE)
+# A heading line is captured whole (greedy, no backtracking) and its closing `#`s are stripped in
+# Python (R2 WR-01): a lazy capture with an optional closing group retried the rest of a run of
+# spaces once per position, 0.5 s on one 10,000-character heading.
+_HEADING_RE = re.compile(r"^[ \t]{0,3}#{1,6}[ \t]+([^\n]*)$", re.MULTILINE)
+_CLOSING_HASHES_RE = re.compile(r"[ \t]#++$")
 _QUOTE_RE = re.compile(r"^[ \t]{0,3}>[ \t]?", re.MULTILINE)
 _LINK_RE = re.compile(r"!?\[([^\[\]\n]*+)\]\(\s*+<?([^()\[\]<>\s]++)>?(?:\s++\"[^\"\n]*+\")?\s*+\)")
 _AUTOLINK_RE = re.compile(r"<((?:https?|mailto):[^<>\s]++)>")
@@ -108,6 +112,14 @@ _EM_STAR_RE = re.compile(r"(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])")
 _EM_UNDER_RE = re.compile(r"(?<![\w_])_(?=\S)([^_\n]+?)(?<=\S)_(?![\w_])")
 _STRIKE_RE = re.compile(r"~~(?=\S)((?:[^~\n]|~(?!~))+?)(?<=\S)~~")
 _BLANK_RUN_RE = re.compile(r"\n{3,}")
+
+
+def _heading(match: re.Match[str]) -> str:
+    """The heading's text without its optional closing sequence (`## Title ##` is `Title`)."""
+    text = match.group(1).rstrip(" \t")
+    if text.endswith("#"):
+        text = _CLOSING_HASHES_RE.sub("", text).rstrip(" \t")
+    return text
 
 
 def _link(match: re.Match[str]) -> str:
@@ -123,7 +135,7 @@ def plain_text(md: str, limit: int = DESCRIPTION_MAX) -> str:
     text = _CODE_RE.sub(r"\1", text)
     text = _LINK_RE.sub(_link, text)
     text = _AUTOLINK_RE.sub(r"\1", text)
-    text = _HEADING_RE.sub(r"\1", text)
+    text = _HEADING_RE.sub(_heading, text)
     text = _QUOTE_RE.sub("", text)
     text = _STRONG_STAR_RE.sub(r"\1", text)
     text = _STRONG_UNDER_RE.sub(r"\1", text)

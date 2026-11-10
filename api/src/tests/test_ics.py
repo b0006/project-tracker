@@ -399,6 +399,12 @@ def test_fold_fills_lines_to_the_limit() -> None:
             "Agenda\n\nBold and em and under and gone",
         ),
         ("### Heading ###", "Heading"),
+        ("## Two words ##  \t", "Two words"),
+        ("# C# and F#", "C# and F#"),
+        ("# a ## ##", "a ##"),
+        ("# #", "#"),
+        ("   ###\tTabbed\t#", "Tabbed"),
+        ("    # four spaces is code", "# four spaces is code"),
         ("See [the board](https://x.example/b) now", "See the board (https://x.example/b) now"),
         ("![diagram](https://x.example/d.png)", "diagram (https://x.example/d.png)"),
         ("[https://x.example](https://x.example)", "https://x.example"),
@@ -438,6 +444,19 @@ ADVERSARIAL_AGENDAS = {
     "unclosed strike": "~~a " * 2500,
     "unclosed autolinks": "<http:" * 1666,
     "mixed": "**[a](<http:" * 833,
+    # R2 WR-01: a heading with a long run of spaces or tabs (0.5 s with the lazy heading pattern).
+    "heading spaces": "# a" + " " * 9990 + "b",
+    "heading tabs": "# a" + " \t" * 4990 + "b",
+    "heading closing hashes": "# a" + " #" * 4990 + "b",
+    "many headings": "## a   \n" * 1250,
+    "list items": "- " * 5000,
+    "list items of unclosed links": "  - [a](" * 1250,
+    "numbered items of unclosed emphasis": "1. *a " * 1666,
+    "emphasis openers back to back": "*a" * 5000,
+    "underscore openers back to back": "_a" * 5000,
+    "strong and emphasis openers": "***a " * 2000,
+    "a run of stars": "*" * 10000,
+    "emphasis then spaces": "*a" + " " * 9990 + "b",
 }
 
 
