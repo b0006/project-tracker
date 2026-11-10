@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useSelector } from 'react-redux'
-import { Alert, Button, Flex, Skeleton, Tabs, Typography } from 'antd'
+import { Alert, Button, Flex, Grid, Skeleton, Tabs, Typography } from 'antd'
 import { CloseOutlined, GlobalOutlined } from '@ant-design/icons'
 import { useMinuteClock } from '@/entities/Daily'
 import {
@@ -15,6 +15,7 @@ import {
   type MeetingOccurrence,
 } from '@/entities/Meeting'
 import { selectIsLead, selectUser } from '@/entities/User'
+import { answerView, MeetingAnswer } from '@/features/RsvpMeeting'
 import { AgendaList, WeekList, WeekNavigator } from '@/widgets/MeetingList'
 import { APP_NAME } from '@/shared/const/app'
 import { getRouteMeetings, getRouteSettings } from '@/shared/const/router'
@@ -136,6 +137,7 @@ export const MeetingsPage = () => {
   const me = useSelector(selectUser)
   const isLead = useSelector(selectIsLead)
   const now = useMinuteClock()
+  const screens = Grid.useBreakpoint()
   const viewerZone = me?.timezone || browserZone() || 'UTC'
 
   const fix = normalisedSearch(params)
@@ -172,6 +174,19 @@ export const MeetingsPage = () => {
     emptyBody: isLead ? LEAD_EMPTY : MEMBER_EMPTY,
     hrefOf,
     onOpen,
+    // Line 4 of a row (Interaction Contract 7): the answer group for an attendee on a future or
+    // in-progress row (small from `md`), `Not invited` for a lead who is not an attendee, the past
+    // wording on a past row; nothing on a skipped or cancelled one.
+    renderActions: (occ: MeetingOccurrence) =>
+      answerView(occ, isLead, now) === 'none' ? null : (
+      <MeetingAnswer
+        occurrence={occ}
+        isLead={isLead}
+        viewerZone={viewerZone}
+        now={now}
+        size={screens.md ? 'small' : 'middle'}
+      />
+      ),
   }
 
   const weekTab = (

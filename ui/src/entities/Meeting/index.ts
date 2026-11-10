@@ -1,11 +1,26 @@
+import './api/cacheTags'
+
 // Meeting endpoints are generated from the OpenAPI schema (tag `meetings`, 07-06 onward); the rest
 // of the UI reaches them only through this barrel. Run `npm run codegen` after changing a meeting
-// route. The cache tags for the writes arrive with the first write UI (07-17); until then the
-// generated `meetings` tag and the lists' refetch on focus and mount keep the reads fresh.
+// route. The cache tags (Interaction Contract 2) live in `./api/cacheTags`: only successful writes
+// invalidate, and nothing patches the cache optimistically.
 export {
   useListMeetingsQuery,
   useGetMeetingQuery,
   useGetMeetingOccurrenceQuery,
+  useCreateMeetingMutation,
+  useUpdateMeetingMutation,
+  useCancelMeetingMutation,
+  usePutMeetingExceptionMutation,
+  useDeleteMeetingExceptionMutation,
+  useCreateMeetingNotesMutation,
+  usePutMeetingRsvpMutation,
+  useDeleteMeetingRsvpMutation,
+  useGetMeetingPrefsQuery,
+  usePutMeetingPrefsMutation,
+  useGetCalendarFeedQuery,
+  useCreateCalendarFeedMutation,
+  useDeleteCalendarFeedMutation,
 } from '@/shared/api'
 export type {
   MeetingOccurrence,

@@ -161,7 +161,11 @@ export const rtkApi = createApi({
   // snapshot behind the board counters) and 'TeamSettings' (the runtime WIP limits, overrides and
   // their history behind the Team page control) are provided by `entities/Wip`. 'daily' is the
   // generated daily tag; 'Daily' (today's form, a day's posts and a history) is the per-surface
-  // tag `entities/Daily` provides.
+  // tag `entities/Daily` provides. 'meetings' is the generated meetings tag (nothing provides it
+  // once `entities/Meeting` overrides every meeting endpoint); 'Meetings' (the lists), 'Meeting'
+  // (one series, id = its id), 'Occurrence' (one occurrence, id = `<meeting_id>:<YYYY-MM-DD>`),
+  // 'MeetingPrefs' (the reminder switches) and 'CalendarFeed' (the feed status) are the
+  // per-surface tags `entities/Meeting` provides.
   tagTypes: [
     'User',
     'Ticket',
@@ -198,6 +202,12 @@ export const rtkApi = createApi({
     'TeamSettings',
     'daily',
     'Daily',
+    'meetings',
+    'Meetings',
+    'Meeting',
+    'Occurrence',
+    'MeetingPrefs',
+    'CalendarFeed',
   ],
   endpoints: () => ({}),
 })
