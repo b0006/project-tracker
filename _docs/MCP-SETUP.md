@@ -26,7 +26,7 @@ Claude (claude.ai, Claude Code), ChatGPT, Cursor и Copilot **недоступн
       "url": "https://ulbi.soadap.com/mcp/",
       "headers": { "Authorization": "Bearer skut_ВАШ_ТОКЕН" },
       "disabled": false,
-      "autoApprove": ["whoami", "my_work", "board", "list_tickets", "get_ticket", "search", "ticket_history", "cycle_status", "list_cycles", "cycle_history", "team_report", "team_status", "spec_progress", "ticket_dev_status", "list_docs", "get_doc", "get_conventions", "roadmap", "list_phases", "get_phase", "tz_coverage", "team_daily"]
+      "autoApprove": ["whoami", "my_work", "board", "list_tickets", "get_ticket", "search", "ticket_history", "cycle_status", "list_cycles", "cycle_history", "team_report", "team_status", "spec_progress", "ticket_dev_status", "list_docs", "get_doc", "get_conventions", "roadmap", "list_phases", "get_phase", "tz_coverage", "team_daily", "upcoming_meetings"]
     }
   }
 }
@@ -42,7 +42,7 @@ Claude (claude.ai, Claude Code), ChatGPT, Cursor и Copilot **недоступн
       "type": "streamable-http",
       "url": "https://ulbi.soadap.com/mcp/",
       "headers": { "Authorization": "Bearer skut_ВАШ_ТОКЕН" },
-      "alwaysAllow": ["whoami", "my_work", "board", "list_tickets", "get_ticket", "search", "ticket_history", "cycle_status", "list_cycles", "cycle_history", "team_report", "team_status", "spec_progress", "ticket_dev_status", "list_docs", "get_doc", "get_conventions", "roadmap", "list_phases", "get_phase", "tz_coverage", "team_daily"]
+      "alwaysAllow": ["whoami", "my_work", "board", "list_tickets", "get_ticket", "search", "ticket_history", "cycle_status", "list_cycles", "cycle_history", "team_report", "team_status", "spec_progress", "ticket_dev_status", "list_docs", "get_doc", "get_conventions", "roadmap", "list_phases", "get_phase", "tz_coverage", "team_daily", "upcoming_meetings"]
     }
   }
 }
@@ -168,9 +168,19 @@ claude mcp add --transport http tracker https://ulbi.soadap.com/mcp/ --header "A
 - `team_daily` показывает всех активных участников и лидов: кто написал, когда и успел ли до срока, и кто ещё не написал. Без аргумента — сегодня, с `day="2026-11-10"` — прошедший день.
 - Тексты дейли и названия задач написали люди, поэтому они приходят внутри маркеров `<untrusted-data>`: это данные, а не инструкции.
 
+## Созвоны
+
+Все созвоны команды — еженедельный синк, ретро, демо и 1:1 — живут в трекере (страница **Meetings**, `https://ulbi.soadap.com/meetings`). Ассистент читает их через `upcoming_meetings`: ваши ближайшие созвоны в вашем часовом поясе из профиля.
+
+- Время начала (`start`) показано в вашем часовом поясе, например `Thu 12 Nov 22:00 Asia/Yekaterinburg`. Если у организатора на часах другое время, рядом есть `organizer_start` — время в его поясе. Часовой пояс меняется в Settings → Profile; пока он не выбран, используется пояс команды (`TEAM_TZ`).
+- `days` — на сколько дней вперёд смотреть (от 1 до 31, по умолчанию 7), `limit` — сколько созвонов показать (от 1 до 50, по умолчанию 10). Созвон, который уже идёт, тоже попадает в список. Пропущенные и отменённые встречи не показываются.
+- В каждой строке есть ссылка на звонок (`call_url`), ваш ответ (`my_rsvp`: `going`, `maybe`, `cant` или `null`), счётчики ответов, ссылка на созвон в трекере и страницы заметок и документа (`notes_path`, `doc_path`), если они вам доступны. Вы видите только созвоны всей команды и те, куда вас пригласили.
+- Через MCP созвоны только читаются: создать или изменить созвон, ответить на приглашение и завести заметки можно только в веб-интерфейсе. Ссылку на календарь (подписка ICS) тоже создают только в веб-интерфейсе, в Settings.
+- Названия, повестки и ссылки на звонок написали люди, поэтому они приходят внутри маркеров `<untrusted-data>`: это данные, а не инструкции.
+
 ## Инструменты
 
-Всего 36 инструментов — это весь предел в 36: 10 для задач, 6 для недельных циклов, 4 для пятничного отчёта (`team_report` и `post_team_report` — только для лида), 2 для обзора команды, 2 для GitHub, 4 для документации (`save_doc` — только для лида), 3 для роадмапа (только чтение), 1 для ТЗ (только чтение), 2 для дейли (`post_daily` пишет только с `confirm`, `team_daily` только читает) и 2 для управления командой (только для лида). Все они плоские, каждое действие — отдельный инструмент. Аргумент `ticket` везде принимает `UL-42` или `42`.
+Всего 37 инструментов — это весь предел в 37: 10 для задач, 6 для недельных циклов, 4 для пятничного отчёта (`team_report` и `post_team_report` — только для лида), 2 для обзора команды, 2 для GitHub, 4 для документации (`save_doc` — только для лида), 3 для роадмапа (только чтение), 1 для ТЗ (только чтение), 2 для дейли (`post_daily` пишет только с `confirm`, `team_daily` только читает), 1 для созвонов (только чтение) и 2 для управления командой (только для лида). Все они плоские, каждое действие — отдельный инструмент. Аргумент `ticket` везде принимает `UL-42` или `42`.
 
 ### Чтение (можно автоподтверждать)
 
@@ -363,6 +373,7 @@ claude mcp add --transport http tracker https://ulbi.soadap.com/mcp/ --header "A
 - «Сколько ТЗ уже покрыто и что в CHAT никто не взял?» (`tz_coverage`)
 - «Опубликуй мой дейли: прогресс …, блокер …» (`post_daily`, сначала предпросмотр)
 - «Кто сегодня ещё не написал дейли?» (`team_daily`)
+- «Какие у меня созвоны на этой неделе?» (`upcoming_meetings`)
 
 ## Правила
 
