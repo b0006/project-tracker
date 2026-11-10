@@ -16,9 +16,10 @@ back wrapped in `<untrusted-data>` markers.
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Annotated, Any
 
 from mcp.types import ToolAnnotations
+from pydantic import WithJsonSchema
 from sqlalchemy import select
 
 from ...core import meeting_time, timezones
@@ -35,6 +36,17 @@ DAYS_MAX = 31
 LIMIT_MAX = 50
 # Skipped and cancelled occurrences are not "next meetings" (a lead's list also has skips).
 _LISTED = frozenset({"scheduled", "moved"})
+
+
+# The counts reach `_strict_int` exactly as the client sent them (R1 WR-05, the `TicketRefInput`
+# pattern): typed `int`, the SDK's lax argument model would turn `true` into 1, `7.0` into 7 and
+# `"7"` into 7 first. The JSON schema still says integer in range.
+DaysInput = Annotated[
+    Any, WithJsonSchema({"type": "integer", "minimum": 1, "maximum": DAYS_MAX, "default": 7})
+]
+LimitInput = Annotated[
+    Any, WithJsonSchema({"type": "integer", "minimum": 1, "maximum": LIMIT_MAX, "default": 10})
+]
 
 
 def _strict_int(name: str, value: object, top: int) -> int:
@@ -81,7 +93,7 @@ def _row(
 
 @mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 @mcp_adapter
-async def upcoming_meetings(days: int = 7, limit: int = 10) -> dict[str, Any]:
+async def upcoming_meetings(days: DaysInput = 7, limit: LimitInput = 10) -> dict[str, Any]:
     """Your next meetings in your time zone (from your profile), with the organizer's time when
     it differs. Read-only.
 

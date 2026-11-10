@@ -117,6 +117,46 @@ async def test_days_and_limit_are_strict_ints_in_range(as_user, alice, kwargs):
         await m.upcoming_meetings(**kwargs)
 
 
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"days": True},
+        {"limit": True},
+        {"days": 7.0},
+        {"limit": 2.0},
+        {"days": "7"},
+        {"limit": "3"},
+        {"days": None},
+        {"days": [7]},
+    ],
+)
+async def test_the_counts_are_strict_through_the_real_argument_model(as_user, alice, arguments):
+    """R1 WR-05: through `mcp.call_tool` (the SDK's argument model, as a real client), never the
+    Python function: `true`, `7.0` and `"7"` reach the check unchanged and are refused."""
+    as_user(alice)
+    with pytest.raises(Exception, match=r"\(code: invalid_range\)"):
+        await m.mcp.call_tool("upcoming_meetings", arguments)
+
+
+async def test_the_counts_are_published_as_integers_in_range():
+    (tool,) = [t for t in await m.mcp.list_tools() if t.name == "upcoming_meetings"]
+    props = tool.input_schema["properties"]
+    assert (props["days"]["type"], props["days"]["minimum"], props["days"]["maximum"]) == (
+        "integer",
+        1,
+        31,
+    )
+    assert (props["limit"]["type"], props["limit"]["maximum"]) == ("integer", 50)
+
+
+async def test_the_counts_work_through_the_real_argument_model(as_user, lead, alice):
+    await _meeting(lead)
+    as_user(alice)
+    with _travel():
+        await m.mcp.call_tool("upcoming_meetings", {"days": 7, "limit": 1})
+        await m.mcp.call_tool("upcoming_meetings", {})
+
+
 async def test_the_edges_of_the_ranges_are_accepted(as_user, lead, alice):
     await _meeting(lead)
     as_user(alice)
