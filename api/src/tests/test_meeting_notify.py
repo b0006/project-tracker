@@ -17,6 +17,7 @@ from sqlalchemy import func, select
 
 from src.core.db import SessionLocal
 from src.models import (
+    Meeting,
     MeetingChange,
     MeetingNotice,
     MeetingNotifyCursor,
@@ -24,7 +25,7 @@ from src.models import (
     ScheduledRun,
     User,
 )
-from src.services import meeting_service
+from src.services import meeting_notify_service, meeting_service
 from src.services.notification_service import (
     MEETING_CANCELLED,
     MEETING_CHANGED,
@@ -145,3 +146,378 @@ async def test_tracer_created_meeting_notifies_each_attendee_once(lead, alice, b
         cursor = await db.get(MeetingNotifyCursor, meeting_id)
         last = (await db.execute(select(func.max(MeetingChange.id)))).scalar_one()
         assert cursor is not None and cursor.last_change_id == last
+
+
+# ── Change notices (Task 2): debounce, mapping, recipients, attendees, crash, cursor ─────────
+
+
+async def _notify(at: datetime) -> int:
+    """One run of the notify service at `at`, committed like the job's transaction."""
+    async with SessionLocal() as db:
+        with _travel(at):
+            result = await meeting_notify_service.run(db, now=at)
+        await db.commit()
+    return result.change_notices
+
+
+async def _write(lead: User, at: datetime, fn, /, **kwargs: Any):
+    async with SessionLocal() as db:
+        actor = await db.get(User, lead.id)
+        with _travel(at):
+            out = await fn(db, actor=actor, now=at, **kwargs)
+        await db.commit()
+        return out
+
+
+async def _edit(lead: User, meeting_id: int, at: datetime, **changes: Any) -> None:
+    async with SessionLocal() as db:
+        revision = (await db.get(Meeting, meeting_id)).revision
+    await _write(
+        lead,
+        at,
+        meeting_service.update_meeting,
+        meeting_id=meeting_id,
+        changes={"revision": revision, **changes},
+    )
+
+
+async def _move(lead: User, meeting_id: int, day: str, start_local: str, at: datetime) -> None:
+    await _write(
+        lead,
+        at,
+        meeting_service.set_exception,
+        meeting_id=meeting_id,
+        date_raw=day,
+        action="move",
+        start_local=start_local,
+    )
+
+
+async def _skip(lead: User, meeting_id: int, day: str, at: datetime) -> None:
+    await _write(
+        lead, at, meeting_service.set_exception, meeting_id=meeting_id, date_raw=day, action="skip"
+    )
+
+
+async def _restore(lead: User, meeting_id: int, day: str, at: datetime) -> None:
+    await _write(lead, at, meeting_service.clear_exception, meeting_id=meeting_id, date_raw=day)
+
+
+async def _cancel(lead: User, meeting_id: int, at: datetime) -> None:
+    await _write(lead, at, meeting_service.cancel_meeting, meeting_id=meeting_id)
+
+
+async def _announced(lead: User, at: datetime = MONDAY, **overrides: Any) -> int:
+    """A meeting created at `at` whose `meeting_created` notices already went out."""
+    meeting_id = await _create(lead, at, **overrides)
+    await _notify(at + timedelta(seconds=61))
+    return meeting_id
+
+
+async def _since(after_id: int, *reasons: str) -> list[Notification]:
+    return [n for n in await _notices(*reasons) if n.id > after_id]
+
+
+async def _last_note_id() -> int:
+    async with SessionLocal() as db:
+        return (await db.execute(select(func.coalesce(func.max(Notification.id), 0)))).scalar_one()
+
+
+def _view(notes: list[Notification]) -> list[tuple]:
+    return sorted(
+        (n.user_id, n.reason, n.payload_json["scope"], n.payload_json["occurrence_date"])
+        for n in notes
+    )
+
+
+T1 = MONDAY + timedelta(minutes=10)
+
+
+async def test_two_quick_edits_make_one_changed_notice_a_minute_after_the_second(lead, alice, bob):
+    meeting_id = await _announced(lead)
+    mark = await _last_note_id()
+    await _edit(lead, meeting_id, T1, start_local="2026-11-12T19:00")
+    await _edit(lead, meeting_id, T1 + timedelta(seconds=50), start_local="2026-11-12T18:30")
+
+    # 61 s after the first edit the second one is 11 s old: the meeting is not quiet yet.
+    assert await _notify(T1 + timedelta(seconds=61)) == 0
+    assert await _notify(T1 + timedelta(seconds=111)) == 2
+    notes = await _since(mark)
+    assert _view(notes) == [
+        (alice.id, MEETING_CHANGED, "series", "2026-11-12"),
+        (bob.id, MEETING_CHANGED, "series", "2026-11-12"),
+    ]
+    assert notes[0].payload_json["start"] == "2026-11-12T15:30:00Z"
+    assert notes[0].payload_json["old_start"] == "2026-11-12T17:00:00Z"
+
+
+async def test_one_meetings_edits_never_hold_back_anothers_notice(lead, alice):
+    first = await _announced(lead)
+    second = await _announced(lead, title="Retro")
+    mark = await _last_note_id()
+    await _edit(lead, first, T1, start_local="2026-11-12T19:00")
+    await _edit(lead, second, T1 + timedelta(seconds=50), start_local="2026-11-12T21:00")
+
+    assert await _notify(T1 + timedelta(seconds=61)) == 1
+    assert [n.meeting_id for n in await _since(mark)] == [first]
+    assert await _notify(T1 + timedelta(seconds=111)) == 1
+    assert [n.meeting_id for n in await _since(mark)] == [first, second]
+
+
+async def test_a_series_time_edit_names_the_next_occurrence_under_the_new_rule(lead, alice):
+    meeting_id = await _announced(lead)
+    mark = await _last_note_id()
+    await _edit(lead, meeting_id, T1, start_local="2026-11-13T19:00")
+    assert await _notify(T1 + timedelta(seconds=61)) == 1
+    (note,) = await _since(mark)
+    assert (note.user_id, note.reason) == (alice.id, MEETING_CHANGED)
+    assert note.link == f"/meetings?occ={meeting_id}:2026-11-13"
+    assert note.payload_json == {
+        "scope": "series",
+        "occurrence_date": "2026-11-13",
+        "start": "2026-11-13T16:00:00Z",
+        "old_start": "2026-11-12T17:00:00Z",
+        "title": "Thursday sync",
+        "recurrence": "weekly",
+    }
+
+    # A later second time edit is a new change: a second notice (a new variant).
+    later = T1 + timedelta(minutes=5)
+    await _edit(lead, meeting_id, later, tz="Europe/Berlin")
+    assert await _notify(later + timedelta(seconds=61)) == 1
+    assert [n.payload_json["start"] for n in await _since(mark)] == [
+        "2026-11-13T16:00:00Z",
+        "2026-11-13T18:00:00Z",
+    ]
+    # A recurrence edit is a time edit too.
+    last = later + timedelta(minutes=5)
+    await _edit(lead, meeting_id, last, recurrence="biweekly")
+    assert await _notify(last + timedelta(seconds=61)) == 1
+
+
+async def test_cosmetic_edits_notes_and_rsvps_notify_nobody(lead, alice):
+    meeting_id = await _announced(lead)
+    mark = await _last_note_id()
+    await _edit(lead, meeting_id, T1, title="Weekly sync")
+    await _edit(lead, meeting_id, T1, agenda_md="1. Demo")
+    await _edit(lead, meeting_id, T1, call_url="https://meet.example.com/sync")
+    await _edit(lead, meeting_id, T1, duration_min=45)
+    await _edit(lead, meeting_id, T1, until_date="2026-12-31")
+    await _write(
+        alice,
+        T1,
+        meeting_service.set_rsvp,
+        meeting_id=meeting_id,
+        date_raw="2026-11-12",
+        response="cant",
+    )
+    async with SessionLocal() as db:
+        db.add(
+            MeetingChange(
+                meeting_id=meeting_id,
+                actor_id=lead.id,
+                kind="notes",
+                occurrence_date=NOV_12,
+                payload_json={"doc_path": "meetings/2026-11-12-sync", "created": True},
+                created_at=T1,
+            )
+        )
+        await db.commit()
+
+    assert await _notify(T1 + timedelta(seconds=61)) == 0
+    assert await _since(mark) == []
+    async with SessionLocal() as db:
+        cursor = await db.get(MeetingNotifyCursor, meeting_id)
+        last = (await db.execute(select(func.max(MeetingChange.id)))).scalar_one()
+    assert cursor.last_change_id == last  # the burst is done, just silent
+
+
+async def test_a_move_names_both_starts_and_a_later_move_back_is_a_new_notice(lead, alice):
+    meeting_id = await _announced(lead)
+    mark = await _last_note_id()
+    await _move(lead, meeting_id, "2026-11-12", "2026-11-13T20:00", T1)
+    assert await _notify(T1 + timedelta(seconds=61)) == 1
+    (note,) = await _since(mark)
+    assert (note.reason, note.link) == (MEETING_CHANGED, f"/meetings?occ={meeting_id}:2026-11-12")
+    assert note.payload_json == {
+        "scope": "occurrence",
+        "occurrence_date": "2026-11-12",
+        "start": "2026-11-13T17:00:00Z",
+        "old_start": "2026-11-12T17:00:00Z",
+        "title": "Thursday sync",
+        "recurrence": "weekly",
+    }
+
+    # Back to the first time in a later burst (A4: the variant is the later change's id).
+    later = T1 + timedelta(minutes=5)
+    await _move(lead, meeting_id, "2026-11-12", "2026-11-12T20:00", later)
+    assert await _notify(later + timedelta(seconds=61)) == 1
+    back = (await _since(mark))[-1]
+    assert (back.reason, back.payload_json["scope"]) == (MEETING_CHANGED, "occurrence")
+    assert back.payload_json["start"] == "2026-11-12T17:00:00Z"
+    assert back.payload_json["old_start"] == "2026-11-13T17:00:00Z"
+
+
+async def test_a_skip_cancels_the_occurrence_and_a_restore_changes_it_back(lead, alice):
+    meeting_id = await _announced(lead)
+    mark = await _last_note_id()
+    await _skip(lead, meeting_id, "2026-11-19", T1)
+    assert await _notify(T1 + timedelta(seconds=61)) == 1
+    (skip,) = await _since(mark)
+    assert (skip.reason, skip.payload_json["scope"], skip.payload_json["occurrence_date"]) == (
+        MEETING_CANCELLED,
+        "occurrence",
+        "2026-11-19",
+    )
+
+    later = T1 + timedelta(minutes=5)
+    await _restore(lead, meeting_id, "2026-11-19", later)
+    assert await _notify(later + timedelta(seconds=61)) == 1
+    restore = (await _since(mark))[-1]
+    assert (restore.reason, restore.payload_json["scope"]) == (MEETING_CHANGED, "occurrence")
+    assert restore.payload_json["start"] == "2026-11-19T17:00:00Z"
+
+
+async def test_a_cancel_wins_its_burst_and_is_the_only_notice(lead, alice, bob):
+    meeting_id = await _announced(lead)
+    mark = await _last_note_id()
+    await _move(lead, meeting_id, "2026-11-12", "2026-11-13T20:00", T1)
+    await _cancel(lead, meeting_id, T1 + timedelta(seconds=20))
+    assert await _notify(T1 + timedelta(seconds=81)) == 2
+    notes = await _since(mark)
+    assert _view(notes) == [
+        (alice.id, MEETING_CANCELLED, "series", "2026-11-12"),
+        (bob.id, MEETING_CANCELLED, "series", "2026-11-12"),
+    ]
+
+
+async def test_a_create_and_its_edits_in_one_burst_are_one_created_notice(lead, alice):
+    meeting_id = await _create(lead, MONDAY)
+    await _edit(lead, meeting_id, MONDAY + timedelta(seconds=20), start_local="2026-11-12T19:00")
+    await _move(lead, meeting_id, "2026-11-12", "2026-11-12T21:00", MONDAY + timedelta(seconds=30))
+    assert await _notify(MONDAY + timedelta(seconds=91)) == 1
+    (note,) = await _notices()
+    assert (note.user_id, note.reason) == (alice.id, MEETING_CREATED)
+    assert note.payload_json["start"] == "2026-11-12T18:00:00Z"  # the final state
+
+
+async def test_the_actor_is_never_notified_but_another_lead_is(lead, mk_user, alice):
+    second = await mk_user("lead2", "Lead Two", role="lead")
+    meeting_id = await _announced(lead)
+    mark = await _last_note_id()
+    await _move(lead, meeting_id, "2026-11-12", "2026-11-13T20:00", T1)
+    assert await _notify(T1 + timedelta(seconds=61)) == 2
+    assert sorted(n.user_id for n in await _since(mark)) == sorted([alice.id, second.id])
+
+    # The second lead's own change reaches the first lead, not the second.
+    later = T1 + timedelta(minutes=5)
+    await _skip(second, meeting_id, "2026-11-19", later)
+    assert await _notify(later + timedelta(seconds=61)) == 2
+    skips = await _since(mark, MEETING_CANCELLED)
+    assert sorted(n.user_id for n in skips) == sorted([alice.id, lead.id])
+
+
+async def test_a_change_to_an_occurrence_that_is_over_is_dropped(lead, alice):
+    meeting_id = await _announced(lead)
+    mark = await _last_note_id()
+    # Thursday 19:00 Moscow: the 20:00 call moves to 19:30 and ends at 20:30 Moscow (17:30Z).
+    at = datetime(2026, 11, 12, 16, 0, tzinfo=UTC)
+    await _move(lead, meeting_id, "2026-11-12", "2026-11-12T19:30", at)
+    # The worker was down until after the call ended.
+    assert await _notify(datetime(2026, 11, 12, 17, 31, tzinfo=UTC)) == 0
+    assert await _since(mark) == []
+
+
+async def test_a_cancel_of_a_series_with_nothing_upcoming_is_dropped(lead, alice):
+    meeting_id = await _announced(lead, recurrence="once")
+    mark = await _last_note_id()
+    await _cancel(lead, meeting_id, datetime(2026, 11, 12, 17, 10, tzinfo=UTC))  # in progress
+    assert await _notify(datetime(2026, 11, 12, 18, 1, tzinfo=UTC)) == 0
+    assert await _since(mark) == []
+
+
+async def test_a_newly_invited_person_gets_one_created_notice(lead, alice, bob, carol):
+    meeting_id = await _announced(lead, audience="selected", attendee_ids=[alice.id, bob.id])
+    mark = await _last_note_id()
+    await _edit(lead, meeting_id, T1, attendee_ids=[alice.id, bob.id, carol.id])
+    assert await _notify(T1 + timedelta(seconds=61)) == 1
+    (note,) = await _since(mark)
+    assert (note.user_id, note.reason, note.payload_json["scope"]) == (
+        carol.id,
+        MEETING_CREATED,
+        "series",
+    )
+
+
+async def test_a_removed_person_gets_one_cancelled_notice_listing_the_lost_dates(lead, alice, bob):
+    meeting_id = await _announced(lead, audience="selected", attendee_ids=[alice.id, bob.id])
+    mark = await _last_note_id()
+    await _edit(lead, meeting_id, T1, attendee_ids=[alice.id])
+    assert await _notify(T1 + timedelta(seconds=61)) == 1
+    (note,) = await _since(mark)
+    assert (note.user_id, note.reason, note.link) == (
+        bob.id,
+        MEETING_CANCELLED,
+        f"/meetings?occ={meeting_id}:2026-11-12",
+    )
+    # The next 14 days from Monday 9 November: the 12th and the 19th, not the 26th.
+    assert note.payload_json["scope"] == "removed"
+    assert note.payload_json["lost_dates"] == ["2026-11-12", "2026-11-19"]
+
+
+async def test_a_person_removed_from_a_meeting_three_weeks_away_hears_nothing(lead, alice, bob):
+    meeting_id = await _announced(
+        lead,
+        audience="selected",
+        attendee_ids=[alice.id, bob.id],
+        start_local="2026-11-29T20:00",
+        recurrence="once",
+    )
+    mark = await _last_note_id()
+    await _edit(lead, meeting_id, T1, attendee_ids=[alice.id])
+    assert await _notify(T1 + timedelta(seconds=61)) == 0
+    assert await _since(mark) == []
+
+
+async def test_a_crash_after_the_ledger_rolls_everything_back_and_the_next_minute_sends_once(
+    lead, alice, bob, monkeypatch
+):
+    meeting_id = await _create(lead, MONDAY)
+
+    async def boom(*_args: Any, **_kwargs: Any) -> None:
+        raise RuntimeError("crash after the ledger insert")
+
+    monkeypatch.setattr(meeting_notify_service.notification_service, "notify_user", boom)
+    outcomes = await _run(MONDAY + timedelta(seconds=61))
+    assert [o.status for o in outcomes] == ["failed"]
+    assert await _count(MeetingNotice) == 0
+    assert await _notices() == []
+    async with SessionLocal() as db:
+        assert await db.get(MeetingNotifyCursor, meeting_id) is None
+
+    monkeypatch.undo()
+    assert [o.status for o in await _run(MONDAY + timedelta(seconds=121))] == ["done"]
+    assert sorted(n.user_id for n in await _notices()) == sorted([alice.id, bob.id])
+    assert await _count(MeetingNotice) == 2
+
+
+async def test_the_cursor_moves_only_past_a_ready_burst_and_changes_stay_untouched(lead, alice):
+    meeting_id = await _create(lead, MONDAY)
+    async with SessionLocal() as db:
+        before = [
+            (c.id, c.kind, c.payload_json, c.created_at)
+            for c in (await db.execute(select(MeetingChange).order_by(MeetingChange.id))).scalars()
+        ]
+
+    assert await _notify(MONDAY + timedelta(seconds=30)) == 0
+    async with SessionLocal() as db:
+        assert await db.get(MeetingNotifyCursor, meeting_id) is None
+    assert await _notify(MONDAY + timedelta(seconds=61)) == 1
+    async with SessionLocal() as db:
+        cursor = await db.get(MeetingNotifyCursor, meeting_id)
+        assert cursor.last_change_id == before[-1][0]
+        after = [
+            (c.id, c.kind, c.payload_json, c.created_at)
+            for c in (await db.execute(select(MeetingChange).order_by(MeetingChange.id))).scalars()
+        ]
+    assert after == before
