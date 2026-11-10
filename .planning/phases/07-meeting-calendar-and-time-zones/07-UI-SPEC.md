@@ -398,8 +398,9 @@ Lead action copy:
 | Preview (12px, `colorFillQuaternary` block) | New time: {Fri 13 Nov 20:00 MSK}. Your time: {Fri 13 Nov 22:00} (the second sentence only when the lead's zone differs, by the time display rule) |
 | Footer | **Keep current time** (default; closes with nothing changed) · **Move occurrence** (primary) |
 | Moved: toast | Moved to {Fri 13 Nov 20:00}. Attendees get a notice in a minute. |
-| Errors | `invalid_occurrence_move` under Start time, worded by its `extra.reason` (R1 WR-04): `collision` the code's line below; `past` That time has passed. Pick a later one. (also checked before sending); `malformed` That date or time can't be used. Pick a date before 2100 and a time like 20:00. `occurrence_past`, `meeting_cancelled`, `unknown_occurrence` close the modal with the toast and refetch the occurrence |
+| Errors | `invalid_occurrence_move` under Start time, worded by its `extra.reason` (R1 WR-04): `collision` the code's line below; `past` That time has passed. Pick a later one. (also checked before sending, unless this browser does not know the meeting's zone, R2 WR-02); `malformed` That date or time can't be used. Pick a date up to 1 Jan 2100 and a time like 20:00. (R2 IN-04: the server's last date is 2100-01-01) `occurrence_past`, `meeting_cancelled`, `unknown_occurrence` close the modal with the toast and refetch the occurrence |
 | Prefill | The occurrence's `start_local` (the organizer's wall time from the server, never this browser's `Intl`, R1 WR-03) and its length |
+| Unknown zone (warning `Alert` under the intro, only when this browser's `Intl` cannot format the meeting's zone, R2 WR-02) | This browser doesn't know the time zone {Mars/Olympus}, so the preview may be off. The server checks the time. |
 
 ### Meeting form (Drawer, lead; `features/EditMeeting`)
 

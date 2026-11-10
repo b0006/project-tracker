@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { useDispatch } from 'react-redux'
-import { App, Button, Flex, Form, Input, InputNumber, Modal, Select, Typography, theme } from 'antd'
+import { Alert, App, Button, Flex, Form, Input, InputNumber, Modal, Select, Typography, theme } from 'antd'
 import {
   formatDuration,
   formatMeetingDate,
@@ -10,7 +10,7 @@ import {
   type MeetingOccurrenceDetail,
 } from '@/entities/Meeting'
 import { errorMessage, getErrorCode, getErrorExtra } from '@/shared/api'
-import { formatClock, teamZoneLabel, wallParts, wallToUtc } from '@/shared/lib/timeZone'
+import { canFormatZone, formatClock, teamZoneLabel, wallParts, wallToUtc } from '@/shared/lib/timeZone'
 import { movePreview, REFRESH_CODES } from './lib/occurrenceActions'
 
 const { Text } = Typography
@@ -35,7 +35,10 @@ const COPY = {
   durationRange: 'Use 5 to 480 minutes.',
   // `invalid_occurrence_move` by its `extra.reason` (R1 WR-04); `collision` keeps the code's line.
   past: 'That time has passed. Pick a later one.',
-  malformed: "That date or time can't be used. Pick a date before 2100 and a time like 20:00.",
+  malformed: "That date or time can't be used. Pick a date up to 1 Jan 2100 and a time like 20:00.",
+  // R2 WR-02: this browser's `Intl` has no rules for the meeting's zone.
+  unknownZone: (tz: string) =>
+    `This browser doesn't know the time zone ${tz}, so the preview may be off. The server checks the time.`,
 }
 
 /** The line under Start time for a refused move, by the server's `extra.reason`. */
@@ -53,13 +56,15 @@ const minutesOf = (v: MoveValues): number | null => (v.duration === 'custom' ? v
 /**
  * The client checks: a date, a start time not before the page's minute clock (by the server's
  * wall-time rule in the meeting's zone, R1 WR-04; the server checks again) and a length from 5 to
- * 480 minutes.
+ * 480 minutes. When this browser does not know the meeting's zone the past check is skipped
+ * (R2 WR-02): `wallToUtc` would read the wall time in the browser's zone and could refuse a valid
+ * start; the server's `extra.reason: past` decides.
  */
 const checkMove = (v: MoveValues, tz: string, now: number): Partial<Record<keyof MoveValues, string>> => {
   const errors: Partial<Record<keyof MoveValues, string>> = {}
   if (!/^\d{4}-\d{2}-\d{2}$/.test(v.date)) errors.date = COPY.dateRequired
   if (!/^\d{2}:\d{2}$/.test(v.time)) errors.time = COPY.timeRequired
-  else {
+  else if (canFormatZone(tz)) {
     const at = wallToUtc(v.date, v.time, tz)
     if (at !== null && Date.parse(at) <= now) errors.time = COPY.past
   }
@@ -200,6 +205,9 @@ export const MoveOccurrenceModal = ({ occurrence: occ, viewerZone, now, onClose 
     >
       <Flex vertical gap={16} style={{ minWidth: 0 }}>
         <Text type="secondary">Only this one moves. Attendees get a notice.</Text>
+        {!canFormatZone(occ.tz) && (
+          <Alert type="warning" showIcon title={COPY.unknownZone(occ.tz)} />
+        )}
         <Form form={form} layout="vertical" requiredMark={false} initialValues={initial}>
           <Flex gap={16} wrap style={{ minWidth: 0 }}>
             <Form.Item label="Date" name="date" rules={[rule('date')]}>

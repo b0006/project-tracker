@@ -354,7 +354,8 @@ describe('MoveOccurrenceModal', () => {
 
   it.each([
     ['past', 'That time has passed. Pick a later one.'],
-    ['malformed', "That date or time can't be used. Pick a date before 2100 and a time like 20:00."],
+    // R2 IN-04: the server takes dates up to 2100-01-01 inclusive.
+    ['malformed', "That date or time can't be used. Pick a date up to 1 Jan 2100 and a time like 20:00."],
     ['collision', 'Another occurrence of this meeting already starts then. Pick a different time.'],
   ])('a refused move with reason %s says why under Start time (R1 WR-04)', async (reason, line) => {
     writeAnswer = () => json(422, { detail: 'no', code: 'invalid_occurrence_move', reason })
@@ -380,6 +381,37 @@ describe('MoveOccurrenceModal', () => {
     fireEvent.click(within(dialog()).getByRole('button', { name: 'Move occurrence' }))
     await waitFor(() => expect(writes()).toHaveLength(1))
     expect(writes()[0].body).toEqual({ action: 'move', start_local: '2026-11-09T12:30', duration_min: 60 })
+  })
+
+  it('a zone this browser does not know: a warning, no client past check, and the server decides (R2 WR-02)', async () => {
+    const real = Intl.DateTimeFormat.prototype.resolvedOptions
+    vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockImplementation(function (
+      this: Intl.DateTimeFormat,
+    ) {
+      return { ...real.call(this), timeZone: 'Asia/Yekaterinburg' }
+    })
+    // Now: Mon 9 Nov 09:00Z, 14:00 in a Yekaterinburg browser. 13:00 that day is past in the
+    // browser's zone but may be ahead in the organizer's (a zone west of it).
+    manage(occurrence({ tz: 'Mars/Olympus' }), { viewerZone: 'Asia/Yekaterinburg' })
+    fireEvent.click(button('Move this occurrence'))
+    await screen.findByRole('dialog')
+    expect(
+      within(dialog()).getByText(
+        "This browser doesn't know the time zone Mars/Olympus, so the preview may be off. The server checks the time.",
+      ),
+    ).toBeInTheDocument()
+    fireEvent.change(field('Date'), { target: { value: '2026-11-09' } })
+    fireEvent.change(field('Start time'), { target: { value: '13:00' } })
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Move occurrence' }))
+    await waitFor(() => expect(writes()).toHaveLength(1))
+    expect(writes()[0].body).toEqual({ action: 'move', start_local: '2026-11-09T13:00', duration_min: 60 })
+  })
+
+  it('a zone this browser knows shows no zone warning', async () => {
+    manage(occurrence())
+    fireEvent.click(button('Move this occurrence'))
+    await screen.findByRole('dialog')
+    expect(within(dialog()).queryByText(/doesn't know the time zone/)).toBeNull()
   })
 
   it("prefills the server's organizer wall time, even when this browser does not know the zone (R1 WR-03)", async () => {
