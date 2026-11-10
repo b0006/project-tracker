@@ -480,9 +480,8 @@ Full runbook: `deploy/README.md`. `_docs/DEPLOYMENT.md` is the old SkuTickr (aaP
 - **The report editor's daily hints refresh on its next autosave or remount**, not the moment a daily is saved elsewhere (Phase 5.4).
 - **The shared edge still logs the calendar feed path** (Phase 7, A12): the Caddy edge's global log filter redacts `/mcp/t/` only. Adding `/api/v1/calendar/` is a request to the edge owner (this repo never edits the edge); until then a feed token can appear in the edge's access log. Accepted: the token is revocable (revoke or regenerate in Settings), and Cloudflare sees URLs anyway.
 - **Calendar apps refresh on their own schedule** (Phase 7): the feed asks for an hour, but Google Calendar can take hours to a day to show a change.
-- **The bell's Join follows a fixed window** (Phase 7): a notice's meeting carries no duration, so for a meeting longer than an hour Join leaves the bell an hour after the start. Adding `duration_min` to `NotificationMeeting` would fix it.
 - **The `/github` page does not show the `meeting_notify` job** (Phase 7): `GET /system/jobs` lists it, like `prune`.
-- **A list row's Maybe does not resend a saved reason** (Phase 7): occurrence rows carry no `my_reason`; the Drawer shows and keeps it.
+- **nginx logs no proxy error on `/mcp`** (Phase 7, R2 IN-05): the app's nginx runs the `/mcp` location (like the calendar feed's) with `error_log /dev/stderr crit`, because an error line prints the request path and `/mcp/t/<token>` carries a token. So an api restart, an upstream timeout or a reset during an MCP session leaves no nginx line; the api's own log has none for a request that never reached it. Accepted: token hygiene wins; the edge's access log still shows the status codes.
 
 ## Deviations
 

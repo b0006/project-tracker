@@ -146,7 +146,7 @@ Replace `<lead>` with an active lead's username. It adds the short «Созво�
 meeting_notify: meeting 7 skipped (changes): KeyError
 ```
 
-When every meeting of a minute fails (a code fault, not one bad row), the run itself is `failed` and the lead's `/github` page (`GET /system/jobs`) shows `meeting_notify` failing, with `MeetingNotifyError: meeting_notify: all N meeting unit(s) failed, first <Class>`; that needs a code fix, not the steps below. A `(reminders)` line means the meeting's own time cannot be read (usually a zone the tzdata dropped): moving the cursor does not help there, the series needs a zone it knows (Edit series). For a `(changes)` line, first look at the meeting's waiting changes (ids, kinds and dates only, no text) in the box shell:
+When every meeting of a minute fails (a code fault, not one bad row), the run itself is `failed`, and `GET /system/jobs` (lead only; the `/github` page does not list this job) shows `meeting_notify` failing, with `MeetingNotifyError: meeting_notify: all N meeting unit(s) failed, first <Class>`; that needs a code fix, not the steps below. A `(reminders)` line means the meeting's own time cannot be read (usually a zone the tzdata dropped): moving the cursor does not help there, the series needs a zone it knows (Edit series). For a `(changes)` line, first look at the meeting's waiting changes (ids, kinds and dates only, no text) in the box shell:
 
 ```bash
 $DC exec -T worker python - <<'PY'
