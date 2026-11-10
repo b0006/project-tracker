@@ -116,3 +116,13 @@ def test_team_tz_defaults_to_moscow_and_rejects_unknown_zones():
     assert Settings().TEAM_TZ == "Europe/Moscow"
     with pytest.raises(ValidationError):
         Settings(TEAM_TZ="Mars/Olympus")
+
+
+@pytest.mark.parametrize("zone", ["Etc/UTC", "GMT", "EST", "localtime", "Factory", "europe/moscow"])
+def test_team_tz_must_be_a_zone_the_picker_accepts(zone):
+    """R1 IN-03: a name `ZoneInfo` loads but the zone rule refuses stops the stack at start-up,
+    so the team default is always a zone the picker lists and an edit can set."""
+    with pytest.raises(ValidationError, match="TEAM_TZ"):
+        Settings(_env_file=None, TEAM_TZ=zone)
+    assert Settings(_env_file=None, TEAM_TZ="UTC").TEAM_TZ == "UTC"
+    assert Settings(_env_file=None, TEAM_TZ="Asia/Vladivostok").TEAM_TZ == "Asia/Vladivostok"

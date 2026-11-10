@@ -19,6 +19,7 @@ from pydantic_core import PydanticUseDefault
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from .wip import BLOCKED_EXTRA_RANGE, PERSON_LIMIT_RANGE, REVIEW_LIMIT_RANGE
+from .zone_names import ACCEPTED as ACCEPTED_ZONES
 
 # Development-only signing key. Anyone who reads this repo can forge tokens signed with it.
 DEV_JWT_SECRET = "dev-insecure-change-me"
@@ -411,6 +412,12 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _team_tz_is_a_zone(self) -> Self:
+        # A name the zone rule accepts (R1 IN-03): `Etc/UTC`, `GMT`, `EST` or a host-only file
+        # would load but be a zone the picker never lists and `normalise_zone` refuses.
+        if self.TEAM_TZ not in ACCEPTED_ZONES:
+            raise ValueError(
+                "TEAM_TZ must be an IANA zone name the tracker accepts, like Europe/Moscow"
+            )
         try:
             ZoneInfo(self.TEAM_TZ)
         except (KeyError, ValueError, OSError):  # ZoneInfoNotFoundError is a KeyError

@@ -2,7 +2,8 @@
 carry, what the `users.timezone` column stores and what every read returns. Pure: no I/O beyond
 the one import-time read of the `tzdata` wheel's `zones` resource, and no service import.
 
-`ACCEPTED` is built from the wheel's `zones` file, never from a scan of the host's zone directory:
+`ACCEPTED` (built in `core.zone_names`, so `core.config` can check `TEAM_TZ` against it) comes
+from the wheel's `zones` file, never from a scan of the host's zone directory:
 that differs between macOS, CI and the Debian image, and in the image it includes `localtime` and
 `Factory` (RESEARCH Pitfall 2). The accepted set is the wheel's names that contain a `/` and do
 not start with `Etc/`, plus `UTC`, the same on every host. It covers every name a Chrome-class `Intl.supportedValuesOf('timeZone')` offers (CLDR legacy
@@ -20,18 +21,13 @@ read a non-null zone and whether it is the default; a stored name that later lea
 
 from __future__ import annotations
 
-from importlib import resources
-
 from .config import settings
 from .errors import UnprocessableError
+from .zone_names import ACCEPTED
+
+__all__ = ["ACCEPTED", "MAX_ZONE_LEN", "effective", "normalise_zone", "stored", "zone_names"]
 
 MAX_ZONE_LEN = 64
-
-ACCEPTED: frozenset[str] = frozenset(
-    name
-    for name in resources.files("tzdata").joinpath("zones").read_text(encoding="ascii").split()
-    if "/" in name and not name.startswith("Etc/")
-) | {"UTC"}
 
 _DETAIL = "Pick a time zone from the list."
 
