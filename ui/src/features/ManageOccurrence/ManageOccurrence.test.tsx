@@ -454,6 +454,24 @@ describe('MoveOccurrenceModal', () => {
     expect(writes()[0].body).toEqual({ action: 'move', start_local: '2026-11-09T13:00', duration_min: 60 })
   })
 
+  it('a zone this browser does not know: the preview repeats the typed time with the meeting zone name, no Your time (R3 IN-04)', async () => {
+    const real = Intl.DateTimeFormat.prototype.resolvedOptions
+    vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockImplementation(function (
+      this: Intl.DateTimeFormat,
+    ) {
+      return { ...real.call(this), timeZone: 'Asia/Yekaterinburg' }
+    })
+    manage(occurrence({ tz: 'Mars/Olympus' }), { viewerZone: 'Asia/Yekaterinburg' })
+    fireEvent.click(button('Move this occurrence'))
+    await screen.findByRole('dialog')
+    fireEvent.change(field('Date'), { target: { value: '2026-11-13' } })
+    fireEvent.change(field('Start time'), { target: { value: '13:00' } })
+    await waitFor(() =>
+      expect(screen.getByTestId('move-preview')).toHaveTextContent('New time: Fri 13 Nov 13:00 (Mars/Olympus, as typed).'),
+    )
+    expect(screen.getByTestId('move-preview').textContent).not.toMatch(/Your time|YEKT|GMT/)
+  })
+
   it('a zone this browser knows shows no zone warning', async () => {
     manage(occurrence())
     fireEvent.click(button('Move this occurrence'))

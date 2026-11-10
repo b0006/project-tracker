@@ -1,5 +1,5 @@
 import { formatDayKey, type MeetingOccurrenceDetail } from '@/entities/Meeting'
-import { wallParts, wallToUtc, zoneLabel } from '@/shared/lib/timeZone'
+import { canFormatZone, wallParts, wallToUtc, zoneLabel } from '@/shared/lib/timeZone'
 
 /** The occurrence fields the lead actions read. */
 export type Occ = Pick<
@@ -39,7 +39,10 @@ const INCOMPLETE = 'Pick a date and a start time to see when it happens.'
 /**
  * The Move preview (UI-SPEC "Move this occurrence"): the new start in the meeting's zone, then the
  * lead's own time when their wall clock differs. The instant uses the server's wall-time rule
- * (`wallToUtc`, A1), so a spring-forward 02:30 previews the 03:30 the server stores.
+ * (`wallToUtc`, A1), so a spring-forward 02:30 previews the 03:30 the server stores. When this
+ * browser does not know the meeting's zone (R3 IN-04) the instant can't be worked out here: the
+ * line repeats the date and time as typed, named by the meeting's zone, with no zone label and no
+ * "Your time" (the server checks the time).
  */
 export const movePreview = (
   v: { date: string; time: string },
@@ -49,6 +52,9 @@ export const movePreview = (
 ): string => {
   const iso = wallToUtc(v.date, v.time, tz)
   if (iso === null) return INCOMPLETE
+  if (!canFormatZone(tz)) {
+    return `New time: ${formatDayKey(v.date, wallParts(now, viewerZone).year)} ${v.time} (${tz}, as typed).`
+  }
   const at = Date.parse(iso)
   const there = wallParts(at, tz)
   const line = `New time: ${formatDayKey(there.date, wallParts(now, tz).year)} ${there.time} ${zoneLabel(tz, at)}.`
