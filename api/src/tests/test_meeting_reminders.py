@@ -13,10 +13,11 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import time_machine
-from sqlalchemy import select
+from sqlalchemy import event, func, select
 
-from src.core.db import SessionLocal
-from src.models import Notification, User
+from src.core import recurrence
+from src.core.db import SessionLocal, engine
+from src.models import MeetingNotice, Notification, User
 from src.services import meeting_notify_service, meeting_service
 from src.services.notification_service import MEETING_REMINDER
 from src.worker import scheduler
@@ -110,3 +111,264 @@ async def _notify(at: datetime) -> meeting_notify_service.NotifyResult:
             result = await meeting_notify_service.run(db, now=at)
         await db.commit()
     return result
+
+
+# ── Reminders (Task 2): 24 h, catch-up, switches, answers, skips, moves, scan budget ─────────
+
+
+async def _write(actor_user: User, at: datetime, fn, /, **kwargs: Any):
+    async with SessionLocal() as db:
+        actor = await db.get(User, actor_user.id)
+        with _travel(at):
+            out = await fn(db, actor=actor, now=at, **kwargs)
+        await db.commit()
+        return out
+
+
+async def _rsvp(
+    user: User, meeting_id: int, at: datetime, response: str, *, day: str = "2026-11-12", **kw: Any
+) -> None:
+    await _write(
+        user,
+        at,
+        meeting_service.set_rsvp,
+        meeting_id=meeting_id,
+        date_raw=day,
+        response=response,
+        **kw,
+    )
+
+
+async def _set(user: User, **values: Any) -> None:
+    async with SessionLocal() as db:
+        row = await db.get(User, user.id)
+        for name, value in values.items():
+            setattr(row, name, value)
+        await db.commit()
+
+
+async def _user(username: str, *, active: bool = True, system: bool = False) -> User:
+    async with SessionLocal() as db:
+        u = User(
+            username=username,
+            name=username.title(),
+            password_hash="x",
+            is_active=active,
+            is_system=system,
+            role="member",
+        )
+        db.add(u)
+        await db.commit()
+        await db.refresh(u)
+        return u
+
+
+async def _ledger() -> int:
+    async with SessionLocal() as db:
+        return (await db.execute(select(func.count()).select_from(MeetingNotice))).scalar_one()
+
+
+DAY = timedelta(hours=24)
+QUARTER = timedelta(minutes=15)
+MINUTE = timedelta(minutes=1)
+
+
+async def test_the_24_hour_reminder_comes_once_a_day_before(lead, alice):
+    meeting_id = await _create(lead)
+    assert (await _notify(S - DAY - MINUTE)).reminders == 0
+    assert await _reminders(alice) == []
+
+    assert (await _notify(S - DAY)).reminders >= 1
+    (note,) = await _notices(MEETING_REMINDER, user=alice)
+    assert note.payload_json["lead"] == "24h"
+    assert note.payload_json["start"] == "2026-11-12T17:00:00Z"
+    assert note.link == f"/meetings?occ={meeting_id}:2026-11-12"
+
+    assert (await _notify(S - DAY + timedelta(hours=1))).reminders == 0
+    assert await _reminders(alice) == ["24h"]
+
+
+async def test_after_downtime_the_24_hour_reminder_still_goes_out_before_the_15_minute_one(
+    lead, alice
+):
+    await _create(lead)
+    # The worker was down from S - 25 h until S - 3 h: the first run sends the day-before one.
+    await _notify(S - DAY - timedelta(hours=1))
+    assert await _reminders(alice) == []
+    await _notify(S - timedelta(hours=3))
+    assert await _reminders(alice) == ["24h"]
+    await _notify(S - QUARTER)
+    assert await _reminders(alice) == ["24h", "15m"]
+
+
+async def test_after_downtime_into_the_last_quarter_hour_only_the_15_minute_one_goes_out(
+    lead, alice
+):
+    await _create(lead)
+    await _notify(S - timedelta(minutes=10))
+    assert await _reminders(alice) == ["15m"]
+    for at in (S - timedelta(minutes=9), S - MINUTE):
+        await _notify(at)
+    assert await _reminders(alice) == ["15m"]  # the 24 h one never follows
+
+
+async def test_nothing_goes_out_once_the_occurrence_has_started(lead, alice):
+    await _create(lead)
+    assert (await _notify(S + MINUTE)).reminders == 0
+    assert (await _notify(S + timedelta(minutes=30))).reminders == 0
+    assert await _reminders(alice) == []
+
+
+async def test_each_switch_turns_its_own_reminder_off(lead, alice, bob):
+    await _create(lead)
+    await _set(alice, meeting_remind_24h=False)
+    await _set(bob, meeting_remind_15m=False)
+    await _notify(S - DAY)
+    await _notify(S - QUARTER)
+    assert await _reminders(alice) == ["15m"]
+    assert await _reminders(bob) == ["24h"]
+
+
+async def test_cant_gets_no_reminder_maybe_and_going_get_both(lead, alice, bob, carol):
+    meeting_id = await _create(lead)
+    await _rsvp(alice, meeting_id, MONDAY, "cant", reason="At work")
+    await _rsvp(bob, meeting_id, MONDAY, "maybe")
+    await _rsvp(carol, meeting_id, MONDAY, "going")
+    await _notify(S - DAY)
+    await _notify(S - QUARTER)
+    assert await _reminders(alice) == []
+    assert await _reminders(bob) == ["24h", "15m"]
+    assert await _reminders(carol) == ["24h", "15m"]
+
+    # Next week's occurrence is a new date: alice's can't was for this one only.
+    await _notify(S + 7 * DAY - QUARTER)
+    assert await _reminders(alice) == ["15m"]
+
+
+async def test_a_skipped_occurrence_and_a_cancelled_series_get_no_reminder(lead, alice):
+    skipped = await _create(lead)
+    cancelled = await _create(lead, title="Demo", kind="demo")
+    await _write(
+        lead,
+        MONDAY,
+        meeting_service.set_exception,
+        meeting_id=skipped,
+        date_raw="2026-11-12",
+        action="skip",
+    )
+    await _write(lead, MONDAY, meeting_service.cancel_meeting, meeting_id=cancelled)
+    for at in (S - DAY, S - QUARTER):
+        assert (await _notify(at)).reminders == 0
+    assert await _reminders(alice) == []
+    # The skip is one date: the next week's occurrence of the skipped series is reminded.
+    await _notify(S + 7 * DAY - QUARTER)
+    assert [n.meeting_id for n in await _notices(MEETING_REMINDER, user=alice)] == [skipped]
+
+
+async def test_the_system_user_and_an_inactive_user_get_no_reminder(lead, alice):
+    system = await _user("github", system=True)
+    gone = await _user("gone", active=False)
+    meeting_id = await _create(lead)
+    left = await _user("left")
+    await _create(lead, title="1:1", kind="one_on_one", audience="selected", attendee_ids=[left.id])
+    await _set(left, is_active=False)
+    await _notify(S - DAY)
+    await _notify(S - QUARTER)
+    assert await _reminders(system) == []
+    assert await _reminders(gone) == []
+    assert await _reminders(left) == []
+    assert await _reminders(alice) == ["24h", "15m"]
+    assert {n.meeting_id for n in await _notices(MEETING_REMINDER)} == {meeting_id}
+
+
+async def test_a_moved_occurrence_is_reminded_at_its_new_start_and_never_at_the_old_one(
+    lead, alice
+):
+    meeting_id = await _create(lead)
+    await _notify(S - DAY)
+    assert await _reminders(alice) == ["24h"]
+
+    await _write(
+        lead,
+        S - timedelta(hours=23),
+        meeting_service.set_exception,
+        meeting_id=meeting_id,
+        date_raw="2026-11-12",
+        action="move",
+        start_local="2026-11-13T20:00",
+    )
+    for at in (S - QUARTER, S - MINUTE):
+        await _notify(at)
+    assert await _reminders(alice) == ["24h"]  # nothing at the old start
+
+    new = S + DAY
+    await _notify(new - DAY)
+    await _notify(new - QUARTER)
+    notes = await _notices(MEETING_REMINDER, user=alice)
+    assert [(n.payload_json["lead"], n.payload_json["start"]) for n in notes] == [
+        ("24h", "2026-11-12T17:00:00Z"),
+        ("24h", "2026-11-13T17:00:00Z"),
+        ("15m", "2026-11-13T17:00:00Z"),
+    ]
+    # Still keyed by the original date: the link opens the same occurrence.
+    assert {n.link for n in notes} == {f"/meetings?occ={meeting_id}:2026-11-12"}
+
+
+async def test_a_meeting_three_days_away_writes_no_ledger_row(lead, alice):
+    await _create(lead)
+    await _notify(MONDAY + MINUTE)  # the created notices (and their ledger rows) go out
+    written = await _ledger()
+    result = await _notify(S - 3 * DAY)
+    assert result.reminders == 0
+    assert await _ledger() == written
+
+
+async def _reminder_queries(at: datetime) -> int:
+    count = 0
+
+    def _count_one(*_args, **_kwargs):
+        nonlocal count
+        count += 1
+
+    async with SessionLocal() as db:
+        event.listen(engine.sync_engine, "before_cursor_execute", _count_one)
+        try:
+            with _travel(at):
+                await meeting_notify_service.reminders(db, now=at)
+        finally:
+            event.remove(engine.sync_engine, "before_cursor_execute", _count_one)
+        await db.rollback()
+    return count
+
+
+async def test_the_reminder_scan_runs_a_bounded_number_of_queries(lead, alice):
+    # alice is the only attendee and has both switches off: every batched read runs, nothing
+    # is written, so the count is the reads alone.
+    await _set(alice, meeting_remind_24h=False, meeting_remind_15m=False)
+    picked = {"audience": "selected", "attendee_ids": [alice.id]}
+    await _create(lead, **picked)
+    one = await _reminder_queries(S - timedelta(hours=20))
+    for i in range(9):
+        await _create(lead, title=f"Sync {i}", start_local=f"2026-11-12T{10 + i}:00", **picked)
+    ten = await _reminder_queries(S - timedelta(hours=20))
+    assert one == ten
+    assert one <= 7  # the six batched reads and the BEGIN
+
+
+async def test_the_reminder_scan_reads_only_the_next_24_hours_and_a_minute(
+    lead, alice, monkeypatch
+):
+    await _create(lead)
+    windows: list[tuple[datetime, datetime]] = []
+    real = recurrence.expand
+
+    def spy(rule, exceptions, *, start, end, **kw):
+        windows.append((start, end))
+        return real(rule, exceptions, start=start, end=end, **kw)
+
+    monkeypatch.setattr(recurrence, "expand", spy)
+    at = S - timedelta(hours=30)
+    async with SessionLocal() as db:
+        assert await meeting_notify_service.reminders(db, now=at) == 0
+        await db.rollback()
+    assert windows == [(at, at + timedelta(hours=24, minutes=1))]
