@@ -31,8 +31,8 @@ import {
   useMarkReadMutation,
   type ActivityEvent,
   type Notification,
-  type NotificationMeeting,
   type NotificationMeetingPayload,
+  type NotificationOccurrence,
   type NotificationReason,
   type NotificationSubjectUser,
 } from '@/entities/Notification'
@@ -140,16 +140,17 @@ const changeOf = (p: NotificationMeetingPayload): string => {
   return 'old_start' in p && p.old_start === null ? 'back_on' : 'moved'
 }
 
+/** The occurrence is off now: skipped, or cancelled with its series. */
+const isOff = (occ: NotificationOccurrence) => occ.status === 'skipped' || occ.status === 'cancelled'
+
 /**
- * The 15-minute reminder's **Join** stays while its call is still on (R1 WR-05): not for a series
- * that is cancelled or an occurrence that is skipped, cancelled or moved since the reminder (the
- * reminder's start is not the occurrence's now), and only until the occurrence's real end (else
- * the start plus the series' length).
+ * The 15-minute reminder's **Join** stays while its call is still on (R1 WR-05): only for an
+ * occurrence the server still names (R2 WR-01: `occurrence: null` is "a date the series no longer
+ * has", so no Join), not skipped, cancelled or moved since the reminder (the reminder's start is
+ * not the occurrence's now), and only until the occurrence's real end.
  */
-const joinOpen = (meeting: NotificationMeeting, start: string, now: number): boolean => {
-  const occ = meeting.occurrence
-  if (!occ) return !meeting.cancelled && now < Date.parse(start) + meeting.duration_min * 60_000
-  if (occ.status === 'skipped' || occ.status === 'cancelled') return false
+const joinOpen = (occ: NotificationOccurrence | null, start: string, now: number): boolean => {
+  if (!occ || isOff(occ)) return false
   if (Date.parse(occ.start) !== Date.parse(start)) return false
   return now < Date.parse(occ.end)
 }
@@ -228,16 +229,25 @@ const describeMeetingNotice = (n: Notification, viewerZone: string, now: number)
     }
     case 'meeting_reminder': {
       if (!start) return { reminder, text: null }
-      if (p.lead === '15m') {
+      // R2 WR-06: the time as the occurrence stands now, not as the reminder was written. An
+      // occurrence skipped or cancelled since reads as off (the cancelled wording), with no Join.
+      const occurrence = n.meeting?.occurrence ?? null
+      if (occurrence && isOff(occurrence)) {
+        const day = dayOf(start)
+        return day ? line(<>{t} on {day} is off.</>) : { reminder, text: null }
+      }
+      const at = occurrence && isInstant(occurrence.start) ? occurrence.start : start
+      const moved = Date.parse(at) !== Date.parse(start)
+      if (p.lead === '15m' && !moved) {
         const url = n.meeting?.call_url
-        const open = n.meeting ? joinOpen(n.meeting, start, now) : false
+        const open = joinOpen(occurrence, start, now)
         return { ...line(<>{t} in 15 minutes.</>), joinUrl: open && isSafeCallUrl(url) ? url : null }
       }
       const today = dayKeyOf(now, viewerZone)
-      const day = dayKeyOf(start, viewerZone)
+      const day = dayKeyOf(at, viewerZone)
       const when =
-        day === today ? 'today at' : day === shiftDayKey(today, 1) ? 'tomorrow at' : `on ${date(start)} at`
-      return line(<>{t} {when} {clock(start)}</>)
+        day === today ? 'today at' : day === shiftDayKey(today, 1) ? 'tomorrow at' : `on ${date(at)} at`
+      return line(<>{t} {when} {clock(at)}</>)
     }
     case 'meeting_rsvp': {
       const day = dayOf(start)

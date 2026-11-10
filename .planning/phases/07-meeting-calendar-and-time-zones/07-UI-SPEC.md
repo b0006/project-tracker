@@ -489,8 +489,9 @@ All times are in the recipient's zone through the time display rule (weekday on;
 | `meeting_cancelled` (one occurrence) | Meeting | **{title}** on {Thu 12 Nov} is off. |
 | `meeting_cancelled` (series) | Meeting | **{title}** is cancelled. |
 | `meeting_cancelled` (removed from the attendees) | Meeting | You're no longer invited to **{title}**. |
-| `meeting_reminder` `lead: "24h"` | Reminder (`ClockCircleOutlined`) | **{title}** {tomorrow at 20:00} (relative: today at / tomorrow at / on Thu 12 Nov at) |
-| `meeting_reminder` `lead: "15m"` | Reminder | **{title}** in 15 minutes. Then, while the meeting has not ended and has a call link, a **Join** link button (outside the row's button, U34). "Not ended" is `meeting.occurrence.end` (else the start plus `meeting.duration_min`); no Join when the occurrence is skipped or cancelled, has moved since the reminder, or (with no occurrence) the series is cancelled (R1 WR-05) |
+| `meeting_reminder` `lead: "24h"` | Reminder (`ClockCircleOutlined`) | **{title}** {tomorrow at 20:00} (relative: today at / tomorrow at / on Thu 12 Nov at). The time is `meeting.occurrence.start` when the server names the occurrence (a move since the reminder reads its new time, R2 WR-06) |
+| `meeting_reminder` `lead: "15m"` | Reminder | **{title}** in 15 minutes. Then, while the meeting has not ended and has a call link, a **Join** link button (outside the row's button, U34). Join only for an occurrence the server names (`meeting.occurrence` present; null means a date the series no longer has, R2 WR-01), not skipped or cancelled, not moved since the reminder, and until `meeting.occurrence.end`. Moved since the reminder: the 24 h wording with the new time ({today at 21:30}), no Join (R2 WR-06) |
+| `meeting_reminder` whose occurrence is skipped or cancelled since (`meeting.occurrence.status`) | Reminder | **{title}** on {Thu 12 Nov} is off. No Join (R2 WR-06) |
 | `meeting_rsvp` | Meeting | **{name}** can't make **{title}** on {Thu 12 Nov}. The reason, when given, as the second line (12px secondary, ellipsis), like a mention excerpt |
 | Meeting gone (`meeting` null) | Meeting | A meeting notice. (opens `/meetings`) |
 
