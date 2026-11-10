@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { Alert, App, Button, Flex, Skeleton, Switch, Typography, theme } from 'antd'
 import { useGetMeetingPrefsQuery, usePutMeetingPrefsMutation } from '@/entities/Meeting'
 import { errorMessage, GENERIC_ERROR, getErrorCode, type MeetingPrefs } from '@/shared/api'
@@ -36,9 +36,10 @@ const bypassHelper = (remind15m: boolean, quietHours: string | null) => {
  * Settings → Meetings → Reminders (D-23, U33, U40, U41; Interaction Contract 9): the three
  * switches from `GET /meetings/prefs`. Each saves on toggle with `PUT /meetings/prefs` carrying
  * only its own key, shows `loading` while in flight and is never optimistic: it keeps the saved
- * value until the server answers, then shows the server's answer (the PUT returns the prefs) until
- * the `MeetingPrefs` refetch lands, so a saved switch never flips back for a moment (R1 IN-06); a
- * failure leaves it there with a toast. The bypass is disabled while the 15-minute reminder is off (its saved value
+ * value until the server answers, then shows the server's answer for that key (the PUT returns the
+ * prefs) until the `MeetingPrefs` refetch lands, so a saved switch never flips back for a moment
+ * (R1 IN-06), and only each switch's latest request counts (R2 IN-02); a failure leaves it there
+ * with a toast. The bypass is disabled while the 15-minute reminder is off (its saved value
  * is kept). Rendered by `pages/SettingsPage` inside the Meetings card.
  */
 export const EditMeetingPrefs = () => {
@@ -46,11 +47,18 @@ export const EditMeetingPrefs = () => {
   const { token } = theme.useToken()
   const { data: loaded, isError, isFetching, refetch } = useGetMeetingPrefsQuery()
   const [putPrefs] = usePutMeetingPrefsMutation()
-  // The server's answer to the last save, kept against the prefs it was saved over: once the
-  // refetch brings newer prefs, they win.
-  const [confirmed, setConfirmed] = useState<{ over: MeetingPrefs; value: MeetingPrefs } | null>(null)
-  const prefs = loaded && confirmed && confirmed.over === loaded ? confirmed.value : loaded
+  // Each switch's value from the server's answer to its own latest save, kept against the prefs
+  // it was saved over: once the refetch brings newer prefs, they win. Per key (R2 IN-02): one
+  // switch's late answer never carries another switch's older value back.
+  const [confirmed, setConfirmed] = useState<{
+    over: MeetingPrefs
+    values: Partial<Record<PrefKey, boolean>>
+  } | null>(null)
+  const prefs = loaded && confirmed && confirmed.over === loaded ? { ...loaded, ...confirmed.values } : loaded
   const [saving, setSaving] = useState<Partial<Record<PrefKey, boolean>>>({})
+  // The latest request per switch: an answer to an older one is ignored.
+  const requests = useRef(0)
+  const latest = useRef<Partial<Record<PrefKey, number>>>({})
   const ids = {
     remind_24h: useId(),
     remind_15m: useId(),
@@ -77,17 +85,27 @@ export const EditMeetingPrefs = () => {
     )
   }
 
+  // `prefs` is `loaded` or built on it, so `loaded` is set here (R2 IN-07).
+  const over = loaded as MeetingPrefs
   const save = async (key: PrefKey, value: boolean) => {
+    const id = ++requests.current
+    latest.current[key] = id
+    const current = () => latest.current[key] === id
     setSaving((s) => ({ ...s, [key]: true }))
     try {
       const answer = await putPrefs({ meetingPrefsPut: { [key]: value } }).unwrap()
-      if (loaded) setConfirmed({ over: loaded, value: answer })
+      if (!current()) return
+      setConfirmed((c) => ({
+        over,
+        values: { ...(c && c.over === over ? c.values : {}), [key]: answer[key] },
+      }))
       message.success(`${SAVED[key]} ${value ? 'on' : 'off'}`)
     } catch (e: unknown) {
+      if (!current()) return
       const copy = errorMessage(getErrorCode(e))
       message.error(copy === GENERIC_ERROR ? SAVE_FAILED : copy)
     } finally {
-      setSaving((s) => ({ ...s, [key]: false }))
+      if (current()) setSaving((s) => ({ ...s, [key]: false }))
     }
   }
 
