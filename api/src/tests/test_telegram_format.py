@@ -224,6 +224,14 @@ def test_fuzzed_digests_stay_within_the_budget_with_balanced_tags(seed: int):
                 excerpt=cut_words(_hostile(rng, rng.randint(0, 600))) or None,
                 pr_number=rng.choice([None, rng.randint(1, 5000)]),
                 link=rng.choice(["/report", "/report?cycle=2026-W46", "//evil", None]),
+                # The meeting fields (Phase 7): drawn for every reason, used by the meeting ones.
+                meeting_title=rng.choice([None, _hostile(rng, rng.randint(1, 120))]),
+                when=rng.choice([None, _hostile(rng, rng.randint(1, 60))]),
+                call_url=rng.choice(
+                    [None, "https://m.example/" + _hostile(rng, 30), "javascript:x", "http://x"]
+                ),
+                detail=rng.choice([None, _hostile(rng, rng.randint(0, 400))]),
+                lead=rng.choice([None, "24h", "15m"]),
             )
             line = dm_line(item, base_url=BASE)
             assert_bot_html(line)
@@ -240,6 +248,107 @@ def test_fuzzed_digests_stay_within_the_budget_with_balanced_tags(seed: int):
             assert body.startswith(header)
             body = body[len(header) + 1 :]
         assert body == "\n".join(lines[: len(lines) - rest])
+
+
+# ── meeting DMs (Phase 7, D-22, D-34; T-07-41) ──────────────────────────────────────────────
+
+MEETING_WORDS = {
+    "meeting_created": "New meeting",
+    "meeting_changed": "Meeting moved",
+    "meeting_cancelled": "Meeting cancelled",
+    "meeting_reminder": "Reminder",
+    "meeting_rsvp": "Can't make it",
+}
+
+
+def test_the_five_meeting_reasons_have_their_words():
+    assert {r: REASON_WORDS[r] for r in MEETING_WORDS} == MEETING_WORDS
+
+
+def test_a_hostile_meeting_title_and_call_link_render_escaped():
+    item = DmInput(
+        reason="meeting_created",
+        meeting_title='<b>x</b> & "y"',
+        when="Thu 12 Nov 20:00",
+        call_url='https://meet.example.com/a?b=1&c="2"',
+        link="/meetings?occ=1:2026-11-12",
+    )
+    line = dm_line(item, base_url=BASE)
+    assert_bot_html(line)
+    assert line == (
+        f'<b>New meeting</b> {DOT} &lt;b&gt;x&lt;/b&gt; &amp; "y" {DOT} Thu 12 Nov 20:00'
+        f' {DOT} <a href="https://meet.example.com/a?b=1&amp;c=&quot;2&quot;">Join</a>'
+        f' {DOT} <a href="{BASE}/meetings?occ=1:2026-11-12">Open</a>'
+    )
+    assert visible_text(line) == (
+        f'New meeting {DOT} <b>x</b> & "y" {DOT} Thu 12 Nov 20:00 {DOT} Join {DOT} Open'
+    )
+
+
+@pytest.mark.parametrize(
+    "call_url",
+    [
+        "javascript:alert(1)",
+        "http://x",
+        "HTTPS://meet.example.com/a",
+        "https://meet.example.com/a b",
+        " https://meet.example.com/a",
+        "data:text/html,<b>x</b>",
+        "",
+    ],
+)
+def test_only_an_https_call_link_becomes_join(call_url: str):
+    item = DmInput(reason="meeting_reminder", meeting_title="Retro", call_url=call_url)
+    line = dm_line(item, base_url=BASE)
+    assert_bot_html(line)
+    assert "Join" not in line
+    assert "javascript:" not in line
+    assert "<a" not in line
+
+
+def test_an_off_site_link_never_becomes_open():
+    for link in ("//evil.example/x", "https://evil.example", "/meetings?occ=1 x", "meetings"):
+        line = dm_line(DmInput(reason="meeting_created", link=link), base_url=BASE)
+        assert "Open" not in line and "<a" not in line, link
+
+
+@pytest.mark.parametrize("reason", sorted(MEETING_WORDS))
+def test_each_meeting_reason_with_every_field_missing_is_a_sane_line(reason: str):
+    line = dm_line(DmInput(reason=reason), base_url=BASE)
+    assert_bot_html(line)
+    assert line == f"<b>{esc(MEETING_WORDS[reason])}</b> {DOT} A meeting"
+    assert "None" not in line and "\n" not in line
+
+
+def test_the_15_minute_lead_reads_in_15_minutes_and_the_24h_one_adds_nothing():
+    base = {"reason": "meeting_reminder", "meeting_title": "Retro", "when": "Thu 12 Nov 20:00"}
+    soon = dm_line(DmInput(**base, lead="15m"), base_url=BASE)
+    day = dm_line(DmInput(**base, lead="24h"), base_url=BASE)
+    assert soon == f"<b>Reminder</b> {DOT} Retro {DOT} in 15 minutes {DOT} Thu 12 Nov 20:00"
+    assert day == f"<b>Reminder</b> {DOT} Retro {DOT} Thu 12 Nov 20:00"
+    # The lead belongs to reminders only.
+    moved = dm_line(DmInput(**{**base, "reason": "meeting_changed"}, lead="15m"), base_url=BASE)
+    assert "15 minutes" not in moved
+
+
+def test_an_rsvp_alert_names_who_and_why_on_a_second_line_cut_on_a_word():
+    item = DmInput(
+        reason="meeting_rsvp",
+        meeting_title="Retro",
+        when="Thu 12 Nov 20:00",
+        detail="Olya: At work until 21:00",
+    )
+    line = dm_line(item, base_url=BASE)
+    assert line == (
+        f"<b>Can't make it</b> {DOT} Retro {DOT} Thu 12 Nov 20:00\nOlya: At work until 21:00"
+    )
+    long = DmInput(reason="meeting_rsvp", detail="Olya: " + "busy " * 80)  # 406 characters
+    second = dm_line(long, base_url=BASE).split("\n", 1)[1]
+    assert len(second) <= 300 and second.endswith("…")
+    assert second == cut_words(long.detail)
+    hostile = dm_line(DmInput(reason="meeting_rsvp", detail="<b>Olya</b> & co"), base_url=BASE)
+    assert_bot_html(hostile)
+    assert hostile.endswith("\n&lt;b&gt;Olya&lt;/b&gt; &amp; co")
 
 
 # ── the team report splitter (D-21, A9, A10, A11; Pitfalls 11, 13) ───────────

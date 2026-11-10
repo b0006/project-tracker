@@ -595,7 +595,7 @@ def occ_link(meeting_id: int, day: str = "2026-11-12") -> str:
 async def meeting_notice(
     user: User,
     meeting_id: int | None,
-    reason: str,
+    kind: str,
     *,
     at: datetime,
     start: datetime | None = RETRO_START,
@@ -615,7 +615,7 @@ async def meeting_notice(
             note = await notification_service.notify_user(
                 db,
                 user_id=user.id,
-                reason=reason,
+                reason=kind,
                 link=occ_link(meeting_id or 0),
                 meeting_id=meeting_id,
                 subject_user_id=subject_user_id,
@@ -652,3 +652,146 @@ async def test_tracer_meeting_reminder_becomes_a_dm_in_the_recipient_zone(lead, 
     (row,) = await dm_rows()
     assert (row.status, row.dedupe_key) == ("sent", f"n:{row.notification_id}")
     assert await watermark() == await top_notice()
+
+
+def _only_text(api: FakeBotApi, chat: int) -> str:
+    (text,) = texts(api, chat)
+    return text
+
+
+async def test_all_five_meeting_reasons_fan_out_and_only_to_people_who_may_get_dms(
+    lead, member, bob, carol, alice
+):
+    await link(member, MEMBER_CHAT)
+    await link(bob, BOB_CHAT, notify=False)  # DMs off
+    await link(alice, ALICE_CHAT)  # deactivated below
+    async with SessionLocal() as db:
+        system = await user_service.github_system_user(db)
+        await db.commit()
+    await link(system, SYSTEM_CHAT)
+    meeting_id = await new_meeting(lead)
+    reasons = sorted(notification_service.MEETING_REASONS)
+    for user in (member, bob, carol, alice, system):  # carol: never linked
+        for reason in reasons:
+            extra = {"lead": "24h"} if reason == "meeting_reminder" else {}
+            await meeting_notice(user, meeting_id, reason, at=NOW, **extra)
+    async with SessionLocal() as db:
+        (await db.get(User, alice.id)).is_active = False
+        await db.commit()
+
+    api = FakeBotApi()
+    await tick(api)
+
+    assert sorted(await dms()) == sorted((member.id, r) for r in reasons)
+    text = _only_text(api, MEMBER_CHAT)  # one digest
+    assert text.startswith("<b>Ulbi Tracker · 5 updates</b>")
+    for words in ("New meeting", "Meeting moved", "Meeting cancelled", "Reminder"):
+        assert f"<b>{words}</b> · Retro &lt;b&gt;&amp;&lt;/b&gt; · Thu 12 Nov 20:00" in text
+    assert "<b>Can't make it</b>" in text
+    for chat in (BOB_CHAT, ALICE_CHAT, SYSTEM_CHAT):
+        assert texts(api, chat) == []
+    assert await watermark() == await top_notice()
+
+
+async def test_a_meeting_notice_older_than_the_max_age_gets_no_row(lead, member):
+    await link(member, MEMBER_CHAT)
+    meeting_id = await new_meeting(lead)
+    await meeting_notice(member, meeting_id, "meeting_created", at=NOW)
+
+    api = FakeBotApi()
+    await tick(api, now=NOW + settings.TELEGRAM_DM_MAX_AGE + timedelta(seconds=1))
+
+    assert await dms() == []
+    assert api.bodies("sendMessage") == []
+    assert await watermark() == await top_notice()
+
+
+async def test_a_moved_occurrence_reads_its_new_time(lead, member):
+    await link(member, MEMBER_CHAT)
+    meeting_id = await new_meeting(lead)
+    new_start = RETRO_START + timedelta(hours=1, minutes=30)  # 21:30 Moscow time
+    await meeting_notice(
+        member,
+        meeting_id,
+        "meeting_changed",
+        at=NOW,
+        start=new_start,
+        old_start="2026-11-12T17:00:00Z",
+    )
+
+    api = FakeBotApi()
+    await tick(api)
+
+    text = _only_text(api, MEMBER_CHAT)
+    assert text.startswith(
+        "<b>Meeting moved</b> · Retro &lt;b&gt;&amp;&lt;/b&gt; · Thu 12 Nov 21:30"
+    )
+    assert "20:00" not in text
+    assert ">Join</a>" in text
+
+
+async def test_someone_taken_off_a_meeting_reads_no_longer_invited_and_gets_no_join(
+    lead, member, bob
+):
+    await link(member, MEMBER_CHAT)
+    await link(bob, BOB_CHAT)
+    # A selected meeting the member is no longer on: they cannot see it any more, so the line
+    # keeps the notice's title snapshot and never carries the call link.
+    hidden = await new_meeting(lead, audience="selected", attendee_ids=[bob.id])
+    team = await new_meeting(lead, title="Weekly sync")
+    removed = {"scope": "removed", "lost_dates": ["2026-11-12", "2026-11-19"]}
+    await meeting_notice(member, hidden, "meeting_cancelled", at=NOW, **removed, title="Old retro")
+    await meeting_notice(bob, team, "meeting_cancelled", at=NOW, **removed)
+
+    api = FakeBotApi()
+    await tick(api)
+
+    for chat, title in ((MEMBER_CHAT, "Old retro"), (BOB_CHAT, "Weekly sync")):
+        text = _only_text(api, chat)
+        assert text.startswith(f"<b>Meeting cancelled</b> · {title} · Thu 12 Nov 20:00")
+        assert text.endswith("\nYou're no longer invited")
+        assert "Join" not in text and "meet.example.com" not in text
+
+
+async def test_an_rsvp_alert_names_who_cannot_make_it_and_why(lead, member, mk_user):
+    await link(lead, LEAD_CHAT)
+    olya = await mk_user("olya", "Olya")
+    meeting_id = await new_meeting(lead)
+    await meeting_notice(
+        lead,
+        meeting_id,
+        "meeting_rsvp",
+        at=NOW,
+        subject_user_id=olya.id,
+        response="cant",
+        reason="At work until 21:00",
+    )
+    await meeting_notice(
+        lead,
+        meeting_id,
+        "meeting_rsvp",
+        at=NOW,
+        subject_user_id=member.id,
+        response="cant",
+        reason=None,
+    )
+
+    api = FakeBotApi()
+    await tick(api)
+
+    text = _only_text(api, LEAD_CHAT)
+    assert "<b>Can't make it</b> · Retro &lt;b&gt;&amp;&lt;/b&gt; · Thu 12 Nov 20:00" in text
+    assert "\nOlya: At work until 21:00" in text
+    assert "\nMember\n" in text or text.endswith("\nMember")
+    assert "Join" not in text
+
+
+async def test_a_notice_whose_meeting_is_gone_has_no_title_and_no_link(member):
+    await link(member, MEMBER_CHAT)
+    await set_zone(member, "Asia/Yekaterinburg")
+    await meeting_notice(member, None, "meeting_created", at=NOW)
+
+    api = FakeBotApi()
+    await tick(api)
+
+    assert _only_text(api, MEMBER_CHAT) == ("<b>New meeting</b> · A meeting · Thu 12 Nov 22:00")
