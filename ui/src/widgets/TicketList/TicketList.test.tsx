@@ -59,7 +59,7 @@ const renderList = (tickets: Ticket[], emptyText?: string, user?: Partial<User>)
     </Provider>
   )
   const view = render(ui(tickets))
-  return { rerender: (rows: Ticket[]) => view.rerender(ui(rows)) }
+  return { rerender: (rows: Ticket[]) => view.rerender(ui(rows)), container: view.container }
 }
 
 beforeEach(() => {
@@ -146,6 +146,17 @@ describe('TicketList', () => {
 
     const row2 = screen.getByRole('link', { name: 'Ticket 2' }).closest('tr') as HTMLElement
     expect(within(row2).queryByLabelText(/^Pull request/)).not.toBeInTheDocument()
+  })
+
+  it('scrolls sideways inside its own box, so a 320 px page never does (08-UAT seen in passing)', () => {
+    const { container } = renderList([ticket(1)])
+    const table = container.querySelector('.ant-table-content table') as HTMLElement
+    // The table keeps its columns' width (wider than a phone) and fills wider screens; its own
+    // wrapper scrolls, not the page.
+    expect(table.style.width).toMatch(/^\d+px$/)
+    expect(parseInt(table.style.width, 10)).toBeGreaterThan(320)
+    expect(table).toHaveStyle({ minWidth: '100%' })
+    expect(table.parentElement).toHaveStyle({ overflowX: 'auto' })
   })
 
   it('uses the emptyText it is given', () => {
