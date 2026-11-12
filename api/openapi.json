@@ -9596,6 +9596,7 @@
         "type": "object"
       },
       "UserCreateRequest": {
+        "additionalProperties": false,
         "properties": {
           "email": {
             "anyOf": [

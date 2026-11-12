@@ -293,16 +293,26 @@ async def test_can_assign_null_is_422(client: AsyncClient, lead_auth, sub_lead: 
     assert await _flag(sub_lead.id) is True
 
 
-async def test_create_user_ignores_can_assign(client: AsyncClient, lead_auth):
+async def test_create_user_refuses_can_assign(client: AsyncClient, lead_auth):
+    """IN-03: create does not take the flag (D-12), and says so with a 422 rather than
+    creating a plain member in silence; nobody is created."""
     body = {"username": "newcomer", "name": "Newcomer", "can_assign": True}
     r = await client.post("/api/v1/users", json=body, headers=lead_auth)
+    assert r.status_code == 422, r.text
+    r = await client.get("/api/v1/users", headers=lead_auth)
+    assert "newcomer" not in {u["username"] for u in r.json()}
+
+
+async def test_create_user_refuses_unknown_keys(client: AsyncClient, lead_auth):
+    body = {"username": "newcomer", "name": "Newcomer", "nickname": "nc"}
+    r = await client.post("/api/v1/users", json=body, headers=lead_auth)
+    assert r.status_code == 422, r.text
+    # The known keys alone still create a plain member.
+    body = {"username": "newcomer", "name": "Newcomer"}
+    r = await client.post("/api/v1/users", json=body, headers=lead_auth)
     assert r.status_code == 201, r.text
-    uid = r.json()["user"]["id"]
     assert r.json()["user"]["can_assign"] is False
-    r = await client.get(f"/api/v1/users/{uid}", headers=lead_auth)
-    assert r.status_code == 200, r.text
-    assert r.json()["can_assign"] is False
-    assert await _flag(uid) is False
+    assert await _flag(r.json()["user"]["id"]) is False
 
 
 async def test_a_role_change_keeps_the_flag(client: AsyncClient, lead_auth, sub_lead: User):

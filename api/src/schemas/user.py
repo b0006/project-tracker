@@ -15,6 +15,10 @@ EMAIL_FIELD_MAX = 400
 
 
 class UserCreateRequest(BaseModel):
+    # Unknown keys are a 422, like UserPatchRequest: `can_assign` in particular is not taken here
+    # (D-12, new accounts are plain members), and a script that sends it learns so (IN-03).
+    model_config = {"extra": "forbid"}
+
     # The new-username rule (2-32 of [A-Za-z0-9._-]) is checked in user_service so the client
     # gets the `username_invalid` code, including for an empty or blank name (no min_length here).
     # No password: the server generates a temporary one (D-10).
