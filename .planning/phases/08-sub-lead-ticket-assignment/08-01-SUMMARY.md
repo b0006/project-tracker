@@ -49,15 +49,15 @@ key-decisions:
 patterns-established:
   - "Assignment rule: (before ^ after) - {actor.id} must be empty unless can_assign_others(actor)"
 
-# Not marked complete in REQUIREMENTS.md: 08-02 also carries both (ROLE-SUB-01's UserResponse and
-# whoami exposure, ROLE-SUB-03's proof across REST bulk and MCP) and closes them.
+# Not marked complete in REQUIREMENTS.md: 08-02 also carries both (SUBLEAD-01's UserResponse and
+# whoami exposure, SUBLEAD-03's proof across REST bulk and MCP) and closes them.
 requirements-completed: []
-requirements-advanced: [ROLE-SUB-01, ROLE-SUB-03]
+requirements-advanced: [SUBLEAD-01, SUBLEAD-03]
 
 coverage:
   - id: D1
     description: "Migration 0021 adds users.can_assign BOOLEAN NOT NULL default false; downgrade drops only it; alembic check clean, one head"
-    requirement: ROLE-SUB-01
+    requirement: SUBLEAD-01
     verification:
       - kind: integration
         ref: "api/src/tests/test_migrations.py#test_sub_lead_migration_adds_and_drops_can_assign"
@@ -68,7 +68,7 @@ coverage:
     human_judgment: false
   - id: D2
     description: "A plain member's PATCH that adds or removes anyone else is 403 forbidden with nothing written; self changes, equal sets and other fields pass; a sub-lead assigns anyone"
-    requirement: ROLE-SUB-03
+    requirement: SUBLEAD-03
     verification:
       - kind: integration
         ref: "api/src/tests/test_sub_lead.py#test_tracer_a_member_cannot_reassign_others_but_a_sub_lead_can"
@@ -76,7 +76,7 @@ coverage:
     human_judgment: false
   - id: D3
     description: "A plain member cannot create a ticket for someone else (403, no row, no id consumed); self or empty creates pass; sub-leads and leads create for anyone"
-    requirement: ROLE-SUB-03
+    requirement: SUBLEAD-03
     verification:
       - kind: integration
         ref: "api/src/tests/test_sub_lead.py#test_a_member_cannot_create_a_ticket_for_someone_else"
@@ -87,7 +87,7 @@ coverage:
     human_judgment: false
   - id: D4
     description: "can_assign_others: SYSTEM, active lead, active flagged member; inactive users refused"
-    requirement: ROLE-SUB-03
+    requirement: SUBLEAD-03
     verification:
       - kind: unit
         ref: "api/src/tests/test_sub_lead.py#test_can_assign_others_cases"
@@ -220,7 +220,7 @@ Each changed spot carries the comment "Phase 8: assigning someone else needs a s
 **3. Extra unit and seed tests**
 - `test_ensure_assignment_allowed_refuses_others` (parametrized, also proves sub-lead, lead and SYSTEM pass) and `test_the_dev_seed_creates_the_demo_admin_as_the_lead` cover what the plan asked to verify through `test_cli`. These are additions only.
 
-**Requirements left open:** `requirements.mark-complete` would have ticked ROLE-SUB-01 and ROLE-SUB-03. I reverted that and left both open: ROLE-SUB-01 also needs the `UserResponse` / MCP `whoami` exposure, and 08-02 owns both IDs. This plan delivers the column and the rule.
+**Requirements left open:** `requirements.mark-complete` would have ticked SUBLEAD-01 and SUBLEAD-03. I reverted that and left both open: SUBLEAD-01 also needs the `UserResponse` / MCP `whoami` exposure, and 08-02 owns both IDs. This plan delivers the column and the rule.
 
 **Note on state files:** the plan's executor rules say not to edit STATE.md, ROADMAP.md or REQUIREMENTS.md. The orchestrator's success criteria require the gsd-tools state and roadmap updates. I used only the gsd-tools verbs and made no hand edits.
 

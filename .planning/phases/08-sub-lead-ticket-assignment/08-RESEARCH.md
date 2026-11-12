@@ -37,12 +37,12 @@ From the CONTEXT "Phase Boundary": a third role; sub-leads changing accounts, ro
 
 | ID | Description | Research Support |
 |----|-------------|------------------|
-| ROLE-SUB-01 | `users.can_assign` (BOOLEAN NOT NULL, default false) exists, added by migration `0021` with a plain `op.add_column`; it is returned on every user answer (`UserResponse`: `/auth/me`, `GET /users`, `PATCH /users/{id}`) and as `me.can_assign` in MCP `whoami`. | Migration and schema sections; `test_migrations.py` HEAD pitfall |
-| ROLE-SUB-02 | Only an active lead sets or clears `can_assign`, through `PATCH /users/{id}` (`require_lead` before the lookup, also on the lead's own row) and the Users page; there is no MCP or CLI path. A member or sub-lead gets 403 `forbidden`, on their own row too. Role changes stay lead-only for sub-leads on REST, MCP `set_user_role` and the CLI. | `user_service.update_profile` gate; authz matrix |
-| ROLE-SUB-03 | One rule in `ticket_service` through `authz.ensure_assignment_allowed`: a plain member may add or remove only themselves; a lead, an active `can_assign` member and `SYSTEM` may change anyone; an equal set is never refused; a refusal is 403 `forbidden` with nothing written. It covers REST `POST /tickets`, `PATCH /tickets/{ref}`, `PATCH /tickets/bulk` and MCP `create_ticket` / `update_ticket`; `take_ticket` and every system caller are unchanged. | Call-path inventory; insertion points |
-| ROLE-SUB-04 | `PATCH /tickets/bulk` stays all-or-nothing: one refused item refuses the whole request and nothing is written. | Bulk semantics |
-| ROLE-SUB-05 | The UI shows the assignee picker for others only to leads and sub-leads (ticket sidebar, New ticket, bulk actions); a plain member can add or remove only themselves (and Take); the Users page lets the lead turn the flag on and off and shows who is a sub-lead; a 403 on an assignment shows assignment-specific copy. | UI section |
-| ROLE-SUB-06 | OpenAPI and the generated client are refreshed; `CLAUDE.md`, `docs/ARCHITECTURE.md` (data model, rule 34, security model), ADR 0026 (amends ADR 0010), the MCP tool docstrings and `_docs/MCP-SETUP.md` describe the rule. ROLE-01's "member: does everything ticket-related" is amended. | Docs section |
+| SUBLEAD-01 | `users.can_assign` (BOOLEAN NOT NULL, default false) exists, added by migration `0021` with a plain `op.add_column`; it is returned on every user answer (`UserResponse`: `/auth/me`, `GET /users`, `PATCH /users/{id}`) and as `me.can_assign` in MCP `whoami`. | Migration and schema sections; `test_migrations.py` HEAD pitfall |
+| SUBLEAD-02 | Only an active lead sets or clears `can_assign`, through `PATCH /users/{id}` (`require_lead` before the lookup, also on the lead's own row) and the Users page; there is no MCP or CLI path. A member or sub-lead gets 403 `forbidden`, on their own row too. Role changes stay lead-only for sub-leads on REST, MCP `set_user_role` and the CLI. | `user_service.update_profile` gate; authz matrix |
+| SUBLEAD-03 | One rule in `ticket_service` through `authz.ensure_assignment_allowed`: a plain member may add or remove only themselves; a lead, an active `can_assign` member and `SYSTEM` may change anyone; an equal set is never refused; a refusal is 403 `forbidden` with nothing written. It covers REST `POST /tickets`, `PATCH /tickets/{ref}`, `PATCH /tickets/bulk` and MCP `create_ticket` / `update_ticket`; `take_ticket` and every system caller are unchanged. | Call-path inventory; insertion points |
+| SUBLEAD-04 | `PATCH /tickets/bulk` stays all-or-nothing: one refused item refuses the whole request and nothing is written. | Bulk semantics |
+| SUBLEAD-05 | The UI shows the assignee picker for others only to leads and sub-leads (ticket sidebar, New ticket, bulk actions); a plain member can add or remove only themselves (and Take); the Users page lets the lead turn the flag on and off and shows who is a sub-lead; a 403 on an assignment shows assignment-specific copy. | UI section |
+| SUBLEAD-06 | OpenAPI and the generated client are refreshed; `CLAUDE.md`, `docs/ARCHITECTURE.md` (data model, rule 34, security model), ADR 0026 (amends ADR 0010), the MCP tool docstrings and `_docs/MCP-SETUP.md` describe the rule. ROLE-01's "member: does everything ticket-related" is amended. | Docs section |
 </phase_requirements>
 
 ## Summary
@@ -234,7 +234,7 @@ Not caught by the probe (subprocess or migration, see Pitfalls 11-12): `test_cli
 | `CLAUDE.md` migrations invariant | "Migrations `0001..0020` exist … Next revision is `0021_<slug>.py`." | 0021 listed, next is `0022` |
 | `docs/ARCHITECTURE.md:45` (`users` row), `:376` (rule 2), new rule 34 after `:407`, `:411` (Security model Roles), flow 8 (`:158`, take) | Roles "exactly lead and member" | Column, rule 34 "Assignment of others is lead or sub-lead only, in `ticket_service`", security model line |
 | `docs/adr/` | ADR 0010 "Two fixed roles, no permission catalog", "Revisit when: a third role is needed…" | **New ADR 0026** (sub-lead `can_assign` flag; one capability, not a catalog; amends 0010) and the index `docs/adr/README.md`. CLAUDE.md: "every deviation is an ADR" |
-| `.planning/REQUIREMENTS.md` ROLE-01 | "member: does everything ticket-related" | Amend + add the ROLE-SUB rows |
+| `.planning/REQUIREMENTS.md` ROLE-01 | "member: does everything ticket-related" | Amend + add the SUBLEAD rows |
 | `_docs/MCP-SETUP.md` (Russian, in the docs bundle) | L217-218 `create_ticket` / `update_ticket` rows do not say who may assign; L354 example «назначь на меня» (fine); L107 and L222 describe Take (unchanged) | Add to both rows: «назначать и снимать других может только лид или саб-лид (`can_assign`); обычный участник — только себя, иначе `(code: forbidden)`». Mention `me.can_assign` in the `whoami` row (L189). `test_mcp_setup_doc.py` and `test_doc_outline.py` run on this file |
 | MCP docstrings | `create_ticket` "`assignees` are usernames ("me" = you)" (`tools/tickets.py:497`); `update_ticket` (L564-576); `whoami` (L154-157); server `instructions` (`server.py:79-80`) lists the lead-only tools | State the rule in both ticket tools and `whoami`; add one sentence to `instructions` |
 | `README.md` | no assignment wording (grep found none) | none |
@@ -330,7 +330,7 @@ ensure_assignment_allowed(actor, (), assignees)
 |---|-------|---------|---------------|
 | A1 | `me.can_assign` in MCP `whoami` should be the effective value (true for leads), while REST `UserResponse.can_assign` is the raw column | Users / MCP | Low: naming only; the planner may prefer the raw flag plus `role` in both |
 | A2 | The migration slug `sub_lead` (`0021_sub_lead.py`) | Migration | None functional; must be unique for `_load_migration` |
-| A3 | Proposed requirement IDs `ROLE-SUB-01..06` and an ADR 0026 | Requirements / Docs | Low: naming; the lead may prefer fewer IDs |
+| A3 | Proposed requirement IDs `SUBLEAD-01..06` and an ADR 0026 | Requirements / Docs | Low: naming; the lead may prefer fewer IDs |
 | A4 | Leave `can_assign` untouched on role changes and deactivation | Pitfall 5 | Low: a demoted ex-lead with the flag on becomes a sub-lead silently |
 | A5 | Member UX: superseded by `08-UI-SPEC.md` (self-only buttons and checkbox); the disabled-option Select is only an alternative | UI | None: the UI-SPEC decides; the server rule is unaffected |
 
@@ -376,12 +376,12 @@ git diff --exit-code api/openapi.json ui/src/shared/api/generated/       # after
 ### Phase Requirements → Test Map
 | Req ID | Behavior | Type | Command | File Exists? |
 |--------|----------|------|---------|-------------|
-| ROLE-SUB-01 | column, default, downgrade; `can_assign` on `/auth/me`, users, `whoami` | migration + API | `pytest -q src/tests/test_migrations.py -k sub_lead`; `pytest -q src/tests/test_sub_lead.py` | ❌ Wave 0 |
-| ROLE-SUB-02 | flag write lead-only (other, self, missing user); sub-lead refused on role and flag (REST, MCP) | authz matrix | `pytest -q src/tests/test_authz_matrix.py` | ✅ extend |
-| ROLE-SUB-03 | rule across 5 surfaces × 3 actors × 6 shapes; SYSTEM; take unchanged | authz matrix / service | `pytest -q src/tests/test_authz_matrix.py src/tests/test_sub_lead.py` | ❌ Wave 0 for the new table |
-| ROLE-SUB-04 | bulk: one refused item → 403, nothing written | API | `pytest -q src/tests/test_sub_lead.py -k bulk` | ❌ Wave 0 |
-| ROLE-SUB-05 | toggle on Users page; picker gating; 403 copy | vitest | `npm --prefix ui test -- UserAdminActions TicketSidebar CreateTicketModal BulkActions` | ✅ extend / ❌ BulkActions |
-| ROLE-SUB-06 | contract drift; MCP doc test; doc links | CI-equivalent | contract commands above; `pytest -q src/tests/test_mcp_setup_doc.py src/tests/test_doc_outline.py` | ✅ |
+| SUBLEAD-01 | column, default, downgrade; `can_assign` on `/auth/me`, users, `whoami` | migration + API | `pytest -q src/tests/test_migrations.py -k sub_lead`; `pytest -q src/tests/test_sub_lead.py` | ❌ Wave 0 |
+| SUBLEAD-02 | flag write lead-only (other, self, missing user); sub-lead refused on role and flag (REST, MCP) | authz matrix | `pytest -q src/tests/test_authz_matrix.py` | ✅ extend |
+| SUBLEAD-03 | rule across 5 surfaces × 3 actors × 6 shapes; SYSTEM; take unchanged | authz matrix / service | `pytest -q src/tests/test_authz_matrix.py src/tests/test_sub_lead.py` | ❌ Wave 0 for the new table |
+| SUBLEAD-04 | bulk: one refused item → 403, nothing written | API | `pytest -q src/tests/test_sub_lead.py -k bulk` | ❌ Wave 0 |
+| SUBLEAD-05 | toggle on Users page; picker gating; 403 copy | vitest | `npm --prefix ui test -- UserAdminActions TicketSidebar CreateTicketModal BulkActions` | ✅ extend / ❌ BulkActions |
+| SUBLEAD-06 | contract drift; MCP doc test; doc links | CI-equivalent | contract commands above; `pytest -q src/tests/test_mcp_setup_doc.py src/tests/test_doc_outline.py` | ✅ |
 
 ### Wave 0 Gaps
 - [ ] conftest: `_mk_user(..., can_assign=False)`; `sub_lead` / `sub_lead_auth` fixtures.

@@ -714,7 +714,7 @@ Plans:
 **Goal:** As a lead moving to small personal tickets, I want to let the FE and BE sub-leads (Александр, Denis) assign and unassign tickets to other members without making them leads, so that they can write, prioritise and hand out work while account admin, the roadmap and the ТЗ stay lead-only.
 **Mode:** mvp
 **Depends on:** Phase 7
-**Requirements**: ROLE-SUB-01, ROLE-SUB-02, ROLE-SUB-03, ROLE-SUB-04, ROLE-SUB-05, ROLE-SUB-06
+**Requirements**: SUBLEAD-01, SUBLEAD-02, SUBLEAD-03, SUBLEAD-04, SUBLEAD-05, SUBLEAD-06
 **Context:** Today assignment is not restricted at all: any active member can set any assignees on REST create/patch/bulk and MCP `create_ticket`/`update_ticket`; `take_ticket` is self-only by design. So the phase introduces a restriction (members may only assign or unassign themselves) plus a per-user `users.can_assign` flag that lifts it. Decided by the lead 2026-11-12: members only take or assign themselves; a sub-lead or the lead assigns others (08-CONTEXT.md D-01).
 **Success Criteria** (what must be TRUE):
 

@@ -98,7 +98,7 @@ describe('TicketList', () => {
     expect(within(screen.getByText('Ticket 3').closest('tr') as HTMLElement).getByRole('checkbox')).not.toBeChecked()
   })
 
-  it("the bulk bar gets the selected visible rows with their assignees (ROLE-SUB-05)", () => {
+  it("the bulk bar gets the selected visible rows with their assignees (SUBLEAD-05)", () => {
     // Max (id 4), a plain member, is on ticket 1 only.
     const { rerender } = renderList([ticket(1, { assignees: [4] }), ticket(2, { assignees: [5] })], undefined, {
       id: 4,

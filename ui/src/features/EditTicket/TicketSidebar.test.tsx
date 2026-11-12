@@ -656,7 +656,7 @@ describe('TicketSidebar: Assignees and Labels keep a quick second pick (R2 WR-03
   })
 })
 
-describe('TicketSidebar: a plain member assigns or unassigns only themselves (ROLE-SUB-05, UI-SPEC §5)', () => {
+describe('TicketSidebar: a plain member assigns or unassigns only themselves (SUBLEAD-05, UI-SPEC §5)', () => {
   // The member signed in by renderSidebar is Max (id 4).
   const BOB = { id: 5, name: 'Bob', username: 'bob', role: 'member', is_active: true }
   const FORBIDDEN = { status: 403, body: { detail: 'no', code: 'forbidden' } }

@@ -54,7 +54,7 @@ key-decisions:
 patterns-established:
   - "Role-adjacent capabilities go in entities/User/model/selectors.ts; components ask selectCanAssignOthers / isSubLead, never can_assign directly (grep gate in the plan)"
 
-requirements-completed: [ROLE-SUB-05]
+requirements-completed: [SUBLEAD-05]
 
 duration: 14min
 completed: 2026-11-12

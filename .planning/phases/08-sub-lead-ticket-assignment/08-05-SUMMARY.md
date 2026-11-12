@@ -36,11 +36,11 @@ key-files:
 key-decisions:
   - "Phase 8 08-05: ADR 0026 amends ADR 0010 (two roles, no catalog, plus one lead-set capability flag); 0010 stays accepted and unedited"
   - "Phase 8 08-05: the assignment check is recorded as the one row-dependent exception to authorization-before-existence (404 before 403, as for comment ownership)"
-requirements-completed: [ROLE-SUB-06]
+requirements-completed: [SUBLEAD-06]
 coverage:
   - id: D1
     description: "ADR 0026 is a valid bundled page: indexed, links resolve, anchors match on the server and in the UI"
-    requirement: ROLE-SUB-06
+    requirement: SUBLEAD-06
     verification:
       - kind: integration
         ref: "api/src/tests/test_doc_outline.py + test_docs_bundle.py + test_docs_read.py + test_docs_sync.py + test_mcp_docs.py (201 passed)"
@@ -51,7 +51,7 @@ coverage:
     human_judgment: false
   - id: D2
     description: "The Russian MCP guide states the rule and keeps the auto-approve arrays read-only"
-    requirement: ROLE-SUB-06
+    requirement: SUBLEAD-06
     verification:
       - kind: integration
         ref: "api/src/tests/test_mcp_setup_doc.py (passed with test_doc_outline.py, 123 tests)"
@@ -59,7 +59,7 @@ coverage:
     human_judgment: false
   - id: D3
     description: "ARCHITECTURE, CLAUDE.md, MIGRATIONS and CHANGELOG read as the code does (wording and accuracy)"
-    requirement: ROLE-SUB-06
+    requirement: SUBLEAD-06
     human_judgment: true
     rationale: "Prose accuracy is checked by greps for the code names, not by a test; a reader should confirm the wording"
 duration: 12min

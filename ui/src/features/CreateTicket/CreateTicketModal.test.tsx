@@ -123,7 +123,7 @@ describe('CreateTicketModal', () => {
   })
 })
 
-describe('CreateTicketModal: who may assign (ROLE-SUB-05, UI-SPEC §4)', () => {
+describe('CreateTicketModal: who may assign (SUBLEAD-05, UI-SPEC §4)', () => {
   const assignToMe = () => screen.getByRole('checkbox', { name: 'Assign to me' })
   const create = async (title = 'Fix login') => {
     await waitFor(() => expect(titleInput()).toBeInTheDocument())

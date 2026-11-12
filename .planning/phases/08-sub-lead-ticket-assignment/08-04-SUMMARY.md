@@ -56,7 +56,7 @@ key-decisions:
 patterns-established:
   - "Bulk patches never fail silently: one send() helper toasts the mapped code, keeps the selection and skips onDone"
 
-requirements-completed: [ROLE-SUB-05]
+requirements-completed: [SUBLEAD-05]
 
 duration: 15min
 completed: 2026-11-12
@@ -115,7 +115,7 @@ completed: 2026-11-12
 
 ### Notes
 
-- The plan's executor rules say not to edit STATE.md, ROADMAP.md or REQUIREMENTS.md. The orchestrator asked for the state and roadmap updates through gsd-tools, which follows the 08-03 precedent. ROLE-SUB-05 was already complete from 08-03 and stays complete, because this plan finishes it.
+- The plan's executor rules say not to edit STATE.md, ROADMAP.md or REQUIREMENTS.md. The orchestrator asked for the state and roadmap updates through gsd-tools, which follows the 08-03 precedent. SUBLEAD-05 was already complete from 08-03 and stays complete, because this plan finishes it.
 - One run of the full suite failed once in `ui/src/features/EditPhase/PhaseEditor.test.tsx` ("renumbers 5 to 5.5…", 1.3 s under load). That file is not touched by this plan. It passed alone twice and in the next full run (3,117/3,117). I logged it as a load flake and did not change it.
 - The raw hex in the bulk bar's box and in the New ticket "(markdown)" label was already there. The UI-SPEC leaves both out of scope, and the new code adds no hex and no literal 12.
 

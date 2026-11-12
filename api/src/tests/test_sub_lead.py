@@ -1,4 +1,4 @@
-"""Phase 8: the sub-lead flag (`users.can_assign`) and the ticket assignment rule (ROLE-SUB-01..04).
+"""Phase 8: the sub-lead flag (`users.can_assign`) and the ticket assignment rule (SUBLEAD-01..04).
 
 A plain member may add or remove only themselves as an assignee (D-01); a lead, a member with
 `can_assign` (a sub-lead) and `SYSTEM` may change anyone's assignment (D-03). The one check lives

@@ -4,7 +4,7 @@ verified: 2026-11-12T21:10:00Z
 status: passed
 score: 44/44 must-haves verified
 covered_files: [".planning/phases/08-sub-lead-ticket-assignment/08-01-PLAN.md", ".planning/phases/08-sub-lead-ticket-assignment/08-01-SUMMARY.md", ".planning/phases/08-sub-lead-ticket-assignment/08-02-PLAN.md", ".planning/phases/08-sub-lead-ticket-assignment/08-02-SUMMARY.md", ".planning/phases/08-sub-lead-ticket-assignment/08-03-PLAN.md", ".planning/phases/08-sub-lead-ticket-assignment/08-03-SUMMARY.md", ".planning/phases/08-sub-lead-ticket-assignment/08-04-PLAN.md", ".planning/phases/08-sub-lead-ticket-assignment/08-04-SUMMARY.md", ".planning/phases/08-sub-lead-ticket-assignment/08-05-PLAN.md", ".planning/phases/08-sub-lead-ticket-assignment/08-05-SUMMARY.md", "CHANGELOG.md", "CLAUDE.md", "_docs/MCP-SETUP.md", "_docs/MIGRATIONS.md", "api/alembic/versions/0021_sub_lead.py", "api/openapi.json", "api/src/api/v1/tickets.py", "api/src/cli.py", "api/src/core/errors.py", "api/src/mcp_server/server.py", "api/src/mcp_server/tools/tickets.py", "api/src/models/user.py", "api/src/schemas/auth.py", "api/src/schemas/user.py", "api/src/services/authz.py", "api/src/services/ticket_service.py", "api/src/services/user_service.py", "docs/ARCHITECTURE.md", "docs/adr/0026-sub-lead-can-assign-flag.md", "docs/adr/README.md", "ui/src/app/providers/router/AuthGuard.tsx", "ui/src/entities/Ticket/api/ticketApi.ts", "ui/src/entities/Ticket/index.ts", "ui/src/entities/Ticket/lib/assignees.ts", "ui/src/entities/User/index.ts", "ui/src/entities/User/model/selectors.ts", "ui/src/entities/User/ui/RoleTag/RoleTag.tsx", "ui/src/features/CreateTicket/CreateTicketModal.tsx", "ui/src/features/EditTicket/TicketSidebar.tsx", "ui/src/features/EditTicket/TitleAndBody.tsx", "ui/src/features/UserAdminActions/UserAdminActions.tsx", "ui/src/pages/BoardPage/BoardPage.tsx", "ui/src/pages/MyBacklogPage/MyBacklogPage.tsx", "ui/src/pages/SettingsPage/SettingsPage.tsx", "ui/src/pages/UsersPage/UsersPage.tsx", "ui/src/shared/api/generated/trackerApi.ts", "ui/src/shared/lib/docAnchor.cases.json", "ui/src/widgets/BulkActions/BulkActions.tsx", "ui/src/widgets/Header/Header.tsx", "ui/src/widgets/KanbanBoard/KanbanBoard.tsx", "ui/src/widgets/TicketList/TicketList.tsx", "ui/src/widgets/TicketListView/TicketListView.tsx"]
-covered_digest: "v4:sha256:d94868e24829974b56895f2a3f8f24d77b9a40d9faf8fce03ad711c9bf28ae88"
+covered_digest: "v4:sha256:d0230b51ab67a95a00b82c761746b895c52ecc9148939bcbcf9f2d97aa7d21ba"
 behavior_unverified: 0
 overrides_applied: 0
 re_verification:
@@ -155,12 +155,12 @@ Not applicable: no probes are declared in the phase plans or summaries.
 
 | Requirement | Source Plan | Status | Evidence |
 |-------------|-------------|--------|----------|
-| ROLE-SUB-01 | 08-01, 08-02 | ✓ SATISFIED | column, migration, UserResponse, whoami |
-| ROLE-SUB-02 | 08-02, 08-03 | ✓ SATISFIED | lead-only write including your own row; POST /users now refuses the key (422); ticked in REQUIREMENTS.md |
-| ROLE-SUB-03 | 08-01, 08-02 | ✓ SATISFIED | one check in `ticket_service`, five surfaces |
-| ROLE-SUB-04 | 08-02 | ✓ SATISFIED | bulk all-or-nothing test |
-| ROLE-SUB-05 | 08-03, 08-04 | ✓ SATISFIED | UI gating and copy; 320px confirmed in UAT |
-| ROLE-SUB-06 | 08-02, 08-05 | ✓ SATISFIED | OpenAPI and codegen, docs, ADR 0026 |
+| SUBLEAD-01 | 08-01, 08-02 | ✓ SATISFIED | column, migration, UserResponse, whoami |
+| SUBLEAD-02 | 08-02, 08-03 | ✓ SATISFIED | lead-only write including your own row; POST /users now refuses the key (422); ticked in REQUIREMENTS.md |
+| SUBLEAD-03 | 08-01, 08-02 | ✓ SATISFIED | one check in `ticket_service`, five surfaces |
+| SUBLEAD-04 | 08-02 | ✓ SATISFIED | bulk all-or-nothing test |
+| SUBLEAD-05 | 08-03, 08-04 | ✓ SATISFIED | UI gating and copy; 320px confirmed in UAT |
+| SUBLEAD-06 | 08-02, 08-05 | ✓ SATISFIED | OpenAPI and codegen, docs, ADR 0026 |
 
 No orphaned requirements.
 
@@ -169,7 +169,7 @@ No orphaned requirements.
 | File | Line | Pattern | Severity | Impact |
 |------|------|---------|----------|--------|
 | (branch diff) | — | No TBD, FIXME, XXX, HACK or placeholder markers added | — | none |
-| `.planning/REQUIREMENTS.md` | 177 | ROLE-SUB-03 still says "the dev `seed` creates its demo `admin` as a lead"; since T-08-A7 it is a sub-lead | ℹ️ Info | wording only; the code and test match the security fix |
+| `.planning/REQUIREMENTS.md` | 177 | SUBLEAD-03 still says "the dev `seed` creates its demo `admin` as a lead"; since T-08-A7 it is a sub-lead | ℹ️ Info | wording only; the code and test match the security fix |
 | `.planning/ROADMAP.md` | Phase 8 | The goal is not in the canonical user-story form while the phase is `mode: mvp` | ℹ️ Info | `user-story.validate` rejects the wording; the meaning is clear |
 | `ui/src/widgets/KanbanBoard/KanbanBoard.tsx` | 381-417 | The inner grid `<div>` is not re-indented under the new scroll region | ℹ️ Info | cosmetic; ESLint is clean and the project does not enforce Prettier |
 | `api/src/cli.py` | `_seed` | An existing dev `admin` is left as it is (IN-02, accepted) | ℹ️ Info | dev-only |
@@ -208,3 +208,4 @@ _Verifier: Claude (gsd-verifier)_
 - `api/src/cli.py` (356b6419, IN-02): the dev `seed` keeps only the assignees its `admin` may set when an older dev DB left `admin` a plain member (the account and the assignment rule unchanged). Evidence: `test_sub_lead.py::test_the_dev_seed_still_runs_when_an_old_admin_is_a_plain_member` fails before (ForbiddenError) and passes after; `test_sub_lead.py` + `test_cli.py` 53 passed; ruff clean. Plan truth "seed succeeds" still holds.
 
 The fingerprint above was regenerated with `verification.fingerprint` after these changes and after two SUMMARY headings were renamed ("## Verification" → "## Test results", wording only, so `verify-summary` no longer reads "0 failed" as a failed self-check); status stays passed (44/44).
+- The requirement IDs were renamed ROLE-SUB-0N → SUBLEAD-0N (wording only; GSD's REQ-ID parser takes one prefix), and the fingerprint regenerated.

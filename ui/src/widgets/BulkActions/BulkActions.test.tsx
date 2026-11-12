@@ -101,7 +101,7 @@ const A: Row = { id: 1, assignees: [] }
 const B: Row = { id: 2, assignees: [5] }
 const C: Row = { id: 3, assignees: [5, ME] }
 
-describe('BulkActions: a plain member assigns or unassigns only themselves (ROLE-SUB-05, UI-SPEC §6)', () => {
+describe('BulkActions: a plain member assigns or unassigns only themselves (SUBLEAD-05, UI-SPEC §6)', () => {
   it('gets Assign me and Unassign me in place of the assignee picker', () => {
     renderBar([A, B, C])
     expect(assignMe()).toHaveAccessibleName('Assign me to 2 selected tickets')

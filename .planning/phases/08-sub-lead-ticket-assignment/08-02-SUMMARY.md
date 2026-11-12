@@ -50,13 +50,13 @@ key-decisions:
 patterns-established:
   - "A sub-lead row in every lead-only matrix table: a new lead-only route or tool added to LEAD_ONLY_REST / LEAD_ONLY_REST_BY_ID / LEAD_ONLY_MCP is automatically checked against a sub-lead too"
 
-requirements-completed: [ROLE-SUB-01, ROLE-SUB-03, ROLE-SUB-04]
-requirements-advanced: [ROLE-SUB-02, ROLE-SUB-06]
+requirements-completed: [SUBLEAD-01, SUBLEAD-03, SUBLEAD-04]
+requirements-advanced: [SUBLEAD-02, SUBLEAD-06]
 
 coverage:
   - id: D1
     description: "The lead turns can_assign on and off over REST; it applies on the user's next request with the same token"
-    requirement: ROLE-SUB-02
+    requirement: SUBLEAD-02
     verification:
       - kind: integration
         ref: "api/src/tests/test_sub_lead.py#test_tracer_the_lead_makes_a_sub_lead_who_may_then_assign_others"
@@ -64,7 +64,7 @@ coverage:
     human_judgment: false
   - id: D2
     description: "A member or sub-lead cannot set or clear the flag on any row (own included); null is 422; POST /users ignores it; a role change keeps it"
-    requirement: ROLE-SUB-02
+    requirement: SUBLEAD-02
     verification:
       - kind: integration
         ref: "api/src/tests/test_sub_lead.py#test_a_member_cannot_make_themselves_a_sub_lead"
@@ -87,7 +87,7 @@ coverage:
     human_judgment: false
   - id: D3
     description: "UserResponse and MCP whoami expose the flag (raw) and the effective right; teammates stay {id, username, name}"
-    requirement: ROLE-SUB-01
+    requirement: SUBLEAD-01
     verification:
       - kind: integration
         ref: "api/src/tests/test_sub_lead.py#test_users_list_carries_can_assign"
@@ -101,7 +101,7 @@ coverage:
     human_judgment: false
   - id: D4
     description: "The rule on REST create / patch / bulk and MCP create_ticket / update_ticket for member, sub-lead and lead; SYSTEM passes; take unchanged"
-    requirement: ROLE-SUB-03
+    requirement: SUBLEAD-03
     verification:
       - kind: integration
         ref: "api/src/tests/test_authz_matrix.py#test_assignment_rule (72 cases)"
@@ -118,7 +118,7 @@ coverage:
     human_judgment: false
   - id: D5
     description: "Bulk is all-or-nothing for a member; a sub-lead's bulk applies every item"
-    requirement: ROLE-SUB-04
+    requirement: SUBLEAD-04
     verification:
       - kind: integration
         ref: "api/src/tests/test_authz_matrix.py#test_bulk_is_all_or_nothing_for_a_member"
@@ -129,7 +129,7 @@ coverage:
     human_judgment: false
   - id: D6
     description: "A sub-lead is refused every lead-only REST route and MCP tool, and their own role change"
-    requirement: ROLE-SUB-02
+    requirement: SUBLEAD-02
     verification:
       - kind: integration
         ref: "api/src/tests/test_authz_matrix.py#test_sub_lead_is_forbidden_on_rest"
@@ -146,7 +146,7 @@ coverage:
     human_judgment: false
   - id: D7
     description: "The OpenAPI schema and the generated client carry can_assign and are in sync"
-    requirement: ROLE-SUB-06
+    requirement: SUBLEAD-06
     verification:
       - kind: integration
         ref: "export_openapi + codegen + git diff --exit-code (clean after every commit)"
@@ -232,7 +232,7 @@ status: complete
 **2. [Rule 2 - Coverage] The MCP refusal test also checks the allowed self-assign over MCP**
 - **Found during:** Task 2. This is an addition only.
 
-**Requirements:** `requirements.mark-complete` ticks ROLE-SUB-01, -03 and -04, whose server side and exposure are now done and proven. ROLE-SUB-02 stays open, because it also names the Users page row action (08-03/08-04). ROLE-SUB-06 stays open, because it names the docs and ADR 0026 (08-05).
+**Requirements:** `requirements.mark-complete` ticks SUBLEAD-01, -03 and -04, whose server side and exposure are now done and proven. SUBLEAD-02 stays open, because it also names the Users page row action (08-03/08-04). SUBLEAD-06 stays open, because it names the docs and ADR 0026 (08-05).
 
 **Note on state files:** the plan's executor rules say not to edit STATE.md, ROADMAP.md or REQUIREMENTS.md. The orchestrator's success criteria require the gsd-tools state and roadmap updates. As in 08-01, I used only the gsd-tools verbs and made no hand edits.
 
