@@ -177,7 +177,7 @@ Cross-cutting rule for every requirement:
 - [x] **ROLE-SUB-03**: One rule, in `ticket_service` through `authz.ensure_assignment_allowed`: a plain member may add or remove only themselves as an assignee; a lead, an active member with `can_assign` (a sub-lead) and `SYSTEM` may change anyone's. The comparison is on sets, so an equal set (reordered or duplicated) is never refused, and a member editing other fields of a ticket with other assignees is unaffected. A refusal is 403 `forbidden` with nothing written (no ticket row or id consumed on create, no event, no notification). It covers REST `POST /tickets`, `PATCH /tickets/{ref}`, `PATCH /tickets/bulk` and MCP `create_ticket` / `update_ticket`; `take_ticket` and the system callers (cycle plan and carry-over, GitHub moves, the roadmap and ТЗ importers, the worker) are unchanged, and the dev `seed` creates its demo `admin` as a lead. Create checks first; an update checks after the ticket is loaded and before any write or `ensure_current` (ADR 0026).
 - [x] **ROLE-SUB-04**: `PATCH /tickets/bulk` applies the rule per item and stays all-or-nothing: one refused item answers 403 `forbidden` for the whole request and no item is written.
 - [x] **ROLE-SUB-05**: The UI shows the full assignee pickers (New ticket, the ticket sidebar, the bulk bar) only to leads and sub-leads (`selectCanAssignOthers`); a plain member gets self-only controls instead (**Assign to me** on New ticket, **Assign me** / **Unassign me** in the sidebar and the bulk bar, plus Take). The role tag reads `sub-lead` for a member with the flag (Users page, header account menu, Settings → Profile); the lead toggles the flag from the Users row menu with a confirm and a toast; a refused assignment shows "Only a lead or a sub-lead can assign other people. You can still assign or unassign yourself." and refetches `/auth/me`. The server rule stays the guard.
-- [ ] **ROLE-SUB-06**: The OpenAPI schema and the generated client are refreshed and committed. `CLAUDE.md`, `docs/ARCHITECTURE.md` (data model, rules, security model), ADR 0026 (one lead-set capability flag; amends ADR 0010), `_docs/MIGRATIONS.md`, the MCP tool docstrings and server instructions, `_docs/MCP-SETUP.md` and `CHANGELOG.md` describe the rule.
+- [x] **ROLE-SUB-06**: The OpenAPI schema and the generated client are refreshed and committed. `CLAUDE.md`, `docs/ARCHITECTURE.md` (data model, rules, security model), ADR 0026 (one lead-set capability flag; amends ADR 0010), `_docs/MIGRATIONS.md`, the MCP tool docstrings and server instructions, `_docs/MCP-SETUP.md` and `CHANGELOG.md` describe the rule.
 
 ### MCP & API
 
@@ -342,7 +342,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | ROLE-SUB-03 | Phase 8 | Complete |
 | ROLE-SUB-04 | Phase 8 | Complete |
 | ROLE-SUB-05 | Phase 8 | Complete |
-| ROLE-SUB-06 | Phase 8 | Pending |
+| ROLE-SUB-06 | Phase 8 | Complete |
 | PLAT-01 | Phase 1 | Complete |
 | PLAT-02 | Phase 1 | Complete |
 | PLAT-03 | Phase 1 | Complete |
