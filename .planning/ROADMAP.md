@@ -54,7 +54,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 5.4: WIP Limits and Async Daily** (INSERTED) - Soft WIP warnings (never blocking) and an async Progress / Blocker / Help daily that feeds stuck flags and the Friday report
 - [x] **Phase 6: Telegram Notifications** - Deep-link account linking, "needs you" DMs, and one-click posting of the team report to the chat, never breaking the bell (completed 2026-11-09)
 - [x] **Phase 7: Meeting Calendar and Time Zones** - Per-user IANA time zones, a lead-run meeting calendar with recurrence, RSVP, reminders over the bell and Telegram, an ICS subscription and MCP `upcoming_meetings`
-- [ ] **Phase 8: Sub-lead Ticket Assignment** - A lead-set per-user `can_assign` flag lets the FE and BE sub-leads assign and unassign tickets to others, checked once in `ticket_service` for REST and MCP
+- [x] **Phase 8: Sub-lead Ticket Assignment** - A lead-set per-user `can_assign` flag lets the FE and BE sub-leads assign and unassign tickets to others, checked once in `ticket_service` for REST and MCP (completed 2026-11-12)
 
 ## Phase Details
 
@@ -711,7 +711,7 @@ Plans:
 
 ### Phase 8: Sub-lead Ticket Assignment
 
-**Goal:** As the lead moving to small personal tickets, I want the FE and BE sub-leads (Александр, Denis) to assign and unassign tickets to other members without being leads, so that they can write, prioritise and hand out work while account admin, the roadmap and the ТЗ stay lead-only.
+**Goal:** As a lead moving to small personal tickets, I want to let the FE and BE sub-leads (Александр, Denis) assign and unassign tickets to other members without making them leads, so that they can write, prioritise and hand out work while account admin, the roadmap and the ТЗ stay lead-only.
 **Mode:** mvp
 **Depends on:** Phase 7
 **Requirements**: ROLE-SUB-01, ROLE-SUB-02, ROLE-SUB-03, ROLE-SUB-04, ROLE-SUB-05, ROLE-SUB-06
@@ -723,7 +723,7 @@ Plans:
   3. A plain member gets 403 `forbidden` when changing anyone's assignment but their own; `take_ticket` is unchanged; every change still goes through `ticket_service`/`log_event`.
   4. `can_assign` is returned on the user (REST, `/auth/me`, MCP `whoami`) so the UI hides the assignee picker for others; migration `0021_<slug>` adds the column with plain `op.add_column`; OpenAPI and codegen are refreshed; CLAUDE.md and ARCHITECTURE describe the rule.
 
-**Plans:** 5/5 plans executed
+**Plans:** 5/5 plans complete
 
 Plans:
 **Wave 1**
@@ -757,4 +757,4 @@ Phases 1 → 5 executed in order. After Phase 5, lanes: Lane A 5.1 → 6 (its ow
 | 5.4. WIP Limits and Async Daily | 19/19 | Complete    | 2026-11-09 |
 | 6. Telegram Notifications | 15/15 | Complete    | 2026-11-09 |
 | 7. Meeting Calendar and Time Zones | 20/20 | Complete    | 2026-11-10 |
-| 8. Sub-lead Ticket Assignment | 5/5 | In Progress |  |
+| 8. Sub-lead Ticket Assignment | 5/5 | Complete    | 2026-11-12 |
