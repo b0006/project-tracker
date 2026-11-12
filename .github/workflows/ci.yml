@@ -1,12 +1,30 @@
-# CI for the tracker. Every push to main and every PR runs all jobs; no path filters,
-# so a docs-only change still proves the tree is green. Jobs are independent (no `needs:`).
+# CI for the tracker. The repo is private, so every minute counts against the org's free
+# Actions quota (a full run is ~50 min). So:
+# - a push or PR that only touches planning notes (.planning/, .claude/, root notes) runs nothing;
+# - the `changes` job runs `api` only when api/, the docs bundle (docs/, _docs/, the shared
+#   docAnchor fixture) or .github/ changed, and `ui` only when ui/ or .github/ changed;
+# - "Run workflow" (workflow_dispatch) runs everything.
+# Run the full suites locally before a deploy (CLAUDE.md "Quick commands").
 # Supply chain (D-39): actions and tools are pinned to exact releases at least ~14 days old.
 name: CI
 
 on:
   push:
     branches: [main]
-  pull_request: {}
+    paths-ignore:
+      - ".planning/**"
+      - ".claude/**"
+      - "CLAUDE.md"
+      - "README.md"
+      - "CHANGELOG.md"
+  pull_request:
+    paths-ignore:
+      - ".planning/**"
+      - ".claude/**"
+      - "CLAUDE.md"
+      - "README.md"
+      - "CHANGELOG.md"
+  workflow_dispatch: {}
 
 permissions:
   contents: read
@@ -16,7 +34,42 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Which parts changed. Anything it cannot tell (a manual run, a new branch, a force push
+  # whose base is gone) runs every job.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      api: ${{ steps.diff.outputs.api }}
+      ui: ${{ steps.diff.outputs.ui }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          all() { echo "api=true" >> "$GITHUB_OUTPUT"; echo "ui=true" >> "$GITHUB_OUTPUT"; exit 0; }
+          case "$EVENT" in
+            pull_request) base="$PR_BASE" ;;
+            push) base="$BEFORE" ;;
+            *) all ;;
+          esac
+          case "$base" in ""|0000000000000000000000000000000000000000) all ;; esac
+          git cat-file -e "$base^{commit}" 2>/dev/null || all
+          files="$(git diff --name-only "$base" "$HEAD_SHA")"
+          printf '%s\n' "$files"
+          hit() { printf '%s\n' "$files" | grep -qE "$1" && echo true || echo false; }
+          echo "api=$(hit '^(api/|docs/|_docs/|\.github/|\.dockerignore$|ui/src/shared/lib/docAnchor)')" >> "$GITHUB_OUTPUT"
+          echo "ui=$(hit '^(ui/|\.github/)')" >> "$GITHUB_OUTPUT"
+
   api:
+    needs: changes
+    if: needs.changes.outputs.api == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -60,6 +113,8 @@ jobs:
         run: uv run pytest -m load -q src/tests/load
 
   ui:
+    needs: changes
+    if: needs.changes.outputs.ui == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -89,6 +144,8 @@ jobs:
   # PLAT-02: api/openapi.json and the generated UI client are committed. Re-export the schema
   # from the app, regenerate the client and fail if either differs from what is committed.
   contract:
+    needs: changes
+    if: needs.changes.outputs.api == 'true' || needs.changes.outputs.ui == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1

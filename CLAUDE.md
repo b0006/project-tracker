@@ -133,7 +133,7 @@ Local setup (venv, `.env` from `.env.example`, Docker dev compose): `README.md`.
 
 ## CI
 
-`.github/workflows/ci.yml` runs on every push to main and every PR, three independent jobs:
+`.github/workflows/ci.yml` runs on pushes to main, PRs and **Run workflow** (`workflow_dispatch`). The repo is private, so it saves the org's free Actions minutes (a full run is ~50 min): a change that only touches `.planning/`, `.claude/`, `CLAUDE.md`, `README.md` or `CHANGELOG.md` runs nothing, and a small `changes` job runs **api** only when `api/`, the docs bundle (`docs/`, `_docs/`, `ui/src/shared/lib/docAnchor*`), `.dockerignore` or `.github/` changed, **ui** only when `ui/` or `.github/` changed, and **contract** when either did; a manual run, a new branch or an unknown base runs everything. Run the full suites locally before a deploy. Three jobs after `changes`:
 - **api:** `uv sync --locked`, ruff check + format, migrations (`upgrade head` on an empty DB, `alembic check`, exactly one head), pytest (the default run deselects the load test), then a **Load test** step (`uv run pytest -m load -q src/tests/load`: writers, a signed webhook burst, the real worker process and readers on a file DB for 20 s).
 - **ui:** `npm ci`, ESLint, vitest, `tsc -b` + `vite build`.
 - **contract:** export `api/openapi.json`, regenerate the client, `git diff --exit-code`.
