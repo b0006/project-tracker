@@ -340,7 +340,7 @@ async def test_it_cannot_be_assigned_on_rest(
     assert r.json()["assignees"] == []
 
 
-async def test_mcp_never_resolves_it(system_user, alice, bob, as_user):
+async def test_mcp_never_resolves_it(system_user, alice, bob, as_user, mk_user):
     as_user(alice)
     me = await m.whoami()
     assert {u["username"] for u in me["teammates"]} == {"alice", "bob"}
@@ -349,6 +349,9 @@ async def test_mcp_never_resolves_it(system_user, alice, bob, as_user):
             await m.list_tickets(assignee=name)
         assert f"Unknown user '{name}'" in str(exc.value)
         assert "github" not in str(exc.value).split("Valid usernames:")[1]
+    # A lead passes the assignment rule (IN-01: a plain member hears `forbidden` first) and then
+    # learns the name is unknown.
+    as_user(await mk_user("boss", "Boss", role="lead"))
     with pytest.raises(m.ToolError, match="Unknown user 'github'"):
         await m.create_ticket(title="t", area="FRONTEND", assignees=["github"])
 

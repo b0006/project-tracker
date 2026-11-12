@@ -83,6 +83,10 @@ async def test_create_ticket_validation_errors_are_readable(as_user, alice):
     as_user(alice)
     with pytest.raises(m.ToolError, match="area"):
         await m.create_ticket(title="x", area="NOPE")
+    # A plain member naming anyone but themselves meets the assignment rule first (IN-01).
+    with pytest.raises(m.ToolError, match=r"\(code: forbidden\)$"):
+        await m.create_ticket(title="x", area="BACKEND", assignees=["zed"])
+    as_user(await _mk_user("boss", "Boss", role="lead"))
     with pytest.raises(m.ToolError, match=r"Unknown user 'zed'.*alice"):
         await m.create_ticket(title="x", area="BACKEND", assignees=["zed"])
 

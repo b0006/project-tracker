@@ -830,6 +830,40 @@ async def test_create_checks_the_rule_before_the_assignees_exist(
     assert await _ticket_total() == count
 
 
+@pytest.mark.parametrize("tool", ("create", "update"))
+@pytest.mark.parametrize("who", ("unknown", "deactivated"))
+async def test_mcp_checks_the_rule_before_the_usernames_exist(
+    client: AsyncClient, as_user, member, lead, lead_auth, other, tool, who
+):
+    """IN-01 on MCP: a plain member naming someone else gets `forbidden` whether or not the name
+    is a known, active person; only a caller who passes the rule (a lead) hears "Unknown user",
+    with the valid usernames and a code. The rule itself runs only in `ticket_service`."""
+    tid = await _start_ticket(client, lead_auth, [])
+    await _deactivate(other)
+    name = "nobody-by-that-name" if who == "unknown" else other.username
+    count = await _ticket_total()
+
+    async def call() -> None:
+        if tool == "create":
+            await m.create_ticket(title="t", area="BACKEND", assignees=["me", name])
+        else:
+            await m.update_ticket(ticket=tid, assignees=["me", name])
+
+    as_user(member)
+    with pytest.raises(m.ToolError, match=r"\(code: forbidden\)$"):
+        await call()
+    as_user(lead)
+    with pytest.raises(m.ToolError) as exc:
+        await call()
+    text = str(exc.value)
+    assert text.startswith(f"Unknown user '{name}'. Valid usernames: "), text
+    assert text.endswith("(code: invalid_assignees)"), text
+    valid = text.split("Valid usernames: ")[1].removesuffix(" (code: invalid_assignees)")
+    assert set(valid.split(", ")) == {member.username, lead.username}
+    assert await _assignees_of(tid) == set()
+    assert await _ticket_total() == count
+
+
 async def test_system_may_set_anyone_on_a_ticket(client: AsyncClient, lead_auth, other):
     tid = await _start_ticket(client, lead_auth, [])
     async with SessionLocal() as db:

@@ -31,7 +31,7 @@ from ...core import timezones
 from ...core.config import settings
 from ...core.db import SessionLocal
 from ...core.enums import AREAS, PRIORITIES, STATUSES, TYPES, VIEWS
-from ...core.errors import NotFoundError, UnprocessableError
+from ...core.errors import BadRequestError, NotFoundError, UnprocessableError
 from ...core.phase_nums import normalise_num
 from ...core.ticket_keys import format_ticket_key, parse_ticket_ref
 from ...models import ActivityEvent, Comment, Ticket, TicketAssignee, User
@@ -115,15 +115,44 @@ async def _get_ticket(db, ticket: TicketRefInput) -> Ticket:
     return t
 
 
+async def _valid_usernames(db) -> list[str]:
+    """The active people's usernames, for an "Unknown user" message (never the GitHub account)."""
+    return list(
+        (
+            await db.execute(
+                select(User.username)
+                .where(User.is_active.is_(True), User.is_system.is_(False))
+                .order_by(User.username)
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+
+def _unknown_user_detail(name: str, valid: list[str]) -> str:
+    return f"Unknown user '{name}'. Valid usernames: {', '.join(valid)}"
+
+
 async def _resolve_usernames(
-    db, usernames: list[str], actor: User, keep_ids: frozenset[int] = frozenset()
+    db,
+    usernames: list[str],
+    actor: User,
+    keep_ids: frozenset[int] = frozenset(),
+    unknown: dict[int, str] | None = None,
 ) -> list[int]:
     """Usernames → active user ids. 'me' means the caller. Unknown names are an error,
     listing the valid ones, so the model can correct itself.
 
     `keep_ids` are the ticket's current assignees (`update_ticket`): a deactivated person among
     them still resolves, so the full current list `get_ticket` returned can be sent back with
-    only the caller's own change (WR-01). Adding a deactivated person is still "Unknown user"."""
+    only the caller's own change (WR-01). Adding a deactivated person is still "Unknown user".
+
+    With `unknown` (the assignee writers, IN-01), an unknown or deactivated name is not an error
+    here: it becomes a negative id no user has, recorded in `unknown`, so `ticket_service` runs
+    the assignment rule first (a plain member naming anyone else is `forbidden`) and only then
+    refuses the id as not assignable; `_unknown_assignee` turns that refusal back into
+    "Unknown user"."""
     ids: list[int] = []
     wanted = [u.strip() for u in usernames if u and u.strip()]
     for name in wanted:
@@ -135,20 +164,28 @@ async def _resolve_usernames(
             kept = await get_user_by_username_ci(db, name)
             u = kept if kept is not None and kept.id in keep_ids else None
         if u is None:
-            valid = (
-                (
-                    await db.execute(
-                        select(User.username)
-                        .where(User.is_active.is_(True), User.is_system.is_(False))
-                        .order_by(User.username)
-                    )
-                )
-                .scalars()
-                .all()
-            )
-            raise ToolError(f"Unknown user '{name}'. Valid usernames: {', '.join(valid)}")
+            if unknown is None:
+                raise ToolError(_unknown_user_detail(name, await _valid_usernames(db)))
+            sentinel = next((k for k, v in unknown.items() if v.lower() == name.lower()), None)
+            if sentinel is None:
+                sentinel = -(len(unknown) + 1)
+                unknown[sentinel] = name
+            ids.append(sentinel)
+            continue
         ids.append(u.id)
     return list(dict.fromkeys(ids))
+
+
+async def _unknown_assignee(db, e: BadRequestError, unknown: dict[int, str]) -> None:
+    """After `ticket_service` refused the assignees (the caller passed the rule): when a name did
+    not resolve, raise "Unknown user '<name>'. Valid usernames: …" with the same code instead of
+    the ids message. Otherwise return, and the caller re-raises the service's error."""
+    if e.code != "invalid_assignees" or not unknown:
+        return
+    name = unknown[max(unknown)]  # the first unknown name in the order given (-1, -2, …)
+    raise BadRequestError(
+        "invalid_assignees", _unknown_user_detail(name, await _valid_usernames(db))
+    ) from e
 
 
 def _limit(n: int) -> int:
@@ -524,7 +561,8 @@ async def create_ticket(
     """
     async with SessionLocal() as db:
         me = await _actor(db)
-        assignee_ids = await _resolve_usernames(db, assignees or [], me)
+        unknown: dict[int, str] = {}
+        assignee_ids = await _resolve_usernames(db, assignees or [], me, unknown=unknown)
         phase_id = await _resolve_phase(db, phase) if phase is not None else None
         try:
             data = TicketCreate(
@@ -541,21 +579,25 @@ async def create_ticket(
             )
         except ValidationError as e:
             raise ToolError(_validation_message(e)) from e
-        t = await svc_create_ticket(
-            db,
-            actor=me,
-            title=data.title,
-            body_md=data.body_md,
-            area=data.area,
-            status=data.status,
-            priority=data.priority,
-            type=data.type,
-            assignees=data.assignees,
-            labels=data.labels,
-            due_date=data.due_date,
-            phase_id=data.phase_id,
-            tz_refs=data.tz_refs,
-        )
+        try:
+            t = await svc_create_ticket(
+                db,
+                actor=me,
+                title=data.title,
+                body_md=data.body_md,
+                area=data.area,
+                status=data.status,
+                priority=data.priority,
+                type=data.type,
+                assignees=data.assignees,
+                labels=data.labels,
+                due_date=data.due_date,
+                phase_id=data.phase_id,
+                tz_refs=data.tz_refs,
+            )
+        except BadRequestError as e:
+            await _unknown_assignee(db, e, unknown)
+            raise
         await db.commit()
         t = await _get_ticket(db, t.id)
         info = await cycle_service.ticket_cycle_info(db, [t])
@@ -614,9 +656,10 @@ async def update_ticket(
             }.items()
             if v is not None
         }
+        unknown: dict[int, str] = {}
         if assignees is not None:
             current = frozenset(a.id for a in t.assignees)
-            raw["assignees"] = await _resolve_usernames(db, assignees, me, current)
+            raw["assignees"] = await _resolve_usernames(db, assignees, me, current, unknown)
         # null is "unchanged", like every other argument and the published `default: null`; only
         # the string 'none' clears (REST differs: there `phase_id: null` clears).
         if phase is not None:
@@ -632,7 +675,11 @@ async def update_ticket(
         before = await wip_service.ticket_state(db, t.id)
         assert before is not None  # the ticket was just loaded in this same transaction
         before_status, before_ids = before
-        await svc_update_ticket(db, actor=me, ticket=t, patch=patch)
+        try:
+            await svc_update_ticket(db, actor=me, ticket=t, patch=patch)
+        except BadRequestError as e:
+            await _unknown_assignee(db, e, unknown)
+            raise
         warnings = await wip_service.warnings_after(
             db,
             actor=me,
