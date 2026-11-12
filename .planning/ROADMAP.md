@@ -54,6 +54,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 5.4: WIP Limits and Async Daily** (INSERTED) - Soft WIP warnings (never blocking) and an async Progress / Blocker / Help daily that feeds stuck flags and the Friday report
 - [x] **Phase 6: Telegram Notifications** - Deep-link account linking, "needs you" DMs, and one-click posting of the team report to the chat, never breaking the bell (completed 2026-11-09)
 - [x] **Phase 7: Meeting Calendar and Time Zones** - Per-user IANA time zones, a lead-run meeting calendar with recurrence, RSVP, reminders over the bell and Telegram, an ICS subscription and MCP `upcoming_meetings`
+- [ ] **Phase 8: Sub-lead Ticket Assignment** - A lead-set per-user `can_assign` flag lets the FE and BE sub-leads assign and unassign tickets to others, checked once in `ticket_service` for REST and MCP
 
 ## Phase Details
 
@@ -708,6 +709,25 @@ Plans:
 - `TZ-` is taken by the ТЗ items: the time-zone requirement prefix is `PROF-TZ-`.
 - Complete 2026-11-10: on main 6c1afadd, release 20261110-114314-6c1afadd; review R1–R4 (no Critical/High open), security 88/88, UAT 12 pass / 5 skipped by the lead (07-UAT.md).
 
+### Phase 8: Sub-lead Ticket Assignment
+
+**Goal:** As the lead moving to small personal tickets, I want the FE and BE sub-leads (Александр, Denis) to assign and unassign tickets to other members without being leads, so that they can write, prioritise and hand out work while account admin, the roadmap and the ТЗ stay lead-only.
+**Mode:** mvp
+**Depends on:** Phase 7
+**Requirements**: TBD (to be set in discuss/plan)
+**Context:** Today assignment is not restricted at all: any active member can set any assignees on REST create/patch/bulk and MCP `create_ticket`/`update_ticket`; `take_ticket` is self-only by design. So the phase introduces a restriction (members may only assign or unassign themselves) plus a per-user `users.can_assign` flag that lifts it. Whether to restrict members at all is the lead's call in discuss-phase.
+**Success Criteria** (draft, settle in discuss-phase):
+
+  1. The lead turns `can_assign` on or off for a member on the Users page and via `PATCH /users/{id}`, `require_lead` first; a member or sub-lead cannot change it (authz matrix).
+  2. A member with `can_assign` (or a lead) can assign and unassign anyone on REST create, patch and bulk and MCP `create_ticket`/`update_ticket`; one check in `ticket_service` (via `authz.py`, before existence) covers every path.
+  3. A plain member gets 403 `forbidden` when changing anyone's assignment but their own; `take_ticket` is unchanged; every change still goes through `ticket_service`/`log_event`.
+  4. `can_assign` is returned on the user (REST, `/auth/me`, MCP `whoami`) so the UI hides the assignee picker for others; migration `0021_<slug>` adds the column with plain `op.add_column`; OpenAPI and codegen are refreshed; CLAUDE.md and ARCHITECTURE describe the rule.
+
+**Plans:** 0 plans
+
+Plans:
+- [ ] TBD (run /gsd-plan-phase 8 to break down)
+
 ## Progress
 
 **Execution Order:**
@@ -726,3 +746,4 @@ Phases 1 → 5 executed in order. After Phase 5, lanes: Lane A 5.1 → 6 (its ow
 | 5.4. WIP Limits and Async Daily | 19/19 | Complete    | 2026-11-09 |
 | 6. Telegram Notifications | 15/15 | Complete    | 2026-11-09 |
 | 7. Meeting Calendar and Time Zones | 20/20 | Complete    | 2026-11-10 |
+| 8. Sub-lead Ticket Assignment | 0/0 | Not started |  |

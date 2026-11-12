@@ -171,6 +171,10 @@ Decided 2026-11-08 (lead): phases 5.1–5.4 inserted (5.1 = sign-in and registra
 
 ## Accumulated Context
 
+### Roadmap Evolution
+
+- Phase 8 added (2026-11-12): Sub-lead Ticket Assignment, a lead-set per-user `can_assign` flag for the FE/BE sub-leads (not planned yet)
+
 ### Decisions
 
 Decisions are logged in the PROJECT.md Key Decisions table.
