@@ -41,3 +41,10 @@ So the phase adds a restriction for plain members as well as the flag that lifts
 
 - The exact UI control (toggle vs modal field) and its Russian/English label ("Can assign tickets" / «Может назначать тикеты»).
 - Whether the existing team guide / MCP docs tell members to assign each other (would need a wording change).
+
+## Decisions after research (orchestrator, 2026-11-12, yolo)
+
+- **D-10: Exposure shape.** `UserResponse.can_assign` is the raw stored flag (so the Users page and `RoleTag` show `sub-lead` only for members). MCP `whoami` adds `me.can_assign` (raw) and `me.can_assign_others` (effective: an active lead, or an active member with the flag), on `me` only; teammates stay `{id, username, name}`.
+- **D-11: A role change leaves `can_assign` alone.** A demoted lead whose flag is on becomes a sub-lead; the UI's Make member confirm says so (UI-SPEC). Promoting a sub-lead to lead keeps the flag (harmless).
+- **D-12: `POST /users` does not take `can_assign`.** New accounts are plain members; the lead turns it on afterwards with the row action.
+- **D-13: Update ordering.** The check needs the current assignees, so for updates it runs after the adapter loaded the ticket (as comment ownership does; every member can read every ticket, so 404-before-403 leaks nothing) and before any write or `ensure_current`. For create it runs first in `create_ticket`. Record this in ADR 0026 (amends ADR 0010).
