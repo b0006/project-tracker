@@ -554,6 +554,24 @@ async def test_sub_lead_is_forbidden_on_mcp(as_user, sub_lead, other, case):
         await m.mcp.call_tool(tool, _fill(args, other.username))
 
 
+@pytest.mark.parametrize(("actor_name", "flag"), [("member", True), ("sub_lead", False)])
+async def test_nobody_but_a_lead_sets_their_own_sub_lead_flag(
+    client: AsyncClient, actors, actor_name, flag
+):
+    """D-06/D-06a on the caller's own row, the real escalation path (IN-08): `PATCH
+    /users/{other}` above is refused for anyone not editing themselves, so only this case fails
+    if `can_assign` ever leaves `LEAD_ONLY_KEYS`. A member cannot grant it, a sub-lead cannot drop
+    it."""
+    actor, auth = actors[actor_name]
+    r = await client.patch(f"/api/v1/users/{actor.id}", json={"can_assign": flag}, headers=auth)
+    assert r.status_code == 403, r.text
+    assert r.json()["code"] == "forbidden"
+    async with SessionLocal() as db:
+        u = await db.get(User, actor.id)
+        assert u is not None
+        assert u.can_assign is (not flag)
+
+
 async def test_sub_lead_cannot_change_their_own_role(
     client: AsyncClient, as_user, sub_lead, sub_lead_auth
 ):
