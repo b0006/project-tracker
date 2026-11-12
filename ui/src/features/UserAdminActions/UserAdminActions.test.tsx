@@ -153,7 +153,7 @@ describe('UserAdminActions', () => {
     statusState = { isLoading: true }
   })
 
-  it('an active teammate gets GitHub handle, Email and Telegram, Time zone, Copy sign-in link, Reset password, Make lead and Deactivate', () => {
+  it('an active teammate gets GitHub handle, Email and Telegram, Time zone, Copy sign-in link, Reset password, Make sub-lead, Make lead and Deactivate', () => {
     renderActions(user())
     expect(menuItemLabels(openMenu('Boris'))).toEqual([
       'GitHub handle',
@@ -161,6 +161,7 @@ describe('UserAdminActions', () => {
       'Time zone',
       'Copy sign-in link',
       'Reset password',
+      'Make sub-lead',
       'Make lead',
       'Deactivate',
     ])
@@ -252,6 +253,28 @@ describe('UserAdminActions', () => {
     await confirmOk('Make lead')
     expect(await screen.findByText('Boris is now a lead')).toBeInTheDocument()
     expect(setUserRole).toHaveBeenCalledWith({ userId: 2, roleChangeRequest: { role: 'lead' } })
+  })
+
+  describe('Sub-lead toggle (08 D-06, UI-SPEC §3)', () => {
+    it('make sub-lead confirms, sends only can_assign and toasts', async () => {
+      patchUser.mockReturnValue(ok(user({ can_assign: true })))
+      renderActions(user())
+      fireEvent.click(item(openMenu('Boris'), 'Make sub-lead'))
+      await expectConfirm('Make Boris a sub-lead?')
+      const dialog = await screen.findByRole('dialog')
+      expect(
+        within(dialog).getByText(
+          "Sub-leads can assign tickets to anyone, like a lead. They can't manage users, cycles, the roadmap, the ТЗ or meetings.",
+        ),
+      ).toBeInTheDocument()
+      expect(within(dialog).getByRole('button', { name: 'Make sub-lead' })).not.toHaveClass(
+        'ant-btn-dangerous',
+      )
+      await confirmOk('Make sub-lead')
+      expect(await screen.findByText('Boris is now a sub-lead.')).toBeInTheDocument()
+      expect(patchUser).toHaveBeenCalledTimes(1)
+      expect(patchUser).toHaveBeenCalledWith({ userId: 2, userPatchRequest: { can_assign: true } })
+    })
   })
 
   it('a server last_lead shows the mapped copy', async () => {

@@ -16,6 +16,9 @@ export {
   selectLogoutReason,
   selectIsLead,
   isLeadUser,
+  selectCanAssignOthers,
+  canAssignOthers,
+  isSubLead,
 } from './model/selectors'
 export { RoleTag } from './ui/RoleTag'
 export { buildLoginMessage } from './lib/loginMessage'
