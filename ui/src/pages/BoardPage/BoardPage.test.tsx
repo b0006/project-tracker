@@ -347,3 +347,14 @@ describe('BoardPage: a failed refetch of the same query keeps its board (WR-R2-0
     expect(screen.getByText('Ticket 1')).toBeInTheDocument()
   })
 })
+
+describe('BoardPage: the header at 320 px (08-UAT seen in passing)', () => {
+  it('the title row wraps, so New ticket drops below the title instead of widening the page', async () => {
+    serve(() => json(200, { items: [], total: 0 }))
+    renderAt('/board')
+    const title = await screen.findByRole('heading', { level: 3, name: 'Board' })
+    const row = title.parentElement as HTMLElement
+    expect(row).toHaveStyle({ display: 'flex', flexWrap: 'wrap' })
+    expect(row).toContainElement(screen.getByRole('button', { name: /New ticket/ }))
+  })
+})

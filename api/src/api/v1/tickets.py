@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
+from fastapi import APIRouter, Depends, Path, Query, status
 from sqlalchemy import ColumnElement, and_, delete, false, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -34,23 +34,6 @@ def _parse_csv(v: str | None) -> list[str] | None:
     if not v:
         return None
     return [s.strip() for s in v.split(",") if s.strip()]
-
-
-async def _validate_assignees(db: AsyncSession, user_ids: list[int]) -> None:
-    if not user_ids:
-        return
-    result = await db.execute(
-        # D-18: nobody can assign a ticket to the built-in GitHub account.
-        select(User.id).where(
-            User.id.in_(user_ids), User.is_active.is_(True), User.is_system.is_(False)
-        )
-    )
-    found = set(result.scalars().all())
-    missing = set(user_ids) - found
-    if missing:
-        raise HTTPException(
-            status_code=400, detail=f"Invalid or inactive assignees: {sorted(missing)}"
-        )
 
 
 # Ticket columns `?order=` may sort by (the UI sorts by the first seven).
@@ -176,8 +159,7 @@ async def create_ticket_endpoint(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> TicketResponse:
-    await _validate_assignees(db, data.assignees)
-
+    # `ticket_service.create_ticket` checks the assignment rule first, then the assignees (IN-01).
     ticket = await create_ticket(
         db,
         actor=current_user,
@@ -215,8 +197,7 @@ async def bulk_patch(
         patch = item.model_dump(exclude_unset=True, exclude={"id"})
         if not patch:
             continue
-        if "assignees" in patch:
-            await _validate_assignees(db, patch["assignees"] or [])
+        # The service checks the assignment rule and the added ids (WR-01).
         await update_ticket(db, actor=current_user, ticket=ticket, patch=patch)
         updated += 1
     await db.commit()
@@ -254,9 +235,8 @@ async def patch_ticket(
     saved either way. `PATCH /tickets/bulk` never warns."""
     ticket = await get_ticket_by_ref(db, ticket_ref)
 
+    # `ticket_service.update_ticket` checks the assignment rule, then only the added ids (WR-01).
     patch = data.model_dump(exclude_unset=True)
-    if "assignees" in patch:
-        await _validate_assignees(db, patch["assignees"] or [])
 
     before = await wip_service.ticket_state(db, ticket.id)
     assert before is not None  # the ticket was just loaded in this same transaction

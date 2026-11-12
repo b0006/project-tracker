@@ -20,6 +20,8 @@ from src.core.db import SessionLocal
 from src.models import ActivityEvent, Cycle, Notification, Ticket, User
 from src.services import roadmap_service, ticket_service
 
+from .conftest import _make_sub_lead
+
 BASE = "/api/v1"
 
 PHASE_52 = {"num": "5.2", "title": "Roadmap — phases, tickets", "area": "TRACKER"}
@@ -158,9 +160,11 @@ async def test_a_phase_move_notifies_the_ordinary_edit_audience(
 
 
 async def test_creating_in_a_phase_rings_each_bell_once(
-    client: AsyncClient, lead_auth, alice, carol_auth
+    client: AsyncClient, lead_auth, alice, carol, carol_auth
 ):
     # The create-time PHASE_CHANGE is history only: the CREATE already told the audience.
+    # Phase 8: assigning someone else needs a sub-lead or a lead (D-01).
+    await _make_sub_lead(carol)
     phase = await _phase(client, lead_auth, **PHASE_52)
     await _ticket(client, carol_auth, assignees=[alice.id], phase_id=phase["id"])
     async with SessionLocal() as db:

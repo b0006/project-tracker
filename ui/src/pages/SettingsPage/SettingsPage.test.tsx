@@ -191,6 +191,13 @@ describe('SettingsPage', () => {
     expect(screen.queryByText('lead')).not.toBeInTheDocument()
   })
 
+  it('shows a member with can_assign as one outlined purple sub-lead tag, no tooltip (08 UI-SPEC §2)', () => {
+    renderSettings({ role: 'member', can_assign: true })
+    expect(tagOf('sub-lead')).toHaveClass('ant-tag-purple')
+    expect(tagOf('sub-lead')).toHaveClass('ant-tag-outlined')
+    expect(screen.queryByText('member')).not.toBeInTheDocument()
+  })
+
   it('saves a display-name change for an unchanged legacy username without a username error', async () => {
     patchUser.mockReturnValue({
       unwrap: () => Promise.resolve({ ...baseUser, username: 'john doe', name: 'John D' }),

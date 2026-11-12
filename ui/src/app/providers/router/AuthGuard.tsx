@@ -76,8 +76,15 @@ export const AuthGuard = ({ children }: Props) => {
   // login, forced change). Tag invalidation only refetches subscribed queries, so without this
   // the base query's `auth` invalidation on a 403 `forbidden` would refetch nothing, and a user
   // demoted mid-session would keep the lead nav until a reload (UI-SPEC §1). The slice picks up
-  // the result through `me.matchFulfilled`.
-  useMeQuery(undefined, { skip: !isAuthenticated || isInitializing })
+  // the result through `me.matchFulfilled`. It also refetches on window focus and on reconnect
+  // (the store's `setupListeners`), so a member the lead made a sub-lead, or a sub-lead whose flag
+  // was removed, gets the right controls on coming back to the tab, without a reload or polling
+  // (08 IN-06).
+  useMeQuery(undefined, {
+    skip: !isAuthenticated || isInitializing,
+    refetchOnFocus: true,
+    refetchOnReconnect: true,
+  })
 
   if (isInitializing) {
     return (

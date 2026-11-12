@@ -24,6 +24,7 @@ from src.services import github_service, ticket_service, user_service
 from src.services.github_parser import ActorRef
 from src.worker import loop
 
+from .conftest import _make_sub_lead
 from .github_helpers import URL, load_fixture, signed, webhook_secret  # noqa: F401
 
 pytestmark = pytest.mark.usefixtures("webhook_secret", "heartbeat")
@@ -238,6 +239,8 @@ async def test_a_push_credits_the_sender(client: AsyncClient, alice: User, bob: 
 async def test_a_review_credits_the_reviewer_and_ci_the_pr_author(
     client: AsyncClient, alice: User, bob: User, carol: User
 ):
+    # Phase 8: assigning someone else needs a sub-lead or a lead (D-01).
+    await _make_sub_lead(alice)
     await _set(alice.id, github_login="soadap")  # the sandbox PR author, bound on first sight
     await _set(bob.id, github_login="bob-gh")
     a = await _ticket(alice, assignees=[carol.id])

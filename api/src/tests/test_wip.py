@@ -12,8 +12,10 @@ from datetime import UTC, datetime
 from src.core.config import settings
 from src.core.cycle_calendar import bounds
 from src.core.db import SessionLocal
-from src.models import Cycle, Ticket, User
+from src.models import Cycle, Ticket, TicketAssignee, User
 from src.services import cycle_service, ticket_service, user_service
+
+from .conftest import _make_sub_lead
 
 
 async def _ticket(actor, title: str, *, status: str, assignees: tuple = ()) -> int:
@@ -80,6 +82,8 @@ async def _set_user(user_id: int, **fields) -> None:
 
 
 async def test_a_two_assignee_ticket_counts_once_for_each(client, alice, bob, member_auth):
+    # Phase 8: assigning someone else needs a sub-lead or a lead (D-01).
+    await _make_sub_lead(alice)
     await _ticket(alice, "pair", status="IN_PROGRESS", assignees=(alice, bob))
     body = await _wip(client, member_auth)
     assert _row(body, alice) == {"user_id": alice.id, "count": 1, "limit": 1, "over": False}
@@ -133,12 +137,22 @@ async def test_two_blocked_tickets_are_within_the_blocked_limit(client, alice, m
 async def test_system_and_deactivated_users_are_absent_but_their_reviews_count(
     client, alice, bob, member, member_auth
 ):
+    # Phase 8: assigning someone else needs a sub-lead or a lead (D-01).
+    await _make_sub_lead(alice)
     async with SessionLocal() as db:
         system = await user_service.github_system_user(db)
         await db.commit()
     for who in (system, bob):
-        await _ticket(alice, f"wip {who.username}", status="IN_PROGRESS", assignees=(who,))
-        await _ticket(alice, f"review {who.username}", status="IN_REVIEW", assignees=(who,))
+        for title, status in (
+            (f"wip {who.username}", "IN_PROGRESS"),
+            (f"review {who.username}", "IN_REVIEW"),
+        ):
+            tid = await _ticket(alice, title, status=status)
+            # A raw row: no writer may assign the system account (D-18; `ticket_service` refuses
+            # it), so this plants the legacy state the read side must still survive.
+            async with SessionLocal() as db:
+                db.add(TicketAssignee(ticket_id=tid, user_id=who.id, created_at=datetime.now(UTC)))
+                await db.commit()
     await _set_user(bob.id, is_active=False)
 
     body = await _wip(client, member_auth)

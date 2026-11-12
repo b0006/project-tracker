@@ -42,11 +42,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.cycle_calendar import cycle_key
 from ..core.enums import CLOSED_STATUSES
-from ..core.errors import NotFoundError, UnprocessableError
+from ..core.errors import BadRequestError, NotFoundError, UnprocessableError
 from ..core.ticket_keys import format_ticket_key, parse_ticket_ref
 from ..core.tz_codes import MAX_TZ_REFS, code_key, normalise_code
 from ..models import Cycle, Phase, Ticket, TicketAssignee, TicketTzLink, TzItem, User, Watcher
-from .authz import Actor, SystemActor
+from .authz import Actor, SystemActor, ensure_assignment_allowed
 from .event_logger import log_event
 
 
@@ -92,6 +92,32 @@ async def _set_assignees(
     for uid in added:
         db.add(TicketAssignee(ticket_id=ticket.id, user_id=uid, created_at=now))
     return added, removed
+
+
+async def _check_assignable(db: AsyncSession, user_ids: set[int]) -> None:
+    """400 `invalid_assignees` unless every id names an active person (never the built-in GitHub
+    account, D-18). Callers pass only the ids being added (WR-01): an id already on the ticket
+    stays allowed after its user was deactivated, since deactivation keeps assignments and
+    `assignees` replaces the whole list, so a member who changes only themselves sends it back.
+    """
+    if not user_ids:
+        return
+    found = set(
+        (
+            await db.execute(
+                select(User.id).where(
+                    User.id.in_(user_ids), User.is_active.is_(True), User.is_system.is_(False)
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    missing = user_ids - found
+    if missing:
+        raise BadRequestError(
+            "invalid_assignees", f"Invalid or inactive assignees: {sorted(missing)}"
+        )
 
 
 # CR-GAP-01: one statement raises the watermark past both its own value and the highest id in
@@ -158,6 +184,12 @@ async def create_ticket(
     phase_id: int | None = None,
     tz_refs: list[Any] | None = None,
 ) -> Ticket:
+    # D-01/D-13: before any check that writes or takes an id, so a refused create consumes no
+    # ticket id. A plain member may create a ticket only for themselves or for nobody. The rule
+    # comes before the assignees are looked up (IN-01: 403 before 400 for a member naming anyone
+    # else), then every id must name an active person (400 `invalid_assignees`).
+    ensure_assignment_allowed(actor, (), assignees)
+    await _check_assignable(db, set(assignees))
     check_labels(labels)
     await _check_phase_exists(db, phase_id)
     # Before the insert, so a refused list writes no ticket and takes no id (D-10).
@@ -358,7 +390,18 @@ async def update_ticket(
     - `notify=False` writes every event of this call with no Notification rows (the CYCLE_CHANGE
       rule becomes `notify and cycle_reason == "plan"`). It exists for the ТЗ importer's
       `tz_refs`-only patch; every other caller keeps the default.
+    - An `assignees` key is checked first (Phase 8, D-01): a plain member may change only their
+      own assignment; anything else is 403 `forbidden` and nothing is written. A patch without
+      `assignees` (GitHub moves, cycle moves, the ТЗ importer) never runs the check. After the
+      rule, every id the patch adds must name an active, non-system user (400
+      `invalid_assignees`); ids already on the ticket are kept even when deactivated (WR-01).
     """
+    # D-01/D-13: after the adapter loaded the ticket, before any write or ensure_current. Then
+    # only the ids being added must name an active person (WR-01).
+    if "assignees" in patch:
+        current = {a.id for a in (ticket.assignees or [])}
+        ensure_assignment_allowed(actor, current, patch["assignees"] or [])
+        await _check_assignable(db, set(patch["assignees"] or []) - current)
     if "labels" in patch:  # before any write, so a rejected patch leaves nothing behind
         check_labels(patch["labels"], ticket.labels)
     if "phase_id" in patch:  # likewise

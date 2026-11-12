@@ -10,6 +10,7 @@ import {
   MailOutlined,
   MoreOutlined,
   StopOutlined,
+  TeamOutlined,
   UserSwitchOutlined,
 } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
@@ -19,6 +20,7 @@ import {
   useCreateLoginLinkMutation,
   useDeactivateUserMutation,
   useLazyMeQuery,
+  usePatchUserMutation,
   useReactivateUserMutation,
   useResetPasswordMutation,
   useSetUserRoleMutation,
@@ -35,6 +37,7 @@ import { TimeZoneModal } from './TimeZoneModal'
 const { Text } = Typography
 
 const LAST_LEAD = 'The team needs at least one lead. Make someone else a lead first.'
+const STAYS_SUB_LEAD = ' They stay a sub-lead, so they can still assign tickets to other people.'
 
 // The sign-in link refusals read differently from the caller's own account_deactivated line.
 const SIGNIN_LINK_ERRORS: Record<string, string> = {
@@ -57,7 +60,8 @@ interface Reveal {
 /**
  * The lead's controls for one Users row (UI-SPEC §2, §3): reset password (confirm → one-time
  * reveal), copy a one-time sign-in link (confirm → reveal, U22/U23: active teammates other than
- * the caller), make lead / member, deactivate, and reactivate. Every action is open menu → pick →
+ * the caller), make sub-lead / remove sub-lead (08 D-06: active members other than the caller),
+ * make lead / member, deactivate, and reactivate. Every action is open menu → pick →
  * confirm, except Reactivate, GitHub handle, Email and Telegram and Time zone (their own modals,
  * U15/U24/U42: every active user, the lead included). The last active lead cannot be demoted or deactivated here; the
  * server's `last_lead` guard stays authoritative for races.
@@ -71,6 +75,7 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
   const [deactivateUser] = useDeactivateUserMutation()
   const [reactivateUser] = useReactivateUserMutation()
   const [fetchMe] = useLazyMeQuery()
+  const [patchUser] = usePatchUserMutation()
   const [createLoginLink] = useCreateLoginLinkMutation()
   const [reveal, setReveal] = useState<Reveal | null>(null)
   const [revealOpen, setRevealOpen] = useState(false)
@@ -169,8 +174,10 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
             }
           : {
               title: `Make ${name} a member?`,
-              content:
-                "They'll lose access to user management, cycle planning, labels and posting the team report.",
+              // D-11: demotion keeps the sub-lead flag, so the lead hears it before the tag appears.
+              content: `They'll lose access to user management, cycle planning, labels and posting the team report.${
+                user.can_assign ? STAYS_SUB_LEAD : ''
+              }`,
               okText: 'Make member',
             }),
       onOk: run(async () => {
@@ -183,6 +190,31 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
           return
         }
         message.success(role === 'lead' ? `${name} is now a lead` : `${name} is now a member`)
+      }),
+    })
+  }
+
+  // D-06: the lead's one control for the flag. The PATCH carries only `can_assign`; the list
+  // refetches through the Users tag invalidation, so there is no optimistic update.
+  const confirmSubLead = () => {
+    const on = !user.can_assign
+    modal.confirm({
+      ...(on
+        ? {
+            title: `Make ${name} a sub-lead?`,
+            content:
+              "Sub-leads can assign tickets to anyone, like a lead. They can't manage users, cycles, the roadmap, the ТЗ or meetings.",
+            okText: 'Make sub-lead',
+          }
+        : {
+            title: `Remove ${name} as a sub-lead?`,
+            content:
+              "They'll only be able to assign or unassign themselves. Tickets already assigned stay as they are.",
+            okText: 'Remove sub-lead',
+          }),
+      onOk: run(async () => {
+        await patchUser({ userId: user.id, userPatchRequest: { can_assign: !user.can_assign } }).unwrap()
+        message.success(on ? `${name} is now a sub-lead.` : `${name} is no longer a sub-lead.`)
       }),
     })
   }
@@ -232,6 +264,13 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
     disabled: isLead && isLastLead,
   }
 
+  // Only for active members other than you (UI-SPEC §3); never on a lead row or a deactivated one.
+  const subLeadItem = {
+    key: 'sub-lead',
+    icon: <TeamOutlined />,
+    label: user.can_assign ? 'Remove sub-lead' : 'Make sub-lead',
+  }
+
   const githubItem = { key: 'github', icon: <GithubOutlined />, label: 'GitHub handle' }
   // U24: every active user, the lead included.
   const contactItem = { key: 'contact', icon: <MailOutlined />, label: 'Email and Telegram' }
@@ -265,6 +304,7 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
         disabled: creatingLink,
       },
       { key: 'reset', icon: <KeyOutlined />, label: 'Reset password' },
+      ...(isLead ? [] : [subLeadItem]),
       roleItem,
       { type: 'divider' },
       {
@@ -285,6 +325,7 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
     else if (key === 'timezone') setZoneOpen(true)
     else if (key === 'signin-link') confirmSignInLink()
     else if (key === 'reset') confirmReset()
+    else if (key === 'sub-lead') confirmSubLead()
     else if (key === 'role') confirmRole()
     else if (key === 'deactivate') confirmDeactivate()
     else if (key === 'reactivate') void reactivate()

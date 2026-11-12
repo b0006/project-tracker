@@ -4,7 +4,7 @@ import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { authReducer } from '@/entities/User'
+import { authReducer, setUser, type User } from '@/entities/User'
 import type { Ticket } from '@/entities/Ticket'
 import { rtkApi } from '@/shared/api'
 import { TicketList } from './TicketList'
@@ -43,11 +43,12 @@ const ticket = (id: number, over: Partial<Ticket> = {}): Ticket =>
     ...over,
   }) as Ticket
 
-const renderList = (tickets: Ticket[], emptyText?: string) => {
+const renderList = (tickets: Ticket[], emptyText?: string, user?: Partial<User>) => {
   const store = configureStore({
     reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
     middleware: (gDM) => gDM().concat(rtkApi.middleware),
   })
+  if (user) store.dispatch(setUser(user as User))
   const ui = (rows: Ticket[]) => (
     <Provider store={store}>
       <MemoryRouter>
@@ -58,7 +59,7 @@ const renderList = (tickets: Ticket[], emptyText?: string) => {
     </Provider>
   )
   const view = render(ui(tickets))
-  return { rerender: (rows: Ticket[]) => view.rerender(ui(rows)) }
+  return { rerender: (rows: Ticket[]) => view.rerender(ui(rows)), container: view.container }
 }
 
 beforeEach(() => {
@@ -97,6 +98,27 @@ describe('TicketList', () => {
     expect(within(screen.getByText('Ticket 3').closest('tr') as HTMLElement).getByRole('checkbox')).not.toBeChecked()
   })
 
+  it("the bulk bar gets the selected visible rows with their assignees (SUBLEAD-05)", () => {
+    // Max (id 4), a plain member, is on ticket 1 only.
+    const { rerender } = renderList([ticket(1, { assignees: [4] }), ticket(2, { assignees: [5] })], undefined, {
+      id: 4,
+      username: 'max',
+      name: 'Max',
+      role: 'member',
+      can_assign: false,
+      is_active: true,
+      must_change_password: false,
+    })
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select UL-1' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select UL-2' }))
+    expect(screen.getByRole('button', { name: 'Assign me to 1 selected ticket' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Unassign me from 1 selected ticket' })).toBeEnabled()
+    // Ticket 1 left the screen: the bar counts only what is still visible (WR-GAP-01).
+    rerender([ticket(2, { assignees: [5] })])
+    expect(screen.getByRole('button', { name: 'Unassign me from 0 selected tickets' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Assign me to 1 selected ticket' })).toBeEnabled()
+  })
+
   it('names every bulk-selection checkbox after its ticket (G-02-18)', () => {
     renderList([ticket(1), ticket(2)])
     const select1 = screen.getByRole('checkbox', { name: 'Select UL-1' })
@@ -124,6 +146,17 @@ describe('TicketList', () => {
 
     const row2 = screen.getByRole('link', { name: 'Ticket 2' }).closest('tr') as HTMLElement
     expect(within(row2).queryByLabelText(/^Pull request/)).not.toBeInTheDocument()
+  })
+
+  it('scrolls sideways inside its own box, so a 320 px page never does (08-UAT seen in passing)', () => {
+    const { container } = renderList([ticket(1)])
+    const table = container.querySelector('.ant-table-content table') as HTMLElement
+    // The table keeps its columns' width (wider than a phone) and fills wider screens; its own
+    // wrapper scrolls, not the page.
+    expect(table.style.width).toMatch(/^\d+px$/)
+    expect(parseInt(table.style.width, 10)).toBeGreaterThan(320)
+    expect(table).toHaveStyle({ minWidth: '100%' })
+    expect(table.parentElement).toHaveStyle({ overflowX: 'auto' })
   })
 
   it('uses the emptyText it is given', () => {

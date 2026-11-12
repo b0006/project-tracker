@@ -17,6 +17,7 @@ from src.core.db import SessionLocal
 from src.models import WeeklyReport
 from src.services import daily_service
 
+from .conftest import _make_sub_lead
 from .test_reports import NO, _body, _open
 from .test_team_status import DEFAULT_LIMITS, FRIDAY, _rest, _ticket, _travel, _wip_fixture
 
@@ -55,6 +56,8 @@ async def _work(client, auth: dict) -> dict:
 
 
 async def test_this_week_holds_only_my_cycle_tickets_in_group_order(client, alice, bob, login):
+    # Phase 8: assigning someone else needs a sub-lead or a lead (D-01).
+    await _make_sub_lead(alice)
     with _travel(datetime(2026, 11, 9, 9, tzinfo=UTC)):  # Monday
         stuck = await _ticket(alice, "old wip", status="IN_PROGRESS", assignees=(alice,))
     with _travel(FRIDAY):
@@ -111,6 +114,8 @@ async def test_nothing_this_week_is_an_empty_list(client, alice, login):
 
 
 async def test_mentions_wait_until_read_newest_first_for_me_only(client, alice, bob, carol, login):
+    # Phase 8: assigning someone else needs a sub-lead or a lead (D-01).
+    await _make_sub_lead(carol)
     with _travel(FRIDAY - timedelta(days=15)):
         old_tid = await _ticket(carol, "old")
         await _comment(client, await login(client, bob.username), old_tid, "@alice ancient")

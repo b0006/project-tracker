@@ -32,7 +32,15 @@ export {
   useListWatchersQuery,
   useListTicketAttachmentsQuery,
   useSearchTicketsQuery,
+  useReadFreshTickets,
 } from './api/ticketApi'
+export {
+  ASSIGNEES_FORBIDDEN,
+  SELF_ASSIGN_STALE,
+  SELF_ASSIGN_STALE_BULK,
+  withAssignee,
+  withoutAssignee,
+} from './lib/assignees'
 export { TicketKey, TicketKeyLinks } from './ui/TicketKey'
 export { TicketBadges } from './ui/TicketBadges'
 export { TICKET_KEY_PREFIX, formatTicketKey, parseTicketRef } from '@/shared/lib/tickets/ticketKey'

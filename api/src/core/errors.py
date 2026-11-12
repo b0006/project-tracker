@@ -25,7 +25,8 @@ Do not rename them. Codes in use:
 - 400: username_invalid, invalid_current_password, password_too_short, password_matches_username,
   password_reused, cannot_deactivate_self, cannot_reset_self, role_invalid, invalid_delivery (a
   signed GitHub webhook without valid X-GitHub-Delivery / X-GitHub-Event headers or without a
-  JSON object body)
+  JSON object body), invalid_assignees (a ticket's `assignees` adds an id that is unknown,
+  deactivated or the system account; ids already on the ticket are not checked again)
 - 413: payload_too_large (a GitHub webhook body over 5 MB, or a roadmap import document over 2 MB)
 - 429: rate_limited (slowapi's per-client and global limits in `main.py`, and `RateLimitedError`
   for a cap a service counts itself, such as confirmation resends per user)

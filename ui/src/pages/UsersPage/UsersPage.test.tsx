@@ -118,6 +118,36 @@ describe('UsersPage', () => {
     expect(within(rows[1]).getByText('lead').closest('.ant-tag')).toHaveClass('ant-tag-purple')
   })
 
+  describe('Role column (08 UI-SPEC §2)', () => {
+    const SUB_LEAD_TIP = 'A member who can assign tickets to anyone. Only a lead can change this.'
+    const rowFor = (name: string) =>
+      screen.getAllByRole('row').find((r) => within(r).queryByText(name)) as HTMLElement
+
+    it('a member with can_assign shows one outlined purple sub-lead tag with its tooltip, not member', async () => {
+      listState.data = [me, user({ id: 2, name: 'Boris', username: 'boris', role: 'member', can_assign: true })]
+      renderPage()
+      const row = rowFor('Boris')
+      const tag = within(row).getByText('sub-lead').closest('.ant-tag') as HTMLElement
+      expect(tag).toHaveClass('ant-tag-purple')
+      expect(tag).toHaveClass('ant-tag-outlined')
+      expect(within(row).queryByText('member')).not.toBeInTheDocument()
+      fireEvent.mouseEnter(tag)
+      expect(await screen.findByText(SUB_LEAD_TIP)).toBeInTheDocument()
+    })
+
+    it('a lead with can_assign shows only lead', () => {
+      listState.data = [
+        me,
+        user({ id: 2, name: 'Boris', username: 'boris', role: 'lead', can_assign: true }),
+      ]
+      renderPage()
+      const row = rowFor('Boris')
+      expect(within(row).getByText('lead')).toBeInTheDocument()
+      expect(within(row).queryByText('sub-lead')).not.toBeInTheDocument()
+      expect(within(row).queryByText('member')).not.toBeInTheDocument()
+    })
+  })
+
   it('a failed list shows the error Alert with Retry instead of the table', () => {
     listState = { data: undefined, isFetching: false, isError: true }
     renderPage()

@@ -16,6 +16,8 @@ from src.models import Cycle, Ticket, User
 from src.services import cycle_service, report_service, ticket_service
 from src.services.authz import SYSTEM
 
+from .conftest import _make_sub_lead
+
 W46_START = datetime(2026, 11, 8, 21, tzinfo=UTC)
 W46_LAST_SECOND = datetime(2026, 11, 15, 20, 59, 59, tzinfo=UTC)
 W47_START = datetime(2026, 11, 15, 21, tzinfo=UTC)
@@ -139,6 +141,8 @@ async def test_in_review_counts_for_the_assignee_and_done_wins(alice, bob):
 
 
 async def test_planned_order_filters_and_dedup(alice, bob):
+    # Phase 8: assigning someone else needs a sub-lead or a lead (D-01).
+    await _make_sub_lead(alice)
     w46 = await _cycle(TUESDAY_W46)
     me = [alice.id]
     todo_low = await _new(

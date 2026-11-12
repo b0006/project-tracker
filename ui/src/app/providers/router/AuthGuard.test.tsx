@@ -1,11 +1,19 @@
 import { configureStore } from '@reduxjs/toolkit'
+import { setupListeners } from '@reduxjs/toolkit/query'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChangePasswordPage } from '@/pages/ChangePasswordPage'
-import { authReducer, passwordChangeRequired, selectIsLead, setUser, type User } from '@/entities/User'
+import {
+  authReducer,
+  passwordChangeRequired,
+  selectCanAssignOthers,
+  selectIsLead,
+  setUser,
+  type User,
+} from '@/entities/User'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { getRouteChangePassword } from '@/shared/const/router'
 import { AuthGuard } from './AuthGuard'
@@ -199,6 +207,55 @@ describe('AuthGuard keeps me current for the whole session (CR-UI-02)', () => {
     await waitFor(() => expect(selectIsLead(store.getState())).toBe(false))
     expect(await screen.findByText('Leads only')).toBeInTheDocument()
     expect(screen.queryByText('Users page')).not.toBeInTheDocument()
+  })
+})
+
+describe('AuthGuard refetches me on focus and reconnect (08 IN-06)', () => {
+  const fetchMock = vi.fn()
+  let unsubscribe: (() => void) | undefined
+
+  beforeEach(() => {
+    fetchMock.mockReset()
+    vi.stubGlobal('fetch', fetchMock)
+  })
+
+  afterEach(() => {
+    unsubscribe?.()
+    unsubscribe = undefined
+    vi.unstubAllGlobals()
+    clearAccessToken()
+  })
+
+  it('a member made a sub-lead while the tab was away gets the sub-lead controls back on focus, with no polling', async () => {
+    let canAssign = false
+    fetchMock.mockImplementation(async (...call: unknown[]) => {
+      if (urlOf(call).endsWith('/auth/me')) return json(200, user({ can_assign: canAssign }))
+      return json(404, { detail: 'unexpected', code: 'not_found' })
+    })
+    setAccessToken(fakeJwt())
+    const store = makeStore(user())
+    // The app's store sets up the focus and reconnect listeners the same way.
+    unsubscribe = setupListeners(store.dispatch)
+    renderAt('/board', store)
+    const meCalls = () => fetchMock.mock.calls.filter((c) => urlOf(c).endsWith('/auth/me')).length
+    await waitFor(() => expect(meCalls()).toBe(1))
+    expect(selectCanAssignOthers(store.getState())).toBe(false)
+
+    // The lead turns the flag on; nothing refused this member, so only a focus can tell them.
+    canAssign = true
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    await waitFor(() => expect(meCalls()).toBe(2))
+    await waitFor(() => expect(selectCanAssignOthers(store.getState())).toBe(true))
+
+    // And back off after a dropped connection comes back.
+    canAssign = false
+    act(() => {
+      window.dispatchEvent(new Event('online'))
+    })
+    await waitFor(() => expect(meCalls()).toBe(3))
+    await waitFor(() => expect(selectCanAssignOthers(store.getState())).toBe(false))
   })
 })
 

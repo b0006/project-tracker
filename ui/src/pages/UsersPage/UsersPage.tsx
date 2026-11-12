@@ -7,6 +7,7 @@ import { useSearchParams } from 'react-router-dom'
 import {
   RoleTag,
   isLeadUser,
+  isSubLead,
   isValidTelegram,
   selectUser,
   useListUsersQuery,
@@ -26,6 +27,7 @@ const NOT_SEEN_YET =
   "GitHub hasn't sent any activity from this handle yet. The account is matched by GitHub's numeric id the first time it shows up, so check the spelling if this stays."
 const UNCONFIRMED_TIP = 'Not confirmed yet. Signing in with an email link sent to it confirms it.'
 const LINKED_TIP = "Gets Telegram messages from the tracker's bot."
+const SUB_LEAD_TIP = 'A member who can assign tickets to anyone. Only a lead can change this.'
 const SYSTEM_FOOTNOTE =
   "Work from GitHub accounts that aren't mapped to anyone is credited to the built-in GitHub account. It can't log in and isn't listed here."
 const ONBOARDING_HINT =
@@ -252,7 +254,18 @@ export const UsersPage = () => {
       key: 'role',
       title: 'Role',
       width: 96,
-      render: (_, u) => <RoleTag isLead={isLeadUser(u)} />,
+      // One tag per row: lead / sub-lead / member. Only here does sub-lead explain itself (UI-SPEC §2);
+      // the span takes the Tooltip's hover handlers, which RoleTag does not forward.
+      render: (_, u) => {
+        const tag = <RoleTag isLead={isLeadUser(u)} subLead={isSubLead(u)} />
+        return isSubLead(u) ? (
+          <Tooltip title={SUB_LEAD_TIP}>
+            <span>{tag}</span>
+          </Tooltip>
+        ) : (
+          tag
+        )
+      },
     },
     {
       key: 'status',

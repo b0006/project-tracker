@@ -59,9 +59,10 @@ _GITHUB_LOGIN_INVALID = (
 _GITHUB_LOGIN_TAKEN = "Another account already has this GitHub handle."
 _INVITE_NEEDS_HANDLE = "Add a GitHub handle to send an org invite."
 
-# Request keys that touch a GitHub identity: lead-only, even on the caller's own account (D-19,
-# T-04-38). A member who could set their own handle could claim someone else's pull requests.
-GITHUB_IDENTITY_KEYS = ("github_login", "send_invite")
+# Request keys that need a lead, even on the caller's own account. The GitHub identity (D-19,
+# T-04-38): a member who could set their own handle could claim someone else's pull requests.
+# The sub-lead flag (Phase 8, D-06a): only the lead makes or unmakes a sub-lead, never the user.
+LEAD_ONLY_KEYS = ("github_login", "send_invite", "can_assign")
 
 # Contact fields (D-01, D-02, Phase 5.1). Email: a syntax check without deliverability (no DNS),
 # ASCII only so SQLite's ASCII `lower()` and `uq_users_email_lower` agree (T-05.1-14), at most 320
@@ -542,9 +543,15 @@ async def update_profile(
     `timezone` (Phase 7, D-03) is a self-or-lead field, checked after authorization and the
     lookup: `timezones.stored` turns null or the team zone into NULL (the team default) and
     refuses any other name outside the accepted set with 422 `invalid_timezone`, before anything
-    is saved. An effective change logs one INFO audit line with the two ids only (A10)."""
+    is saved. An effective change logs one INFO audit line with the two ids only (A10).
+
+    `can_assign` (Phase 8, D-06/D-06a), the sub-lead flag, is lead-only even on the caller's own
+    account, so a member or a sub-lead gets `forbidden` before the lookup and nothing changes;
+    `_refuse_system` already answers 409 `system_user` for the GitHub account. An effective change
+    logs one INFO audit line with the target id, the new value and the actor id. A role change
+    (`set_role`) leaves the flag as it is (D-11)."""
     changes = {key: value for key, value in changes.items() if key != "current_password"}
-    if actor.id != user_id or any(key in changes for key in GITHUB_IDENTITY_KEYS):
+    if actor.id != user_id or any(key in changes for key in LEAD_ONLY_KEYS):
         require_lead(actor)
     target = await db.get(User, user_id)
     if target is None:
@@ -575,6 +582,7 @@ async def update_profile(
     now = datetime.now(UTC)
     email_changed = False
     zone_changed = False
+    flag_changed = False
     try:
         # WR-13: a savepoint, never db.rollback() (see create_user). Opened BEFORE any change:
         # begin_nested() first flushes pending work, and a unique violation raised by that flush
@@ -604,6 +612,9 @@ async def update_profile(
             if "timezone" in changes and new_zone != target.timezone:
                 target.timezone = new_zone
                 zone_changed = True
+            if "can_assign" in changes and bool(changes["can_assign"]) != target.can_assign:
+                target.can_assign = bool(changes["can_assign"])
+                flag_changed = True
             if changes.get("send_invite") and target.github_login is None:
                 raise UnprocessableError("github_login_invalid", _INVITE_NEEDS_HANDLE)
             await db.flush()
@@ -611,6 +622,8 @@ async def update_profile(
         raise _conflict_from(exc) from exc
     if zone_changed:
         log.info("user %s time zone changed by %s", target.id, actor.id)
+    if flag_changed:
+        log.info("user %s can_assign set to %s by %s", target.id, target.can_assign, actor.id)
     if email_changed and actor.id == target.id and target.email is not None:
         await auth_link_service.issue_verify_link(db, user=target, now=now)
     return target

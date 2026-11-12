@@ -303,16 +303,19 @@ async def test_users_list_never_shows_it_and_detail_is_404(
     assert r.status_code == 200, r.text
 
 
-async def test_it_cannot_be_assigned_on_rest(client: AsyncClient, system_user, member_auth):
+async def test_it_cannot_be_assigned_on_rest(
+    client: AsyncClient, system_user, member_auth, lead_auth
+):
+    # A lead passes the assignment rule, so the assignee check answers (a member is 403 first).
     unknown = await client.post(
         "/api/v1/tickets",
         json={"title": "t", "area": "FRONTEND", "assignees": [999_999]},
-        headers=member_auth,
+        headers=lead_auth,
     )
     r = await client.post(
         "/api/v1/tickets",
         json={"title": "t", "area": "FRONTEND", "assignees": [system_user.id]},
-        headers=member_auth,
+        headers=lead_auth,
     )
     assert r.status_code == unknown.status_code == 400, r.text
     assert str(system_user.id) in r.json()["detail"]
@@ -322,15 +325,22 @@ async def test_it_cannot_be_assigned_on_rest(client: AsyncClient, system_user, m
     )
     assert r.status_code == 201, r.text
     tid = r.json()["id"]
+    # A plain member adding anyone else is refused by the assignment rule first (Phase 8, D-13);
+    # a lead, who passes the rule, gets the 400 for the system account.
     r = await client.patch(
         f"/api/v1/tickets/{tid}", json={"assignees": [system_user.id]}, headers=member_auth
     )
+    assert r.status_code == 403, r.text
+    r = await client.patch(
+        f"/api/v1/tickets/{tid}", json={"assignees": [system_user.id]}, headers=lead_auth
+    )
     assert r.status_code == 400, r.text
+    assert str(system_user.id) in r.json()["detail"]
     r = await client.get(f"/api/v1/tickets/{tid}", headers=member_auth)
     assert r.json()["assignees"] == []
 
 
-async def test_mcp_never_resolves_it(system_user, alice, bob, as_user):
+async def test_mcp_never_resolves_it(system_user, alice, bob, as_user, mk_user):
     as_user(alice)
     me = await m.whoami()
     assert {u["username"] for u in me["teammates"]} == {"alice", "bob"}
@@ -339,6 +349,9 @@ async def test_mcp_never_resolves_it(system_user, alice, bob, as_user):
             await m.list_tickets(assignee=name)
         assert f"Unknown user '{name}'" in str(exc.value)
         assert "github" not in str(exc.value).split("Valid usernames:")[1]
+    # A lead passes the assignment rule (IN-01: a plain member hears `forbidden` first) and then
+    # learns the name is unknown.
+    as_user(await mk_user("boss", "Boss", role="lead"))
     with pytest.raises(m.ToolError, match="Unknown user 'github'"):
         await m.create_ticket(title="t", area="FRONTEND", assignees=["github"])
 

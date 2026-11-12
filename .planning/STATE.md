@@ -1,19 +1,18 @@
 ---
 gsd_state_version: "1.0"
-current_phase: "7"
-current_phase_name: Meeting Calendar and Time Zones
+current_phase: 8
 status: complete
-stopped_at: Phase 7 complete on release 20261110-114314-6c1afadd (UAT 12 pass, 5 skipped by the lead)
-last_updated: "2026-11-10T18:50:00.000Z"
+stopped_at: Phase 8 complete — all phases complete
+last_updated: "2026-11-12T22:17:37.154Z"
+state_head: 3f9aa50073aae3cf9a2f90389b85d9b1fe141c3d
+progress:
+  total_phases: 12
+  completed_phases: 12
+  total_plans: 161
+  completed_plans: 161
+  percent: 100
 last_activity: 2026-11-10
 last_activity_desc: Phase 7 (Meeting Calendar and Time Zones) complete — deployed in release 20261110-114314-6c1afadd and verified (production public checks + signed-in walk-through on a local copy of the same commit)
-state_head: 3c300b5bf0eb2dbeeb07a407540a008e651b43af
-progress:
-  total_phases: 11
-  completed_phases: 11
-  total_plans: 147
-  completed_plans: 147
-  percent: 100
 ---
 
 # Project State
@@ -27,7 +26,7 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 
 ## Current Position
 
-Phase: 7 (Meeting Calendar and Time Zones) — complete 2026-11-10 (Lane 7): release 20261110-114314-6c1afadd (main 6c1afadd), UAT 12 pass / 5 skipped by the lead (07-UAT.md)
+Phase: 8
 
 Phase 7 (complete 2026-11-10):
 - 20 plans / 20 serial waves on `lane-7/calendar`; rebased onto main 38cfbc99 (no renumber needed): migration `0020_calendar` (users timezone + 3 meeting switches; meetings, meeting_attendees, meeting_exceptions, meeting_rsvps, meeting_occurrence_notes, append-only meeting_changes, meeting_notify_cursors, meeting_notices ledger, calendar_feeds; notifications rebuilt with the five meeting reasons, meeting_id, payload_json; outbound_telegram expires_at + quiet_bypass), ADR 0025 (MCP cap 37; + `upcoming_meetings`), MCP 37/37; ARCHITECTURE flows 27–29, rules 31–33
@@ -98,7 +97,7 @@ Decided 2026-11-08 (lead): phases 5.1–5.4 inserted (5.1 = sign-in and registra
 
 **Velocity:**
 
-- Total plans completed: 47
+- Total plans completed: 52
 - Average duration: -
 - Total execution time: 0.0 hours
 
@@ -110,6 +109,7 @@ Decided 2026-11-08 (lead): phases 5.1–5.4 inserted (5.1 = sign-in and registra
 | 2 | 7 | - | - |
 | 3 | 7 | - | - |
 | 4 | 24 | - | - |
+| 8 | 5 | - | - |
 
 **Recent Trend:**
 
@@ -168,8 +168,17 @@ Decided 2026-11-08 (lead): phases 5.1–5.4 inserted (5.1 = sign-in and registra
 | Phase 04 P22 | 12 min | 2 tasks | 13 files |
 | Phase 04 P23 | 8 min | 2 tasks | 10 files |
 | Phase 04 P24 | 9min | 2 tasks | 10 files |
+| Phase 08 P01 | 20min | 3 tasks | 25 files |
+| Phase 8 P02 | 15min | 3 tasks | 9 files |
+| Phase 08 P03 | 14min | 2 tasks | 13 files |
+| Phase 08 P04 | 15min | 3 tasks | 11 files |
+| Phase 08 P05 | 12min | 2 tasks | 8 files |
 
 ## Accumulated Context
+
+### Roadmap Evolution
+
+- Phase 8 added (2026-11-12): Sub-lead Ticket Assignment, a lead-set per-user `can_assign` flag for the FE/BE sub-leads (not planned yet)
 
 ### Decisions
 
@@ -337,6 +346,17 @@ Recent decisions affecting current work:
 - [Phase 04]: 04-24: _docs/MIGRATIONS.md is English, updated in English; SkuTickr-era ops sections left alone
 
 - [Phase 4 close]: Deployed release 20261108-042812-42b4405 (pre-deploy snapshot at 0011; migrate ran as its own step before `up`; production now at alembic 0012; worker container healthy, heartbeat + friday_drafts catch-up for 2026-W45). 24 plans in 17 waves (8 planned, split after plan-checker scope blocker); code review 4 lanes + R2: 1/1 critical, 27/27 warning fixed; 04-SECURITY 58 threats, threats_open 0 (2 accepted); 04-VERIFICATION passed 150/150 (re-verified after UI-audit fixes); UAT 18/18 with live GitHub deliveries in production (sandbox repo hook, now deleted; sandbox archived); UI audit 21/24 (top 3 fixed). MCP surface is 25 tools. Next migration 0013. Tests: api 2002 (+3 load), ui 937. No GitHub hook is live and no GITHUB_TOKEN is on the box (least privilege) — see Blockers.
+- [Phase 08]: 08-01: ensure_assignment_allowed compares sets minus the actor; first statement of create_ticket (no id consumed) and of update_ticket when 'assignees' is in the patch
+- [Phase 08]: 08-01: tests grant the sub-lead flag opt-in via conftest _make_sub_lead(user); conftest defaults stay plain members
+- [Phase 8]: Phase 8 08-02: LEAD_ONLY_KEYS (github_login, send_invite, can_assign) forces require_lead before the lookup on any row, own included; the flag write sits in the profile savepoint with an ids-only audit line
+- [Phase 8]: Phase 8 08-02: whoami me.can_assign_others uses authz.can_assign_others(me), the same predicate as the service rule; teammates stay {id, username, name}
+- [Phase 8]: Phase 8 08-03: canAssignOthers = is_active && (lead || can_assign === true); isSubLead = !lead && can_assign === true (display only); a missing can_assign counts as false. Components ask selectCanAssignOthers / isSubLead, never can_assign
+- [Phase 8]: Phase 8 08-03: the sub-lead toggle is one Users row item (active, non-lead, non-self rows) sending PATCH /users/{id} {can_assign: !user.can_assign}; no optimistic update, the Users tag invalidation refetches
+- [Phase 08]: Phase 8 08-04: ASSIGNEES_FORBIDDEN plus withAssignee/withoutAssignee live in entities/Ticket, shared by the sidebar, New ticket and the bulk bar (no feature-to-feature import)
+- [Phase 08]: Phase 8 08-04: a member's assignee write is always the cached list plus or minus only the viewer; the bulk member path skips tickets with nothing to change
+- [Phase 08]: Phase 8 08-04: every bulk patch catches failures (selection kept, onDone skipped); any assignee forbidden toasts ASSIGNEES_FORBIDDEN and rereads /auth/me once via useLazyMeQuery
+- [Phase 08]: Phase 8 08-05: ADR 0026 amends ADR 0010 (two roles, no catalog, plus one lead-set capability flag); 0010 stays accepted and unedited
+- [Phase 08]: Phase 8 08-05: the assignment check is the one row-dependent exception to authorization-before-existence (404 before 403), recorded in ADR 0026, ARCHITECTURE rule 2/34 and CLAUDE.md
 
 ### Pending Todos
 
@@ -361,6 +381,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-08T14:48:16.615Z
-Stopped at: Phase 5.1 executed and verified on lane-a, merging origin/main (Phase 5) and deploying
-Resume file: .planning/phases/05.1-sign-in-and-registration-inserted/05.1-21-SUMMARY.md
+Last session: 2026-11-12T19:04:16.610Z
+Stopped at: Phase 8 complete — all phases complete
+Resume file: None

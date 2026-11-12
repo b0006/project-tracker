@@ -15,6 +15,10 @@ EMAIL_FIELD_MAX = 400
 
 
 class UserCreateRequest(BaseModel):
+    # Unknown keys are a 422, like UserPatchRequest: `can_assign` in particular is not taken here
+    # (D-12, new accounts are plain members), and a script that sends it learns so (IN-03).
+    model_config = {"extra": "forbid"}
+
     # The new-username rule (2-32 of [A-Za-z0-9._-]) is checked in user_service so the client
     # gets the `username_invalid` code, including for an empty or blank name (no min_length here).
     # No password: the server generates a temporary one (D-10).
@@ -81,6 +85,9 @@ class UserPatchRequest(BaseModel):
     # default, as does the team zone itself. The cap is a loose bound so the service answers the
     # stable `invalid_timezone` (core/timezones.normalise_zone) instead of a 422 schema error.
     timezone: str | None = Field(default=None, max_length=200)
+    # Lead only, even on your own account (Phase 8, D-06a): the sub-lead flag. Optional but not
+    # nullable (the TicketPatch style): absent leaves it, an explicit null is a 422.
+    can_assign: bool = Field(default=None)
     # The proof a change of your OWN email needs (D-03). Checked, never stored.
     current_password: str | None = Field(default=None, min_length=1, max_length=200)
 

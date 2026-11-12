@@ -21,6 +21,7 @@ import { useSelector } from 'react-redux'
 import { useLocation } from 'react-router-dom'
 import {
   isLeadUser,
+  isSubLead,
   LINK_SESSION_ENDED,
   RoleTag,
   selectUser,
@@ -333,7 +334,7 @@ export const SettingsPage = () => {
         {me && (
           <Space size={8} align="center" wrap style={{ marginBottom: 16 }}>
             <Text strong>Role:</Text>
-            <RoleTag isLead={isLeadUser(me)} />
+            <RoleTag isLead={isLeadUser(me)} subLead={isSubLead(me)} />
             <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
               Roles are managed by a lead on the Users page.
             </Text>

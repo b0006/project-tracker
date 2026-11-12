@@ -1,6 +1,9 @@
 """D-09 authorization matrix: every lead-only operation refuses a member the same way on REST
 (403 `forbidden`) and MCP (ToolError `(code: forbidden)`), plus the last-lead guard (D-03) on
 REST, MCP and the CLI recovery command (D-04), and the no-session-bump rule for roles (D-16).
+Phase 8: a sub-lead is refused every lead-only operation too, the sub-lead flag itself included
+(D-06a), and the assignment rule holds the same on REST create, patch, bulk and MCP create_ticket /
+update_ticket for a member, a sub-lead, a lead and SYSTEM (D-01, D-05, D-08).
 """
 
 from __future__ import annotations
@@ -10,13 +13,17 @@ from pathlib import Path
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import func, select
 
 from src import mcp_server as m
 from src.core.config import settings
 from src.core.db import SessionLocal
-from src.models import User
+from src.models import Ticket, User
+from src.services import ticket_service
+from src.services.authz import SYSTEM
 
 from .test_cli import _cli, _row, _run
+from .test_cycles import THURSDAY_W46, _seed, _travel
 
 MISSING_ID = 999_999
 
@@ -30,6 +37,8 @@ LEAD_ONLY_REST: list[tuple[str, str, dict | None]] = [
     ("POST", "/api/v1/users/{other}/reactivate", None),
     ("PATCH", "/api/v1/users/{other}/role", {"role": "lead"}),
     ("PATCH", "/api/v1/users/{other}", {"name": "x"}),
+    # The sub-lead flag (Phase 8, D-06): only a lead makes or unmakes a sub-lead.
+    ("PATCH", "/api/v1/users/{other}", {"can_assign": True}),
     # A preview: the lead case must be valid (< 400) and write nothing.
     ("POST", "/api/v1/cycles/current/close", {"confirm": False}),
     ("POST", "/api/v1/cycles/current/plan", {"add": [], "remove": [], "apply": False}),
@@ -516,3 +525,394 @@ async def test_member_gets_403_on_team_settings_even_with_a_bad_body(
         )
         assert r.status_code == 403, (raw, r.text)
         assert r.json()["code"] == "forbidden"
+
+
+# ── Sub-leads (Phase 8, D-06a): nothing lead-only beyond assignment ──────────
+
+
+@pytest.mark.parametrize("case", LEAD_ONLY_REST, ids=_rest_id)
+async def test_sub_lead_is_forbidden_on_rest(client: AsyncClient, sub_lead_auth, other, case):
+    method, path, body = case
+    r = await client.request(method, path.format(other=other.id), json=body, headers=sub_lead_auth)
+    assert r.status_code == 403, r.text
+    assert r.json()["code"] == "forbidden"
+
+
+@pytest.mark.parametrize("case", LEAD_ONLY_REST_BY_ID, ids=lambda c: f"{c[0]} {c[1]}")
+async def test_sub_lead_is_forbidden_on_rest_by_id(client: AsyncClient, sub_lead_auth, case):
+    method, path, body, _code = case
+    r = await client.request(method, path.format(id=MISSING_ID), json=body, headers=sub_lead_auth)
+    assert r.status_code == 403, r.text
+    assert r.json()["code"] == "forbidden"
+
+
+@pytest.mark.parametrize("case", LEAD_ONLY_MCP, ids=_mcp_id)
+async def test_sub_lead_is_forbidden_on_mcp(as_user, sub_lead, other, case):
+    tool, args = case
+    as_user(sub_lead)
+    with pytest.raises(Exception, match=re.escape("(code: forbidden)")):
+        await m.mcp.call_tool(tool, _fill(args, other.username))
+
+
+@pytest.mark.parametrize(("actor_name", "flag"), [("member", True), ("sub_lead", False)])
+async def test_nobody_but_a_lead_sets_their_own_sub_lead_flag(
+    client: AsyncClient, actors, actor_name, flag
+):
+    """D-06/D-06a on the caller's own row, the real escalation path (IN-08): `PATCH
+    /users/{other}` above is refused for anyone not editing themselves, so only this case fails
+    if `can_assign` ever leaves `LEAD_ONLY_KEYS`. A member cannot grant it, a sub-lead cannot drop
+    it."""
+    actor, auth = actors[actor_name]
+    r = await client.patch(f"/api/v1/users/{actor.id}", json={"can_assign": flag}, headers=auth)
+    assert r.status_code == 403, r.text
+    assert r.json()["code"] == "forbidden"
+    async with SessionLocal() as db:
+        u = await db.get(User, actor.id)
+        assert u is not None
+        assert u.can_assign is (not flag)
+
+
+async def test_sub_lead_cannot_change_their_own_role(
+    client: AsyncClient, as_user, sub_lead, sub_lead_auth
+):
+    r = await client.patch(
+        f"/api/v1/users/{sub_lead.id}/role", json={"role": "lead"}, headers=sub_lead_auth
+    )
+    assert r.status_code == 403, r.text
+    assert r.json()["code"] == "forbidden"
+    as_user(sub_lead)
+    with pytest.raises(m.ToolError, match=re.escape("(code: forbidden)")):
+        await m.set_user_role(username=sub_lead.username, role="lead")
+    assert await _role_of(sub_lead.id) == "member"
+
+
+# ── Assignment rule (Phase 8, D-01, D-08) ────────────────────────────────────
+#
+# Each case: a surface, an acting user and a shape. The lead files the starting ticket with the
+# assignees the shape needs ("A" = the actor, "O" = another member), then the actor sends the
+# shape. A plain member is refused exactly when someone else's assignment changes; a sub-lead
+# and a lead are allowed every shape. REST bodies carry ids, MCP arguments usernames ("me").
+
+ACTORS = ("member", "sub_lead", "lead")
+UPDATE_SURFACES = ("rest_patch", "rest_bulk", "mcp_update")
+CREATE_SURFACES = ("rest_create", "mcp_create")
+
+# shape: (starting assignees, sent assignees or None for a non-assignee edit, member refused?)
+UPDATE_SHAPES: dict[str, tuple[list[str], list[str] | None, bool]] = {
+    "assign_other": ([], ["O"], True),
+    "unassign_other": (["O"], [], True),
+    "self_assign_with_other_present": (["O"], ["O", "A"], False),
+    "self_unassign_with_other_present": (["A", "O"], ["O"], False),
+    "equal_set_reordered": (["A", "O"], ["O", "A"], False),
+    "non_assignee_edit": (["O"], None, False),
+}
+# create shapes: (sent assignees, member refused?)
+CREATE_SHAPES: dict[str, tuple[list[str], bool]] = {
+    "assign_other": (["O"], True),
+    "self_assign": (["A"], False),
+    "none": ([], False),
+}
+
+ASSIGNMENT_CASES = [
+    (surface, actor, shape)
+    for surface in UPDATE_SURFACES
+    for actor in ACTORS
+    for shape in UPDATE_SHAPES
+] + [
+    (surface, actor, shape)
+    for surface in CREATE_SURFACES
+    for actor in ACTORS
+    for shape in CREATE_SHAPES
+]
+
+
+@pytest.fixture
+async def actors(member, member_auth, sub_lead, sub_lead_auth, lead, lead_auth) -> dict:
+    return {
+        "member": (member, member_auth),
+        "sub_lead": (sub_lead, sub_lead_auth),
+        "lead": (lead, lead_auth),
+    }
+
+
+def _ids(marks: list[str], actor: User, other: User) -> list[int]:
+    return [actor.id if x == "A" else other.id for x in marks]
+
+
+def _names(marks: list[str], other: User) -> list[str]:
+    return ["me" if x == "A" else other.username for x in marks]
+
+
+async def _start_ticket(client: AsyncClient, lead_auth: dict, assignees: list[int]) -> int:
+    body = {"title": "Assignment rule", "area": "BACKEND", "assignees": assignees}
+    r = await client.post("/api/v1/tickets", json=body, headers=lead_auth)
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+async def _assignees_of(ticket_id: int) -> set[int]:
+    async with SessionLocal() as db:
+        t = await db.get(Ticket, ticket_id)
+        assert t is not None
+        return {a.id for a in t.assignees}
+
+
+async def _ticket_total() -> int:
+    async with SessionLocal() as db:
+        return int(await db.scalar(select(func.count()).select_from(Ticket)) or 0)
+
+
+async def _apply_shape(
+    client: AsyncClient,
+    as_user,
+    surface: str,
+    actor: User,
+    auth: dict,
+    tid: int,
+    sent: list[str] | None,
+    other: User,
+) -> bool:
+    """Send the shape through the surface; True when it was allowed, False when refused with
+    `forbidden` (any other failure fails the test)."""
+    if surface == "mcp_update":
+        as_user(actor)
+        args: dict = {"ticket": tid}
+        if sent is None:
+            args["title"] = "Edited"
+        else:
+            args["assignees"] = _names(sent, other)
+        try:
+            await m.update_ticket(**args)
+        except m.ToolError as e:
+            assert "(code: forbidden)" in str(e), str(e)
+            return False
+        return True
+    patch: dict = {"title": "Edited"} if sent is None else {"assignees": _ids(sent, actor, other)}
+    if surface == "rest_patch":
+        r = await client.patch(f"/api/v1/tickets/{tid}", json=patch, headers=auth)
+    else:
+        body = {"items": [{"id": tid, **patch}]}
+        r = await client.patch("/api/v1/tickets/bulk", json=body, headers=auth)
+    if r.status_code == 403:
+        assert r.json()["code"] == "forbidden", r.text
+        return False
+    assert r.status_code < 400, r.text
+    if surface == "rest_bulk":
+        assert r.json() == {"updated": 1, "not_found": []}
+    return True
+
+
+@pytest.mark.parametrize(("surface", "actor_name", "shape"), ASSIGNMENT_CASES, ids=lambda v: str(v))
+async def test_assignment_rule(
+    client: AsyncClient, as_user, actors, lead_auth, other, surface, actor_name, shape
+):
+    actor, auth = actors[actor_name]
+    if surface in CREATE_SURFACES:
+        sent, member_refused = CREATE_SHAPES[shape]
+        refused_expected = member_refused and actor_name == "member"
+        count = await _ticket_total()
+        if surface == "rest_create":
+            body = {"title": "Rule", "area": "BACKEND", "assignees": _ids(sent, actor, other)}
+            r = await client.post("/api/v1/tickets", json=body, headers=auth)
+            if refused_expected:
+                assert r.status_code == 403, r.text
+                assert r.json()["code"] == "forbidden"
+            else:
+                assert r.status_code == 201, r.text
+                tid = r.json()["id"]
+        else:
+            as_user(actor)
+            args = {"title": "Rule", "area": "BACKEND", "assignees": _names(sent, other)}
+            if refused_expected:
+                with pytest.raises(m.ToolError, match=re.escape("(code: forbidden)")):
+                    await m.create_ticket(**args)
+            else:
+                tid = int((await m.create_ticket(**args))["key"].removeprefix("UL-"))
+        if refused_expected:
+            assert await _ticket_total() == count  # nothing created
+        else:
+            assert await _assignees_of(tid) == set(_ids(sent, actor, other))
+        return
+
+    start, sent, member_refused = UPDATE_SHAPES[shape]
+    refused_expected = member_refused and actor_name == "member"
+    tid = await _start_ticket(client, lead_auth, _ids(start, actor, other))
+    allowed = await _apply_shape(client, as_user, surface, actor, auth, tid, sent, other)
+    assert allowed is not refused_expected
+    expected = start if refused_expected or sent is None else sent
+    assert await _assignees_of(tid) == set(_ids(expected, actor, other))
+
+
+# ── A deactivated co-assignee (WR-01) ─────────────────────────────────────────
+#
+# Deactivating someone leaves their assignments in place, and `assignees` replaces the whole
+# list, so a member who changes only themselves sends the deactivated person back. Only the ids
+# being added must name an active person; an id already on the ticket stays allowed. "O" is
+# the deactivated person here.
+
+INACTIVE_KEEP_SHAPES: dict[str, tuple[list[str], list[str]]] = {
+    "self_unassign_with_inactive_other": (["A", "O"], ["O"]),
+    "self_assign_onto_inactive_other": (["O"], ["O", "A"]),
+}
+
+
+async def _deactivate(user: User) -> None:
+    async with SessionLocal() as db:
+        u = await db.get(User, user.id)
+        assert u is not None
+        u.is_active = False
+        await db.commit()
+
+
+@pytest.mark.parametrize("shape", list(INACTIVE_KEEP_SHAPES))
+@pytest.mark.parametrize("actor_name", ("member", "lead"))
+@pytest.mark.parametrize("surface", UPDATE_SURFACES)
+async def test_a_deactivated_co_assignee_never_blocks_a_self_change(
+    client: AsyncClient, as_user, actors, lead_auth, other, surface, actor_name, shape
+):
+    actor, auth = actors[actor_name]
+    start, sent = INACTIVE_KEEP_SHAPES[shape]
+    tid = await _start_ticket(client, lead_auth, _ids(start, actor, other))
+    await _deactivate(other)
+    assert await _apply_shape(client, as_user, surface, actor, auth, tid, sent, other)
+    assert await _assignees_of(tid) == set(_ids(sent, actor, other))
+
+
+@pytest.mark.parametrize("surface", UPDATE_SURFACES + CREATE_SURFACES)
+async def test_a_deactivated_person_still_cannot_be_added(
+    client: AsyncClient, as_user, lead, lead_auth, other, surface
+):
+    """Only an id already on the ticket is let through: adding a deactivated person is refused
+    as before (REST 400 "Invalid or inactive assignees", MCP "Unknown user")."""
+    tid = await _start_ticket(client, lead_auth, [])
+    await _deactivate(other)
+    count = await _ticket_total()
+    if surface in ("mcp_update", "mcp_create"):
+        as_user(lead)
+        with pytest.raises(m.ToolError, match=re.escape(f"Unknown user '{other.username}'")):
+            if surface == "mcp_update":
+                await m.update_ticket(ticket=tid, assignees=["me", other.username])
+            else:
+                await m.create_ticket(title="t", area="BACKEND", assignees=[other.username])
+    else:
+        ids = [lead.id, other.id]
+        if surface == "rest_patch":
+            r = await client.patch(
+                f"/api/v1/tickets/{tid}", json={"assignees": ids}, headers=lead_auth
+            )
+        elif surface == "rest_bulk":
+            body = {"items": [{"id": tid, "assignees": ids}]}
+            r = await client.patch("/api/v1/tickets/bulk", json=body, headers=lead_auth)
+        else:
+            body = {"title": "t", "area": "BACKEND", "assignees": ids}
+            r = await client.post("/api/v1/tickets", json=body, headers=lead_auth)
+        assert r.status_code == 400, r.text
+        assert r.json()["detail"] == f"Invalid or inactive assignees: [{other.id}]"
+    assert await _assignees_of(tid) == set()
+    assert await _ticket_total() == count
+
+
+async def test_create_checks_the_rule_before_the_assignees_exist(
+    client: AsyncClient, member_auth, lead_auth, other
+):
+    """IN-01: create runs the assignment rule first, so a plain member naming anyone else is 403
+    whether or not that id names an active person; only a caller who passes the rule hears 400."""
+    await _deactivate(other)
+    count = await _ticket_total()
+    for ids in ([MISSING_ID], [other.id]):
+        body = {"title": "t", "area": "BACKEND", "assignees": ids}
+        r = await client.post("/api/v1/tickets", json=body, headers=member_auth)
+        assert r.status_code == 403, r.text
+        assert r.json()["code"] == "forbidden"
+        r = await client.post("/api/v1/tickets", json=body, headers=lead_auth)
+        assert r.status_code == 400, r.text
+        assert r.json()["detail"] == f"Invalid or inactive assignees: {ids}"
+    assert await _ticket_total() == count
+
+
+@pytest.mark.parametrize("tool", ("create", "update"))
+@pytest.mark.parametrize("who", ("unknown", "deactivated"))
+async def test_mcp_checks_the_rule_before_the_usernames_exist(
+    client: AsyncClient, as_user, member, lead, lead_auth, other, tool, who
+):
+    """IN-01 on MCP: a plain member naming someone else gets `forbidden` whether or not the name
+    is a known, active person; only a caller who passes the rule (a lead) hears "Unknown user",
+    with the valid usernames and a code. The rule itself runs only in `ticket_service`."""
+    tid = await _start_ticket(client, lead_auth, [])
+    await _deactivate(other)
+    name = "nobody-by-that-name" if who == "unknown" else other.username
+    count = await _ticket_total()
+
+    async def call() -> None:
+        if tool == "create":
+            await m.create_ticket(title="t", area="BACKEND", assignees=["me", name])
+        else:
+            await m.update_ticket(ticket=tid, assignees=["me", name])
+
+    as_user(member)
+    with pytest.raises(m.ToolError, match=r"\(code: forbidden\)$"):
+        await call()
+    as_user(lead)
+    with pytest.raises(m.ToolError) as exc:
+        await call()
+    text = str(exc.value)
+    assert text.startswith(f"Unknown user '{name}'. Valid usernames: "), text
+    assert text.endswith("(code: invalid_assignees)"), text
+    valid = text.split("Valid usernames: ")[1].removesuffix(" (code: invalid_assignees)")
+    assert set(valid.split(", ")) == {member.username, lead.username}
+    assert await _assignees_of(tid) == set()
+    assert await _ticket_total() == count
+
+
+async def test_system_may_set_anyone_on_a_ticket(client: AsyncClient, lead_auth, other):
+    tid = await _start_ticket(client, lead_auth, [])
+    async with SessionLocal() as db:
+        t = await db.get(Ticket, tid)
+        assert t is not None
+        await ticket_service.update_ticket(
+            db, actor=SYSTEM, ticket=t, patch={"assignees": [other.id]}
+        )
+        await db.commit()
+    assert await _assignees_of(tid) == {other.id}
+
+
+async def _bulk_self_then_other(client: AsyncClient, actor: User, auth: dict, other: User, a, b):
+    body = {"items": [{"id": a, "assignees": [actor.id]}, {"id": b, "assignees": [other.id]}]}
+    return await client.patch("/api/v1/tickets/bulk", json=body, headers=auth)
+
+
+async def test_bulk_is_all_or_nothing_for_a_member(
+    client: AsyncClient, lead_auth, member, member_auth, other
+):
+    """D-05: the first item alone is allowed, the second is not, so nothing is written."""
+    a = await _start_ticket(client, lead_auth, [])
+    b = await _start_ticket(client, lead_auth, [])
+    r = await _bulk_self_then_other(client, member, member_auth, other, a, b)
+    assert r.status_code == 403, r.text
+    assert r.json()["code"] == "forbidden"
+    assert await _assignees_of(a) == set()
+    assert await _assignees_of(b) == set()
+
+
+async def test_bulk_by_a_sub_lead_applies_every_item(
+    client: AsyncClient, lead_auth, sub_lead, sub_lead_auth, other
+):
+    a = await _start_ticket(client, lead_auth, [])
+    b = await _start_ticket(client, lead_auth, [])
+    r = await _bulk_self_then_other(client, sub_lead, sub_lead_auth, other, a, b)
+    assert r.status_code == 200, r.text
+    assert r.json() == {"updated": 2, "not_found": []}
+    assert await _assignees_of(a) == {sub_lead.id}
+    assert await _assignees_of(b) == {other.id}
+
+
+async def test_a_member_may_still_take_an_unassigned_ticket(
+    client: AsyncClient, login, lead, member
+):
+    (free,) = await _seed(lead, [("Free", "TODO", [])], THURSDAY_W46)
+    with _travel(THURSDAY_W46):
+        auth = await login(client, member.username)
+        r = await client.post(f"/api/v1/tickets/UL-{free}/take", headers=auth)
+        assert r.status_code == 200, r.text
+        assert r.json()["assignees"] == [member.id]
+    assert await _assignees_of(free) == {member.id}

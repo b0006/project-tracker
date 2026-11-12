@@ -1,5 +1,14 @@
 # SkuTickr Changelog
 
+## Unreleased — Phase 8: Sub-lead Ticket Assignment (migration 0021; MCP 37 of 37)
+
+- **Who may assign whom:** a plain member now adds or removes only themselves as an assignee. Leads and sub-leads assign and unassign anyone. Taking an unassigned ticket (**Take**, MCP `take_ticket`) is unchanged and open to every member. The rule holds on REST create, patch and bulk (a bulk edit with one refused ticket changes nothing) and on MCP `create_ticket` / `update_ticket`; a refusal is `forbidden` and saves nothing.
+- **Sub-leads:** on the Users page the lead's row menu has **Make sub-lead** / **Remove sub-lead**. A sub-lead reads `sub-lead` on the Users page, in the header and in Settings, and is a member everywhere else. Only a lead sets or clears it, also on their own row; never over MCP or the CLI. A lead made a member keeps the flag and becomes a sub-lead (the confirm says so).
+- **Controls for plain members:** the ticket sidebar shows the assignees with **Assign me** / **Unassign me**, New ticket has **Assign to me**, and the bulk bar has **Assign me** / **Unassign me**. Leads and sub-leads keep the full Assignees pickers. A refused change reads "Only a lead or a sub-lead can assign other people. You can still assign or unassign yourself." Every failed bulk edit is now reported, and the selection stays.
+- **MCP:** `whoami` adds `me.can_assign` (the flag) and `me.can_assign_others` (whether you may assign other people). No tool is added; `_docs/MCP-SETUP.md` explains the rule in the ticket tools.
+- **Schema and docs:** migration `0021_sub_lead` adds `users.can_assign` (default off). ADR 0026 "Sub-leads by a lead-set can_assign flag, not a role" amends ADR 0010. `docs/ARCHITECTURE.md` gains rule 34, and `CLAUDE.md` the Roles line and the authorization rule.
+- **After the deploy:** the lead turns the flag on for the sub-leads on the Users page. No migration changes existing accounts.
+
 ## Unreleased — Phase 7: Meeting Calendar and Time Zones (migration 0020; MCP 37 of 37)
 
 - **Your own time zone:** every account has a time zone (blank means the team's, Moscow). Pick it when you register at `/group12` (prefilled with your browser's zone), change it in Settings → Profile, or let a lead set it from the Users page (**Time zone**); `python -m src.cli create-user` takes `--timezone`. `/auth/me`, user rows and MCP `whoami` carry the effective zone; the picker reads the new public `GET /api/v1/meta/timezones`. Cycles, the Friday job, the daily and the Telegram quiet hours stay on Moscow time.

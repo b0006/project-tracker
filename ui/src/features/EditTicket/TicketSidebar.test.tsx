@@ -1,11 +1,17 @@
 import { configureStore } from '@reduxjs/toolkit'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
+import type { ReactNode } from 'react'
 import { Provider } from 'react-redux'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PhaseRow } from '@/entities/Phase'
-import { useGetTicketQuery, type Ticket } from '@/entities/Ticket'
+import {
+  ASSIGNEES_FORBIDDEN,
+  SELF_ASSIGN_STALE,
+  useGetTicketQuery,
+  type Ticket,
+} from '@/entities/Ticket'
 import { authReducer, setUser, type User } from '@/entities/User'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { TicketSidebar } from './TicketSidebar'
@@ -90,11 +96,15 @@ type PatchReply = { status: number; body: unknown }
 const fetchMock = vi.fn()
 const phaseGets: string[] = []
 const patches: unknown[] = []
+const meGets: string[] = []
+const ticketGets: string[] = []
 
 beforeEach(() => {
   fetchMock.mockReset()
   phaseGets.length = 0
   patches.length = 0
+  meGets.length = 0
+  ticketGets.length = 0
   vi.stubGlobal('fetch', fetchMock)
   setAccessToken(freshToken())
 })
@@ -111,15 +121,25 @@ const renderSidebar = ({
   patch = { status: 200, body: TICKET },
   role = 'member',
   users = [],
+  takeSlot,
+  meAfter,
+  server,
 }: {
   ticket?: Ticket
   phases?: PhasesReply
   // GET /phases answers these in turn; the last one repeats.
   phaseReplies?: PhasesReply[]
-  patch?: PatchReply
-  role?: 'lead' | 'member'
+  patch?: PatchReply | PatchReply[]
+  // A sub-lead is a member with `can_assign` (D-01).
+  role?: 'lead' | 'member' | 'sub-lead'
   users?: { id: number; name: string; username: string; role: string; is_active: boolean }[]
+  takeSlot?: ReactNode
+  // What a refetched /auth/me answers (default: the signed-in user as seeded).
+  meAfter?: Partial<User>
+  // What GET /tickets/42 answers (default: `ticket`), the member path's fresh read (WR-02).
+  server?: Ticket
 } = {}) => {
+  const patchQueue = Array.isArray(patch) ? [...patch] : [patch]
   const queue: PhasesReply[] = phaseReplies ? [...phaseReplies] : [phases]
   const store = configureStore({
     reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
@@ -130,7 +150,8 @@ const renderSidebar = ({
       id: role === 'lead' ? 1 : 4,
       username: role,
       name: role === 'lead' ? 'Lena' : 'Max',
-      role,
+      role: role === 'lead' ? 'lead' : 'member',
+      can_assign: role === 'sub-lead',
       is_active: true,
       must_change_password: false,
       avatar_color: null,
@@ -149,7 +170,16 @@ const renderSidebar = ({
     }
     if (path === '/tickets/42' && req.method === 'PATCH') {
       patches.push(await req.clone().json())
-      return json(patch.status, patch.body)
+      const reply = patchQueue.length > 1 ? patchQueue.shift()! : patchQueue[0]
+      return json(reply.status, reply.body)
+    }
+    if (path === '/auth/me') {
+      meGets.push(path)
+      return json(200, { ...store.getState().auth.user, ...meAfter })
+    }
+    if (path === '/tickets/42' && req.method === 'GET') {
+      ticketGets.push(path)
+      return json(200, server ?? ticket)
     }
     if (path === '/tickets/42/watchers') return json(200, [])
     if (path === '/users') return json(200, users)
@@ -159,7 +189,7 @@ const renderSidebar = ({
     <Provider store={store}>
       <MemoryRouter>
         <App>
-          <TicketSidebar ticket={ticket} />
+          <TicketSidebar ticket={ticket} takeSlot={takeSlot} />
         </App>
       </MemoryRouter>
     </Provider>,
@@ -384,6 +414,8 @@ describe('TicketSidebar: the WIP warning toast (D-06, D-07, UI-SPEC §3, U6, U7)
 
   it('adding Bob over his limit names him in the third person', async () => {
     renderSidebar({
+      // Only a lead or a sub-lead gets the picker that adds someone else (D-01).
+      role: 'sub-lead',
       users: [BOB],
       ticket: { ...TICKET, status: 'IN_PROGRESS' },
       patch: answer({ status: 'IN_PROGRESS', assignees: [5] }, [
@@ -444,6 +476,8 @@ describe('TicketSidebar: Assignees and Labels keep a quick second pick (R2 WR-03
         username: 'member',
         name: 'Max',
         role: 'member',
+        // A sub-lead: the picker that adds other people is theirs (D-01).
+        can_assign: true,
         is_active: true,
         must_change_password: false,
         avatar_color: null,
@@ -619,5 +653,203 @@ describe('TicketSidebar: Assignees and Labels keep a quick second pick (R2 WR-03
     await settled('Labels')
     expect(shown('Labels')).toEqual(['ui'])
     expect(patches).toHaveLength(2)
+  })
+})
+
+describe('TicketSidebar: a plain member assigns or unassigns only themselves (SUBLEAD-05, UI-SPEC §5)', () => {
+  // The member signed in by renderSidebar is Max (id 4).
+  const BOB = { id: 5, name: 'Bob', username: 'bob', role: 'member', is_active: true }
+  const FORBIDDEN = { status: 403, body: { detail: 'no', code: 'forbidden' } }
+  const assigneesList = () => screen.getByRole('list', { name: 'Assignees' })
+  const listNames = () => within(assigneesList()).getAllByRole('listitem').map((i) => i.textContent)
+
+  it('sees the assignees as a list, no picker, and Assign me adds only them', async () => {
+    renderSidebar({
+      users: [BOB],
+      ticket: { ...TICKET, assignees: [5] },
+      patch: { status: 200, body: { ...TICKET, assignees: [5, 4] } },
+    })
+    await waitFor(() => expect(listNames()).toEqual(['Bob']))
+    expect(screen.queryByRole('combobox', { name: 'Assignees' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Assign me to UL-42' }))
+    await waitFor(() => expect(patches).toEqual([{ assignees: [5, 4] }]))
+    expect(screen.queryByRole('button', { name: /Unassign me/ })).toBeNull()
+  })
+
+  it('marks their own tag and Unassign me sends the list without them', async () => {
+    renderSidebar({
+      users: [BOB],
+      ticket: { ...TICKET, assignees: [5, 4] },
+      patch: { status: 200, body: { ...TICKET, assignees: [5] } },
+    })
+    await waitFor(() => expect(listNames()).toEqual(['Bob', 'Max (you)']))
+    expect(screen.queryByRole('button', { name: /^Assign me/ })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Unassign me from UL-42' }))
+    await waitFor(() => expect(patches).toEqual([{ assignees: [5] }]))
+  })
+
+  it('offers no Assign me while Take is offered on an open unassigned ticket', async () => {
+    renderSidebar({ takeSlot: <button type="button">Take UL-42</button> })
+    expect(await screen.findByText('Unassigned')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Take UL-42' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Assign me/ })).toBeNull()
+    expect(screen.queryByRole('list', { name: 'Assignees' })).toBeNull()
+  })
+
+  it('without Take and with nobody assigned: Unassigned and Assign me', async () => {
+    renderSidebar({ patch: { status: 200, body: { ...TICKET, assignees: [4] } } })
+    expect(await screen.findByText('Unassigned')).toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: 'Assignees' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Assign me to UL-42' }))
+    await waitFor(() => expect(patches).toEqual([{ assignees: [4] }]))
+    // A save without WIP warnings stays silent.
+    await new Promise((r) => setTimeout(r, 50))
+    expect(document.querySelector('.ant-message-notice')).toBeNull()
+  })
+
+  it('a double click sends one PATCH, the block busy while it runs', async () => {
+    renderSidebar({ patch: { status: 200, body: { ...TICKET, assignees: [4] } } })
+    const button = await screen.findByRole('button', { name: 'Assign me to UL-42' })
+    fireEvent.click(button)
+    fireEvent.click(button)
+    expect(button.closest('[aria-busy="true"]')).not.toBeNull()
+    await waitFor(() => expect(patches).toHaveLength(1))
+    await waitFor(() => expect(button.closest('[aria-busy="true"]')).toBeNull())
+    expect(patches).toHaveLength(1)
+  })
+
+  it("Assign me and Unassign me build on the server's current list, read first (WR-02)", async () => {
+    const ANN = { id: 7, name: 'Ann', username: 'ann', role: 'member', is_active: true }
+    // The page loaded UL-42 as [Bob]; a sub-lead has since added Ann.
+    renderSidebar({
+      users: [BOB, ANN],
+      ticket: { ...TICKET, assignees: [5] },
+      server: { ...TICKET, assignees: [5, 7] },
+      patch: { status: 200, body: { ...TICKET, assignees: [5, 7, 4] } },
+    })
+    fireEvent.click(await screen.findByRole('button', { name: 'Assign me to UL-42' }))
+    await waitFor(() => expect(patches).toEqual([{ assignees: [5, 7, 4] }]))
+    expect(ticketGets).toHaveLength(1)
+  })
+
+  it('Unassign me drops only the viewer from the fresh list', async () => {
+    renderSidebar({
+      users: [BOB],
+      ticket: { ...TICKET, assignees: [5, 4] },
+      // A sub-lead took Bob off meanwhile.
+      server: { ...TICKET, assignees: [4] },
+      patch: { status: 200, body: { ...TICKET, assignees: [] } },
+    })
+    fireEvent.click(await screen.findByRole('button', { name: 'Unassign me from UL-42' }))
+    await waitFor(() => expect(patches).toEqual([{ assignees: [] }]))
+  })
+
+  it('a forbidden answer says the ticket changed, never the role, and leaves /auth/me alone', async () => {
+    renderSidebar({ users: [BOB], ticket: { ...TICKET, assignees: [5] }, patch: FORBIDDEN })
+    fireEvent.click(await screen.findByRole('button', { name: 'Assign me to UL-42' }))
+    expect(await screen.findByText(SELF_ASSIGN_STALE)).toBeInTheDocument()
+    expect(screen.queryByText(ASSIGNEES_FORBIDDEN)).toBeNull()
+    expect(screen.queryByText('Only a lead can do that.')).toBeNull()
+    await new Promise((r) => setTimeout(r, 50))
+    expect(meGets).toHaveLength(0)
+  })
+
+  it('a sub-lead whose flag was removed meanwhile drops to the member controls', async () => {
+    renderSidebar({ role: 'sub-lead', users: [BOB], patch: FORBIDDEN, meAfter: { can_assign: false } })
+    const picker = await screen.findByRole('combobox', { name: 'Assignees' })
+    fireEvent.mouseDown(picker)
+    const bob = await waitFor(() => {
+      const found = [...document.querySelectorAll('.ant-select-item-option')].find(
+        (o) => o.getAttribute('title') === 'Bob',
+      )
+      if (!found) throw new Error('no option Bob')
+      return found as HTMLElement
+    })
+    fireEvent.click(bob)
+    expect(await screen.findByText(ASSIGNEES_FORBIDDEN)).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('combobox', { name: 'Assignees' })).toBeNull())
+    expect(screen.getByRole('button', { name: 'Assign me to UL-42' })).toBeInTheDocument()
+    expect(meGets).toHaveLength(1)
+  })
+
+  it('a refused member change reloads the ticket, so the list shows the server state', async () => {
+    let server: Ticket = { ...TICKET, assignees: [5] }
+    let gets = 0
+    const store = configureStore({
+      reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
+      middleware: (gDM) => gDM().concat(rtkApi.middleware),
+    })
+    store.dispatch(
+      setUser({
+        id: 4,
+        username: 'member',
+        name: 'Max',
+        role: 'member',
+        is_active: true,
+        must_change_password: false,
+        avatar_color: null,
+      } as User),
+    )
+    fetchMock.mockImplementation(async (input: unknown) => {
+      const req = input as Request
+      const path = new URL(req.url).pathname.replace(/^\/api\/v1/, '')
+      if (path === '/tickets/42' && req.method === 'PATCH') {
+        patches.push(await req.clone().json())
+        // Meanwhile a lead put Alice on it too; the member's list was stale.
+        server = { ...server, assignees: [5, 7] }
+        return json(403, { detail: 'no', code: 'forbidden' })
+      }
+      if (path === '/tickets/42') {
+        gets += 1
+        return json(200, server)
+      }
+      if (path === '/auth/me') {
+        meGets.push(path)
+        return json(200, store.getState().auth.user)
+      }
+      if (path === '/phases') return json(200, { phases: PHASES })
+      if (path === '/tickets/42/watchers') return json(200, [])
+      if (path === '/users') {
+        return json(200, [BOB, { id: 7, username: 'alice', name: 'Alice', role: 'member', is_active: true }])
+      }
+      return json(404, { detail: 'nope', code: 'not_found' })
+    })
+    render(
+      <Provider store={store}>
+        <MemoryRouter>
+          <App>
+            <CachedSidebar />
+          </App>
+        </MemoryRouter>
+      </Provider>,
+    )
+    await waitFor(() => expect(listNames()).toEqual(['Bob']))
+    const before = gets
+    fireEvent.click(screen.getByRole('button', { name: 'Assign me to UL-42' }))
+    expect(await screen.findByText(SELF_ASSIGN_STALE)).toBeInTheDocument()
+    // The fresh read before the PATCH, then the reload after the refusal.
+    await waitFor(() => expect(gets).toBeGreaterThan(before + 1))
+    await waitFor(() => expect(listNames()).toEqual(['Bob', 'Alice']))
+    expect(patches).toEqual([{ assignees: [5, 4] }])
+    expect(meGets).toHaveLength(0)
+  })
+
+  it.each([
+    ['lead', 'lead'],
+    ['sub-lead', 'sub-lead'],
+  ] as const)('a %s keeps the picker and sees no list or member button', async (_, role) => {
+    renderSidebar({ role, ticket: { ...TICKET, assignees: [5] }, users: [BOB] })
+    expect(await screen.findByRole('combobox', { name: 'Assignees' })).toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: 'Assignees' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Assign me|Unassign me/ })).toBeNull()
+  })
+
+  it('a long name stays inside its tag', async () => {
+    const long = 'Константин Константинопольский-Длинноимённый'.repeat(3)
+    renderSidebar({ users: [{ ...BOB, name: long }], ticket: { ...TICKET, assignees: [5] } })
+    await waitFor(() => expect(listNames()).toEqual([long]))
+    const tag = within(assigneesList()).getByRole('listitem')
+    expect(tag).toHaveStyle({ maxWidth: '100%', textOverflow: 'ellipsis' })
+    expect(tag).toHaveAttribute('title', long)
   })
 })

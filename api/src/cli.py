@@ -91,7 +91,7 @@ from .services import (
     tz_service,
     user_service,
 )
-from .services.authz import SYSTEM, is_lead
+from .services.authz import SYSTEM, can_assign_others, is_lead
 from .services.ticket_service import create_ticket
 from .worker import runners
 
@@ -700,16 +700,22 @@ def meetings_doc_note(
 
 
 async def _seed() -> list[str]:
-    """Create a handful of demo users + tickets. Idempotent: skips existing usernames."""
+    """Create a handful of demo users + tickets. Idempotent: skips existing usernames.
+
+    The demo `admin` is created as a member with `can_assign` (a sub-lead), so its demo tickets
+    may assign `claude` and `qa` (Phase 8, D-01: only a lead or a sub-lead assigns other people)
+    without a known-password account holding lead rights (T-08-A7). An `admin` that already
+    exists is left as it is.
+    """
     lines: list[str] = []
     async with SessionLocal() as db:
         users_by_username: dict[str, User] = {}
         demo_users = [
-            ("admin", "Admin", "Admin123!"),
-            ("claude", "Claude Code", "ClaudePass123!"),
-            ("qa", "QA Teammate", "QaPass123!"),
+            ("admin", "Admin", "Admin123!", "member", True),
+            ("claude", "Claude Code", "ClaudePass123!", "member", False),
+            ("qa", "QA Teammate", "QaPass123!", "member", False),
         ]
-        for username, name, password in demo_users:
+        for username, name, password, role, can_assign in demo_users:
             user = await user_service.get_user_by_username_ci(db, username)
             if user is None:
                 user = User(
@@ -717,6 +723,8 @@ async def _seed() -> list[str]:
                     name=name,
                     password_hash=hash_password(password),
                     is_active=True,
+                    role=role,
+                    can_assign=can_assign,
                 )
                 db.add(user)
                 await db.flush()
@@ -795,7 +803,20 @@ async def _seed() -> list[str]:
                 "body_md": "One-shot parse of `Skuware-WMS/ui/TODO.md` into tickets.",
             },
         ]
+        # IN-02: an `admin` left from a dev DB older than Phase 8 may be a plain member. The seed
+        # leaves the account and the rule as they are and keeps only the assignees it may set.
+        may_assign_others = can_assign_others(admin)
+        if not may_assign_others:
+            lines.append(
+                "  admin may not assign other people (a plain member on this DB); "
+                "demo tickets are assigned to admin or nobody"
+            )
         for t in demo_tickets:
+            assignees = (
+                t["assignees"]
+                if may_assign_others
+                else [uid for uid in t["assignees"] if uid == admin.id]
+            )
             await create_ticket(
                 db,
                 actor=admin,
@@ -805,7 +826,7 @@ async def _seed() -> list[str]:
                 status=t["status"],
                 priority=t["priority"],
                 type=t["type"],
-                assignees=t["assignees"],
+                assignees=assignees,
                 labels=t["labels"],
                 due_date=None,
             )

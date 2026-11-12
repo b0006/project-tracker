@@ -200,3 +200,14 @@ describe('TicketListView: a failed refetch of the same query keeps its rows (WR-
     expect(screen.queryByText(MATCH_TEXT)).not.toBeInTheDocument()
   })
 })
+
+describe('TicketListView: the header at 320 px (08-UAT seen in passing)', () => {
+  it('the title row wraps, so New ticket drops below the title instead of widening the page', async () => {
+    serve(() => json(200, { items: [], total: 0 }))
+    renderAt('/active')
+    const title = await screen.findByRole('heading', { level: 3, name: 'Active' })
+    const row = title.parentElement as HTMLElement
+    expect(row).toHaveStyle({ display: 'flex', flexWrap: 'wrap' })
+    expect(row).toContainElement(screen.getByRole('button', { name: /New ticket/ }))
+  })
+})

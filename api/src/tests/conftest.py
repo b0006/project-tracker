@@ -293,6 +293,7 @@ async def _mk_user(
     *,
     role: str = "member",
     must_change_password: bool = False,
+    can_assign: bool = False,
 ) -> User:
     async with SessionLocal() as db:
         u = User(
@@ -302,11 +303,25 @@ async def _mk_user(
             is_active=True,
             role=role,
             must_change_password=must_change_password,
+            can_assign=can_assign,
         )
         db.add(u)
         await db.commit()
         await db.refresh(u)
         return u
+
+
+async def _make_sub_lead(user: User) -> User:
+    """Phase 8: turn `can_assign` on for an existing test user (the row and the passed object),
+    opt-in for a test whose acting user assigns someone else (D-01). Defaults stay plain members.
+    """
+    async with SessionLocal() as db:
+        row = await db.get(User, user.id)
+        assert row is not None
+        row.can_assign = True
+        await db.commit()
+    user.can_assign = True
+    return user
 
 
 @pytest.fixture
@@ -363,6 +378,17 @@ async def member(_truncate) -> User:
 @pytest.fixture
 async def member_auth(client: AsyncClient, member: User) -> dict:
     return await _login(client, member.username)
+
+
+# Phase 8: a member with `can_assign` (a sub-lead) may assign and unassign other people.
+@pytest.fixture
+async def sub_lead(_truncate) -> User:
+    return await _mk_user("sublead", "Sub Lead", can_assign=True)
+
+
+@pytest.fixture
+async def sub_lead_auth(client: AsyncClient, sub_lead: User) -> dict:
+    return await _login(client, sub_lead.username)
 
 
 @pytest.fixture

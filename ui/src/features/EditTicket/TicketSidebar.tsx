@@ -1,28 +1,33 @@
 import { useRef, useState, type ReactNode } from 'react'
-import { App, Button, Card, Select, Space, Tag, Typography, theme } from 'antd'
-import { EyeOutlined } from '@ant-design/icons'
-import { useSelector } from 'react-redux'
+import { App, Button, Card, Flex, Select, Space, Tag, Typography, theme } from 'antd'
+import { EyeOutlined, UserAddOutlined, UserDeleteOutlined } from '@ant-design/icons'
+import { useDispatch, useSelector } from 'react-redux'
 import { Link } from 'react-router-dom'
 import { useCycleLabels, weekJoinNote } from '@/entities/Cycle'
 import { isBacklogNum, sortByNum, useListPhasesQuery, type PhaseRow } from '@/entities/Phase'
 import {
   AREAS,
+  ASSIGNEES_FORBIDDEN,
   PRIORITIES,
+  SELF_ASSIGN_STALE,
   STATUSES,
   TYPES,
   useListWatchersQuery,
   usePatchTicketMutation,
+  useReadFreshTickets,
   useUnwatchTicketMutation,
   useWatchTicketMutation,
+  withAssignee,
+  withoutAssignee,
   type Ticket,
   type TicketArea,
   type TicketPriority,
   type TicketStatus,
   type TicketType,
 } from '@/entities/Ticket'
-import { selectUser } from '@/entities/User'
+import { selectCanAssignOthers, selectUser, useLazyMeQuery } from '@/entities/User'
 import { toastWithWipWarnings, wipWarningLines } from '@/entities/Wip'
-import { GENERIC_ERROR, errorMessage, getErrorCode } from '@/shared/api'
+import { GENERIC_ERROR, errorMessage, getErrorCode, rtkApi } from '@/shared/api'
 import { getRoutePhase } from '@/shared/const/router'
 import { useUsersById } from '@/shared/lib/tickets/useUsersById'
 
@@ -200,7 +205,12 @@ interface Props {
 export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
   const { message } = App.useApp()
   const { token } = theme.useToken()
+  const dispatch = useDispatch()
   const me = useSelector(selectUser)
+  // A lead or a sub-lead gets the full picker; a plain member only adds or removes themselves
+  // (D-01, D-07, UI-SPEC §5). The server is the guard either way.
+  const canAssign = useSelector(selectCanAssignOthers)
+  const [fetchMe] = useLazyMeQuery()
   const { users, nameOf, byId } = useUsersById()
   const [patch] = usePatchTicketMutation()
   const [watch] = useWatchTicketMutation()
@@ -226,9 +236,12 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
   // warning (D-06, D-07, UI-SPEC §3). It gets the answer, so a status line can add the board's
   // "Added to this week…" sentence. Without warnings these saves stay silent, as before. The
   // change is saved either way; nothing is reverted or disabled.
+  // `selfOnly`: the plain member's own button sent it (see `changeSelf`), which changes nobody
+  // but the viewer, so a `forbidden` there can only mean a stale list (WR-02).
   const updatePatch = async (
     body: Record<string, unknown>,
     wipLine?: (res: Ticket) => string,
+    selfOnly = false,
   ): Promise<boolean> => {
     try {
       const res = await patch({ id: ticket.id, patch: body }).unwrap()
@@ -239,6 +252,28 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
       return true
     } catch (e) {
       const code = getErrorCode(e)
+      if (code === 'forbidden' && selfOnly) {
+        // The member's request held only their own change, so someone else's assignment moved
+        // after the list was read; the role is not the reason and /auth/me cannot help (a plain
+        // member's flag never goes from on to off). Reload the ticket and say to try again.
+        message.error(SELF_ASSIGN_STALE)
+        dispatch(
+          rtkApi.util.invalidateTags([
+            { type: 'Ticket', id: ticket.id },
+            { type: 'TicketList', id: 'LIST' },
+          ]),
+        )
+        return false
+      }
+      if (code === 'forbidden' && 'assignees' in body) {
+        // Only someone else's assignment is refused, so the ticket changed meanwhile or the
+        // sub-lead flag was removed: load the current assignees and the current flag, so the
+        // controls match what the server allows (UI-SPEC §1, §5).
+        message.error(ASSIGNEES_FORBIDDEN)
+        dispatch(rtkApi.util.invalidateTags([{ type: 'Ticket', id: ticket.id }]))
+        void fetchMe()
+        return false
+      }
       if (code === 'unknown_phases') {
         // The phase was deleted meanwhile. The code's own line names Depends on, which is wrong
         // here; the ticket gets the not-found line and fresh options instead.
@@ -260,6 +295,31 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
   const [labels, setLabels, labelsBusy] = useListEdit(ticket.id, ticket.labels, (v) =>
     updatePatch({ labels: v }),
   )
+
+  // The member's one button: the server's current list plus or minus only the viewer, so the
+  // server sees no change to anyone else (UI-SPEC §5). The ticket is read again first (WR-02):
+  // the cached list may predate a lead's or a sub-lead's change, and sending it back would undo
+  // that change and be refused. If the read fails, the cached list is used. The ref stops a
+  // double click before `loading` renders; it is released a macrotask after the answer, once the
+  // cached ticket holds it (as useListEdit).
+  const readFresh = useReadFreshTickets()
+  const selfInFlight = useRef(false)
+  const [selfBusy, setSelfBusy] = useState(false)
+  const amAssigned = me ? ticket.assignees.includes(me.id) : false
+  const changeSelf = async (meId: number, assign: boolean) => {
+    if (selfInFlight.current) return
+    selfInFlight.current = true
+    setSelfBusy(true)
+    try {
+      const base = (await readFresh([ticket.id])).get(ticket.id)?.assignees ?? ticket.assignees
+      const next = assign ? withAssignee(base, meId) : withoutAssignee(base, meId)
+      await updatePatch({ assignees: next }, () => `${ticket.key}: assignees saved.`, true)
+      await new Promise((r) => setTimeout(r))
+    } finally {
+      selfInFlight.current = false
+      setSelfBusy(false)
+    }
+  }
 
   const toggleWatch = async () => {
     try {
@@ -326,20 +386,65 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
             onChange={(v) => updatePatch({ area: v as TicketArea })}
           />
         </div>
-        <div aria-busy={assigneesBusy || undefined}>
+        <div aria-busy={assigneesBusy || selfBusy || undefined}>
           <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>Assignees</Text>
-          <Select<number[]>
-            aria-label="Assignees"
-            mode="multiple"
-            value={assignees}
-            allowClear
-            showSearch
-            optionFilterProp="label"
-            style={{ width: '100%' }}
-            placeholder="Unassigned"
-            options={users.map((u) => ({ label: u.name, value: u.id }))}
-            onChange={setAssignees}
-          />
+          {canAssign ? (
+            <Select<number[]>
+              aria-label="Assignees"
+              mode="multiple"
+              value={assignees}
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              style={{ width: '100%' }}
+              placeholder="Unassigned"
+              options={users.map((u) => ({ label: u.name, value: u.id }))}
+              onChange={setAssignees}
+            />
+          ) : (
+            <>
+              {ticket.assignees.length > 0 ? (
+                <Flex wrap gap={token.marginXXS} role="list" aria-label="Assignees">
+                  {ticket.assignees.map((id) => {
+                    const name = me && id === me.id ? `${me.name} (you)` : nameOf(id)
+                    return (
+                      <Tag
+                        key={id}
+                        role="listitem"
+                        title={name}
+                        style={{
+                          maxWidth: '100%',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          marginInlineEnd: 0,
+                        }}
+                      >
+                        {name}
+                      </Tag>
+                    )
+                  })}
+                </Flex>
+              ) : (
+                <div>
+                  <Text type="secondary">Unassigned</Text>
+                </div>
+              )}
+              {me && (amAssigned || !takeSlot) && (
+                <Button
+                  block
+                  icon={amAssigned ? <UserDeleteOutlined /> : <UserAddOutlined />}
+                  loading={selfBusy}
+                  aria-label={
+                    amAssigned ? `Unassign me from ${ticket.key}` : `Assign me to ${ticket.key}`
+                  }
+                  style={{ marginTop: token.marginXS }}
+                  onClick={() => void changeSelf(me.id, !amAssigned)}
+                >
+                  {amAssigned ? 'Unassign me' : 'Assign me'}
+                </Button>
+              )}
+            </>
+          )}
         </div>
         {cycleSlot && (
           <div>

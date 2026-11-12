@@ -127,7 +127,17 @@ export const TicketListView = ({ title, view, allowStatusFilter = true }: Props)
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+      {/* Wraps, so on a narrow screen New ticket drops below the title (as on My work). */}
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 8,
+          marginBottom: 16,
+        }}
+      >
         <Title level={3} style={{ margin: 0 }}>{title}</Title>
         <Space>
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>

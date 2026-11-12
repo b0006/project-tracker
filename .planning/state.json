@@ -31,33 +31,43 @@
     {
       "number": "5.1",
       "name": "Sign-in and Registration",
-      "status": "in_progress"
+      "status": "complete"
     },
     {
       "number": "5.2",
       "name": "Roadmap",
-      "status": "in_progress"
+      "status": "complete"
     },
     {
       "number": "5.3",
       "name": "ТЗ Coverage",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "5.4",
       "name": "WIP Limits and Async Daily",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "6",
       "name": "Telegram Notifications",
-      "status": "pending"
+      "status": "complete"
+    },
+    {
+      "number": "7",
+      "name": "Meeting Calendar and Time Zones",
+      "status": "complete"
+    },
+    {
+      "number": "8",
+      "name": "Sub-lead Ticket Assignment",
+      "status": "complete"
     }
   ],
   "next": {
-    "command": "/gsd-progress --next",
-    "label": "Advance to the next step",
-    "reason": "Phase 5.1 of 10 · 50% · verifying (merging/deploying); Lane B 5.2 in progress on its own branch"
+    "command": "/gsd-new-milestone",
+    "label": "Start a new milestone",
+    "reason": "All phases complete — start a new milestone"
   },
-  "updated_at": "2026-11-08T18:00:00.000Z"
+  "updated_at": "2026-11-12T22:17:37.177Z"
 }

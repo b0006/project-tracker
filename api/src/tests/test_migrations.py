@@ -42,9 +42,18 @@ def _calendar_migration():
     return _load_migration("calendar", "calendar_migration")
 
 
+def _sub_lead_migration():
+    """The Phase 8 migration, found by its `*_sub_lead.py` slug, so a renumber touches only that
+    file."""
+    return _load_migration("sub_lead", "sub_lead_migration")
+
+
 _FLOW = _flow_migration()
 _CAL = _calendar_migration()
-HEAD = _CAL.revision
+_SUB = _sub_lead_migration()
+HEAD = _SUB.revision
+# The revision before the sub-lead migration (Phase 8); the sub-lead test uses HEAD and this.
+SUB_PREV = _SUB.down_revision
 # The revision before the calendar migration (Phase 7); the calendar tests use HEAD and this.
 CAL_PREV = _CAL.down_revision
 # The flow migration (Phase 5.4) and the revision before it; the flow tests below use only these
@@ -2450,3 +2459,39 @@ def test_calendar_migration_downgrade_restores_the_0019_notifications(db: Path):
     assert _names(db, "trigger") == triggers
     _exec(db, ("DELETE FROM notifications WHERE id = 12", ()))
     assert _next_notification_id(db) == 13
+
+
+# ── Sub-lead (Phase 8): users.can_assign ─────────────────────────────────────────────────────
+# This test uses only HEAD and SUB_PREV (read from `*_sub_lead.py`).
+
+
+def test_sub_lead_migration_adds_and_drops_can_assign(db: Path):
+    _ok(db, "upgrade", SUB_PREV)
+    _exec(db, (_INSERT_USER, ("andrew", "Andrew")), (_INSERT_TICKET, ("Kept ticket",)))
+    assert _users_column(db, "can_assign") is None
+    triggers = _names(db, "trigger")
+
+    _ok(db, "upgrade", HEAD)
+
+    assert _version(db) == HEAD
+    col = _users_column(db, "can_assign")
+    assert col is not None
+    # (cid, name, type, notnull, dflt_value, pk): BOOLEAN NOT NULL DEFAULT false.
+    assert (col[2], col[3]) == ("BOOLEAN", 1), col
+    assert col[4] in ("0", "false", "'0'"), col
+    # The row that existed before the upgrade is a plain member.
+    assert _q(db, "SELECT can_assign FROM users WHERE username = 'andrew'") == [(0,)]
+    # A plain ADD COLUMN on users: no trigger lost, the tickets index still matches.
+    assert _names(db, "trigger") == triggers
+    assert _q(db, "SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH 'Kept'") == [(1,)]
+    _exec(db, ("UPDATE users SET can_assign = 1 WHERE username = 'andrew'", ()))
+
+    _ok(db, "downgrade", SUB_PREV)
+
+    assert _version(db) == SUB_PREV
+    assert _users_column(db, "can_assign") is None
+    assert _q(db, "SELECT count(*) FROM users WHERE username = 'andrew'") == [(1,)]
+    assert _names(db, "trigger") == triggers
+
+    _ok(db, "upgrade", HEAD)
+    assert _q(db, "SELECT can_assign FROM users WHERE username = 'andrew'") == [(0,)]

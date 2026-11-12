@@ -15,6 +15,8 @@ from src.core.ticket_keys import (
     parse_ticket_ref,
 )
 
+from .conftest import _make_sub_lead
+
 
 def _assert_code(r, status: int, code: str) -> None:
     assert r.status_code == status, r.text
@@ -321,8 +323,10 @@ async def test_missing_comment_is_404_with_code(client: AsyncClient, alice_auth)
 
 
 async def test_events_and_notifications_carry_ticket_key(
-    client: AsyncClient, alice_auth, bob, bob_auth
+    client: AsyncClient, alice, alice_auth, bob, bob_auth
 ):
+    # Phase 8: assigning someone else needs a sub-lead or a lead (D-01).
+    await _make_sub_lead(alice)
     t = await _mk(client, alice_auth, assignees=[bob.id])
     r = await client.get(f"/api/v1/tickets/UL-{t['id']}/events", headers=alice_auth)
     assert [e["ticket_key"] for e in r.json()] == [f"UL-{t['id']}"]

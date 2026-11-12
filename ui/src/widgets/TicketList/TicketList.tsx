@@ -20,6 +20,13 @@ const selectCheckbox = (t: Ticket): LabelledCheckbox => ({
 
 const { Text } = Typography
 
+// Below this the Title and Labels columns would squeeze to a letter per line; together with the
+// fixed widths they set the table's own scroll width, so at 320 px the table scrolls sideways in
+// its box and the page does not (the CycleTicketTable pattern).
+const TITLE_MIN_WIDTH = 260
+const LABELS_MIN_WIDTH = 120
+const SELECTION_WIDTH = 48
+
 type SortField = 'id' | 'title' | 'area' | 'type' | 'status' | 'priority' | 'updated_at' | 'created_at'
 type SortOrder = 'ascend' | 'descend'
 
@@ -141,6 +148,12 @@ export const TicketList = ({
     ]
   }, [nameOf, sortField, sortOrder])
 
+  const scrollX =
+    SELECTION_WIDTH +
+    TITLE_MIN_WIDTH +
+    LABELS_MIN_WIDTH +
+    columns.reduce((sum, c) => sum + (typeof c.width === 'number' ? c.width : 0), 0)
+
   // Only rows on screen can be selected: when the query changes or fails, a selection made on the
   // previous rows must not reach the bulk actions (WR-GAP-01).
   const visibleSelected = selectedIds.filter((id) => tickets.some((t) => t.id === id))
@@ -167,7 +180,7 @@ export const TicketList = ({
   return (
     <>
       <BulkActions
-        ticketIds={visibleSelected}
+        tickets={tickets.filter((t) => visibleSelected.includes(t.id))}
         onClear={() => setSelectedIds([])}
         onDone={() => {
           setSelectedIds([])
@@ -181,6 +194,7 @@ export const TicketList = ({
         columns={columns}
         rowSelection={rowSelection}
         size="middle"
+        scroll={{ x: scrollX }}
         onChange={handleTableChange}
         locale={emptyText ? { emptyText } : undefined}
         pagination={

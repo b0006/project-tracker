@@ -524,3 +524,14 @@ describe('KanbanBoard: the WIP warning toast (D-06, D-07, UI-SPEC §3, U6, U7)',
     expect(wipGets()).toBeGreaterThan(before)
   })
 })
+
+describe('KanbanBoard: phone width', () => {
+  it('scrolls its columns sideways in their own box, so the page never does', async () => {
+    renderBoard([])
+    const box = await screen.findByRole('region', { name: 'Board columns' })
+    expect(box.style.overflowX).toBe('auto')
+    expect(box.style.maxWidth).toBe('100%')
+    const grid = box.firstElementChild as HTMLElement
+    expect(grid.style.gridTemplateColumns).toBe('repeat(4, minmax(220px, 1fr))')
+  })
+})
