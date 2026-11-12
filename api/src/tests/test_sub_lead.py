@@ -135,6 +135,14 @@ def test_can_assign_others_cases():
     assert can_assign_others(_user(5, role="lead", active=False)) is False
 
 
+def test_can_assign_others_uses_the_one_lead_rule(monkeypatch):
+    """IN-04: the lead half of the rule is `authz.is_lead` itself, so a change to who counts as a
+    lead can never leave the assignment rule behind."""
+    monkeypatch.setattr("src.services.authz.is_lead", lambda user: user.id == 2)
+    assert can_assign_others(_user(2)) is True
+    assert can_assign_others(_user(1, role="lead")) is False
+
+
 @pytest.mark.parametrize(
     ("before", "after"),
     [({2}, [2, 2]), (set(), [1]), ({1, 2}, [2]), ({1, 2}, [2, 1]), (set(), [])],

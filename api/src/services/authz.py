@@ -52,9 +52,7 @@ def can_assign_others(actor: Actor) -> bool:
     """
     if isinstance(actor, SystemActor):
         return True
-    return bool(
-        actor is not None and actor.is_active and (actor.role == "lead" or actor.can_assign)
-    )
+    return is_lead(actor) or bool(actor.is_active and actor.can_assign)
 
 
 def ensure_assignment_allowed(actor: Actor, before: Iterable[int], after: Iterable[int]) -> None:
