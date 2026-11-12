@@ -1400,6 +1400,7 @@ export type MeetingPrefs = {
 };
 export type UserResponse = {
   avatar_color?: string | null;
+  can_assign?: boolean;
   email?: string | null;
   email_verified?: boolean | null;
   github_linked?: boolean;
@@ -2831,6 +2832,7 @@ export type UserCreateRequest = {
 };
 export type UserPatchResponse = {
   avatar_color?: string | null;
+  can_assign?: boolean;
   email?: string | null;
   email_verified?: boolean | null;
   github_linked?: boolean;
@@ -2851,6 +2853,7 @@ export type UserPatchResponse = {
 };
 export type UserPatchRequest = {
   avatar_color?: string | null;
+  can_assign?: boolean;
   current_password?: string | null;
   email?: string | null;
   github_login?: string | null;

@@ -204,3 +204,110 @@ def test_the_dev_seed_creates_the_demo_admin_as_the_lead(tmp_path: Path):
     assert _row(tmp_path, "claude")[2] == "member"
     with sqlite3.connect(tmp_path / "cli.db") as conn:
         assert conn.execute("SELECT count(*) FROM tickets").fetchone() == (5,)
+
+
+# ── 08-02: the lead sets the flag over REST (D-06, D-06a, D-07, D-10, D-11, D-12) ──────────────
+
+
+async def _flag(uid: int) -> bool:
+    async with SessionLocal() as db:
+        row = await db.get(User, uid)
+        assert row is not None
+        return bool(row.can_assign)
+
+
+async def _set_flag(client: AsyncClient, auth: dict, uid: int, value):
+    return await client.patch(f"/api/v1/users/{uid}", json={"can_assign": value}, headers=auth)
+
+
+async def test_tracer_the_lead_makes_a_sub_lead_who_may_then_assign_others(
+    client: AsyncClient, lead_auth, member: User, member_auth, mk_user
+):
+    other = await mk_user("other", "Other")
+    tid = (await _create(client, lead_auth))["id"]
+
+    # A plain member cannot assign someone else.
+    _forbidden(await _patch(client, member_auth, tid, {"assignees": [other.id]}))
+
+    # The lead turns the flag on; the answer carries it.
+    r = await _set_flag(client, lead_auth, member.id, True)
+    assert r.status_code == 200, r.text
+    assert r.json()["can_assign"] is True
+
+    # The member's very next request sees it, with the same access token (read per request).
+    r = await client.get("/api/v1/auth/me", headers=member_auth)
+    assert r.status_code == 200, r.text
+    assert r.json()["can_assign"] is True
+    r = await _patch(client, member_auth, tid, {"assignees": [other.id]})
+    assert r.status_code == 200, r.text
+    assert await _assignees(client, lead_auth, tid) == [other.id]
+
+    # The lead turns it off; the next change of someone else's assignment is refused again.
+    r = await _set_flag(client, lead_auth, member.id, False)
+    assert r.status_code == 200, r.text
+    assert r.json()["can_assign"] is False
+    _forbidden(await _patch(client, member_auth, tid, {"assignees": []}))
+    assert await _assignees(client, lead_auth, tid) == [other.id]
+
+
+async def test_a_member_cannot_make_themselves_a_sub_lead(
+    client: AsyncClient, member: User, member_auth
+):
+    r = await _set_flag(client, member_auth, member.id, True)
+    assert r.status_code == 403, r.text
+    assert r.json()["code"] == "forbidden"
+    assert await _flag(member.id) is False
+
+
+async def test_a_sub_lead_cannot_remove_their_own_flag_or_grant_it(
+    client: AsyncClient, sub_lead: User, sub_lead_auth, member: User
+):
+    r = await _set_flag(client, sub_lead_auth, sub_lead.id, False)
+    assert r.status_code == 403, r.text
+    assert r.json()["code"] == "forbidden"
+    r = await _set_flag(client, sub_lead_auth, member.id, True)
+    assert r.status_code == 403, r.text
+    assert r.json()["code"] == "forbidden"
+    assert await _flag(sub_lead.id) is True
+    assert await _flag(member.id) is False
+
+
+async def test_can_assign_null_is_422(client: AsyncClient, lead_auth, sub_lead: User):
+    r = await _set_flag(client, lead_auth, sub_lead.id, None)
+    assert r.status_code == 422, r.text
+    assert await _flag(sub_lead.id) is True
+
+
+async def test_create_user_ignores_can_assign(client: AsyncClient, lead_auth):
+    body = {"username": "newcomer", "name": "Newcomer", "can_assign": True}
+    r = await client.post("/api/v1/users", json=body, headers=lead_auth)
+    assert r.status_code == 201, r.text
+    uid = r.json()["user"]["id"]
+    assert r.json()["user"]["can_assign"] is False
+    r = await client.get(f"/api/v1/users/{uid}", headers=lead_auth)
+    assert r.status_code == 200, r.text
+    assert r.json()["can_assign"] is False
+    assert await _flag(uid) is False
+
+
+async def test_a_role_change_keeps_the_flag(client: AsyncClient, lead_auth, sub_lead: User):
+    for role in ("lead", "member"):
+        r = await client.patch(
+            f"/api/v1/users/{sub_lead.id}/role", json={"role": role}, headers=lead_auth
+        )
+        assert r.status_code == 200, r.text
+        assert r.json()["role"] == role
+        assert r.json()["can_assign"] is True
+    assert await _flag(sub_lead.id) is True
+
+
+async def test_users_list_carries_can_assign(
+    client: AsyncClient, member_auth, member: User, sub_lead: User, lead: User
+):
+    r = await client.get("/api/v1/users", headers=member_auth)
+    assert r.status_code == 200, r.text
+    by_id = {row["id"]: row for row in r.json()}
+    assert all("can_assign" in row for row in r.json())
+    assert by_id[sub_lead.id]["can_assign"] is True
+    assert by_id[member.id]["can_assign"] is False
+    assert by_id[lead.id]["can_assign"] is False

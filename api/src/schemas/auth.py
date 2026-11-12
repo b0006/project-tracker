@@ -36,6 +36,9 @@ class UserResponse(BaseModel):
     is_active: bool
     avatar_color: str | None = None
     role: str
+    # The raw lead-set flag (Phase 8, D-10): a member with it is a sub-lead and may assign and
+    # unassign other people. Team-visible like `role`. A lead may assign anyone with or without it.
+    can_assign: bool = False
     must_change_password: bool
     # The member's GitHub handle (lead-set) and whether its numeric id is bound yet (D-19): My
     # work tells a member without a handle why "Reviews requested" is empty. The numeric id

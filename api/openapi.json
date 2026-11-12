@@ -9682,6 +9682,10 @@
             ],
             "title": "Avatar Color"
           },
+          "can_assign": {
+            "title": "Can Assign",
+            "type": "boolean"
+          },
           "current_password": {
             "anyOf": [
               {
@@ -9790,6 +9794,11 @@
               }
             ],
             "title": "Avatar Color"
+          },
+          "can_assign": {
+            "default": false,
+            "title": "Can Assign",
+            "type": "boolean"
           },
           "email": {
             "anyOf": [
@@ -9953,6 +9962,11 @@
               }
             ],
             "title": "Avatar Color"
+          },
+          "can_assign": {
+            "default": false,
+            "title": "Can Assign",
+            "type": "boolean"
           },
           "email": {
             "anyOf": [
