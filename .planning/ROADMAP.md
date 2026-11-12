@@ -715,8 +715,8 @@ Plans:
 **Mode:** mvp
 **Depends on:** Phase 7
 **Requirements**: TBD (to be set in discuss/plan)
-**Context:** Today assignment is not restricted at all: any active member can set any assignees on REST create/patch/bulk and MCP `create_ticket`/`update_ticket`; `take_ticket` is self-only by design. So the phase introduces a restriction (members may only assign or unassign themselves) plus a per-user `users.can_assign` flag that lifts it. Whether to restrict members at all is the lead's call in discuss-phase.
-**Success Criteria** (draft, settle in discuss-phase):
+**Context:** Today assignment is not restricted at all: any active member can set any assignees on REST create/patch/bulk and MCP `create_ticket`/`update_ticket`; `take_ticket` is self-only by design. So the phase introduces a restriction (members may only assign or unassign themselves) plus a per-user `users.can_assign` flag that lifts it. Decided by the lead 2026-11-12: members only take or assign themselves; a sub-lead or the lead assigns others (08-CONTEXT.md D-01).
+**Success Criteria** (what must be TRUE):
 
   1. The lead turns `can_assign` on or off for a member on the Users page and via `PATCH /users/{id}`, `require_lead` first; a member or sub-lead cannot change it (authz matrix).
   2. A member with `can_assign` (or a lead) can assign and unassign anyone on REST create, patch and bulk and MCP `create_ticket`/`update_ticket`; one check in `ticket_service` (via `authz.py`, before existence) covers every path.
