@@ -36,8 +36,8 @@ Cross-cutting rule for every requirement:
 - [x] **ACCT-03**: A lead can reset a member's password and deactivate or reactivate a user.
 - [x] **ROLE-01**: There are exactly two roles:
   - **lead**: manages users, cycles and labels, and posts the team report;
-  - **member**: does everything ticket-related.
-  - There is no permission configurator.
+  - **member**: does everything ticket-related, except changing other people's assignment: since Phase 8 a plain member adds or removes only themselves, and a lead or a sub-lead (a member with the lead-set `can_assign` flag) assigns others (ROLE-SUB-03).
+  - There is no permission configurator (the sub-lead flag is one capability, not a catalog: ADR 0026, amending ADR 0010).
 - [x] **ROLE-02**: Role checks behave identically in the UI, REST and MCP (a member gets "forbidden" on lead-only actions through every surface).
 - [x] **ROLE-03**: The tracker can never be left without a lead (a last-lead guard), and there is a CLI recovery command to grant the lead role.
 
@@ -169,6 +169,15 @@ Cross-cutting rule for every requirement:
 - [x] **CAL-05**: Meeting notices (created, moved, cancelled) and reminders 24 h and 15 min before reach the bell and, for linked users, a Telegram DM, from a worker job claimed in `scheduled_runs`: idle-safe, never double-sent, deduped per occurrence. Each reminder is switchable per user; quiet hours are respected, except that the 15-minute reminder may go through (a per-user setting).
 - [x] **CAL-06**: Each user has a calendar subscription: an ICS feed at a secret tokenized URL (`/api/v1/calendar/<token>.ics`), revocable and regenerable in Settings, with UTC times, that works in Google, Apple and Outlook and carries nothing but the meetings.
 - [x] **CAL-07**: MCP `upcoming_meetings` (read-only) returns the caller's next meetings in their zone; an ADR raises the MCP tool cap for it.
+
+### Sub-leads (Phase 8)
+
+- [ ] **ROLE-SUB-01**: `users.can_assign` (BOOLEAN NOT NULL, server default false) exists, added by migration `0021_sub_lead` with a plain `op.add_column` on `users` (no batch mode; `tickets` untouched; deploy-safe with the 0020 release's code). Every user answer carries the raw stored flag as `can_assign` (`UserResponse`: `/auth/me`, `GET /users`, `PATCH /users/{id}`). MCP `whoami` carries `me.can_assign` (the raw flag) and `me.can_assign_others` (effective: an active lead, or an active member with the flag) on `me` only; teammates stay `{id, username, name}`.
+- [ ] **ROLE-SUB-02**: Only an active lead sets or clears `can_assign`: `PATCH /users/{id}` with `require_lead` before the lookup, also on the caller's own row, and the Users page row action **Make sub-lead** / **Remove sub-lead**. There is no MCP or CLI path, and `POST /users` does not take it (a new account starts false; the lead turns it on afterwards). A member or a sub-lead gets 403 `forbidden`, on their own row too, and the flag is unchanged. Role changes (REST `PATCH /users/{id}/role`, MCP `set_user_role`) stay lead-only, so a sub-lead gets 403 `forbidden` there too, including on themselves, and on every other lead-only route and tool (roadmap, ТЗ, meetings, team settings). A role change leaves `can_assign` as it is (a demoted lead with the flag becomes a sub-lead).
+- [ ] **ROLE-SUB-03**: One rule, in `ticket_service` through `authz.ensure_assignment_allowed`: a plain member may add or remove only themselves as an assignee; a lead, an active member with `can_assign` (a sub-lead) and `SYSTEM` may change anyone's. The comparison is on sets, so an equal set (reordered or duplicated) is never refused, and a member editing other fields of a ticket with other assignees is unaffected. A refusal is 403 `forbidden` with nothing written (no ticket row or id consumed on create, no event, no notification). It covers REST `POST /tickets`, `PATCH /tickets/{ref}`, `PATCH /tickets/bulk` and MCP `create_ticket` / `update_ticket`; `take_ticket` and the system callers (cycle plan and carry-over, GitHub moves, the roadmap and ТЗ importers, the worker) are unchanged, and the dev `seed` creates its demo `admin` as a lead. Create checks first; an update checks after the ticket is loaded and before any write or `ensure_current` (ADR 0026).
+- [ ] **ROLE-SUB-04**: `PATCH /tickets/bulk` applies the rule per item and stays all-or-nothing: one refused item answers 403 `forbidden` for the whole request and no item is written.
+- [ ] **ROLE-SUB-05**: The UI shows the full assignee pickers (New ticket, the ticket sidebar, the bulk bar) only to leads and sub-leads (`selectCanAssignOthers`); a plain member gets self-only controls instead (**Assign to me** on New ticket, **Assign me** / **Unassign me** in the sidebar and the bulk bar, plus Take). The role tag reads `sub-lead` for a member with the flag (Users page, header account menu, Settings → Profile); the lead toggles the flag from the Users row menu with a confirm and a toast; a refused assignment shows "Only a lead or a sub-lead can assign other people. You can still assign or unassign yourself." and refetches `/auth/me`. The server rule stays the guard.
+- [ ] **ROLE-SUB-06**: The OpenAPI schema and the generated client are refreshed and committed. `CLAUDE.md`, `docs/ARCHITECTURE.md` (data model, rules, security model), ADR 0026 (one lead-set capability flag; amends ADR 0010), `_docs/MIGRATIONS.md`, the MCP tool docstrings and server instructions, `_docs/MCP-SETUP.md` and `CHANGELOG.md` describe the rule.
 
 ### MCP & API
 
@@ -328,6 +337,12 @@ Which phases cover which requirements. Updated during roadmap creation.
 | CAL-05 | Phase 7 | Complete |
 | CAL-06 | Phase 7 | Complete |
 | CAL-07 | Phase 7 | Complete |
+| ROLE-SUB-01 | Phase 8 | Pending |
+| ROLE-SUB-02 | Phase 8 | Pending |
+| ROLE-SUB-03 | Phase 8 | Pending |
+| ROLE-SUB-04 | Phase 8 | Pending |
+| ROLE-SUB-05 | Phase 8 | Pending |
+| ROLE-SUB-06 | Phase 8 | Pending |
 | PLAT-01 | Phase 1 | Complete |
 | PLAT-02 | Phase 1 | Complete |
 | PLAT-03 | Phase 1 | Complete |
@@ -337,11 +352,11 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 **Coverage:**
 
-- v1 requirements: 90 total
-- Mapped to phases: 90
+- v1 requirements: 96 total
+- Mapped to phases: 96
 - Unmapped: 0
 
-**Per phase:** Phase 1: 16 · Phase 2: 12 · Phase 3: 12 · Phase 4: 11 · Phase 5: 4 · Phase 5.1: 7 · Phase 5.2: 5 · Phase 5.3: 5 · Phase 5.4: 5 · Phase 6: 4 · Phase 7: 9
+**Per phase:** Phase 1: 16 · Phase 2: 12 · Phase 3: 12 · Phase 4: 11 · Phase 5: 4 · Phase 5.1: 7 · Phase 5.2: 5 · Phase 5.3: 5 · Phase 5.4: 5 · Phase 6: 4 · Phase 7: 9 · Phase 8: 6
 
 **Split-delivery notes** (each requirement is owned by exactly one phase; a later phase finishes one part of it):
 
@@ -354,4 +369,4 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 ---
 *Requirements defined: 2026-11-06*
-*Last updated: 2026-11-06 after roadmap creation (traceability mapped to 6 phases)*
+*Last updated: 2026-11-12 (Phase 8: ROLE-SUB-01..06 added, ROLE-01 amended for sub-leads)*

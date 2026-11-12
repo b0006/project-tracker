@@ -714,19 +714,23 @@ Plans:
 **Goal:** As the lead moving to small personal tickets, I want the FE and BE sub-leads (Александр, Denis) to assign and unassign tickets to other members without being leads, so that they can write, prioritise and hand out work while account admin, the roadmap and the ТЗ stay lead-only.
 **Mode:** mvp
 **Depends on:** Phase 7
-**Requirements**: TBD (to be set in discuss/plan)
+**Requirements**: ROLE-SUB-01, ROLE-SUB-02, ROLE-SUB-03, ROLE-SUB-04, ROLE-SUB-05, ROLE-SUB-06
 **Context:** Today assignment is not restricted at all: any active member can set any assignees on REST create/patch/bulk and MCP `create_ticket`/`update_ticket`; `take_ticket` is self-only by design. So the phase introduces a restriction (members may only assign or unassign themselves) plus a per-user `users.can_assign` flag that lifts it. Decided by the lead 2026-11-12: members only take or assign themselves; a sub-lead or the lead assigns others (08-CONTEXT.md D-01).
 **Success Criteria** (what must be TRUE):
 
   1. The lead turns `can_assign` on or off for a member on the Users page and via `PATCH /users/{id}`, `require_lead` first; a member or sub-lead cannot change it (authz matrix).
-  2. A member with `can_assign` (or a lead) can assign and unassign anyone on REST create, patch and bulk and MCP `create_ticket`/`update_ticket`; one check in `ticket_service` (via `authz.py`, before existence) covers every path.
+  2. A member with `can_assign` (or a lead) can assign and unassign anyone on REST create, patch and bulk and MCP `create_ticket`/`update_ticket`; one check in `ticket_service` (via `authz.py`; first on create, and on update after the adapter loaded the ticket but before any write, D-13) covers every path.
   3. A plain member gets 403 `forbidden` when changing anyone's assignment but their own; `take_ticket` is unchanged; every change still goes through `ticket_service`/`log_event`.
   4. `can_assign` is returned on the user (REST, `/auth/me`, MCP `whoami`) so the UI hides the assignee picker for others; migration `0021_<slug>` adds the column with plain `op.add_column`; OpenAPI and codegen are refreshed; CLAUDE.md and ARCHITECTURE describe the rule.
 
-**Plans:** 0 plans
+**Plans:** 5 plans
 
 Plans:
-- [ ] TBD (run /gsd-plan-phase 8 to break down)
+- [ ] 08-01-PLAN.md — Wave 1: migration 0021 `users.can_assign`, `authz.ensure_assignment_allowed` in `ticket_service` (tracer: a member's REST patch reassigning someone is 403), seed admin as lead, the 43 probe-listed tests kept on intent
+- [ ] 08-02-PLAN.md — Wave 2: the lead-only flag write on `PATCH /users/{id}`, `can_assign` on `UserResponse` and MCP `whoami`, MCP docstrings, the full authz matrix (five surfaces, sub-lead refusals, bulk all-or-nothing), OpenAPI + codegen
+- [ ] 08-03-PLAN.md — Wave 3: UI capability selectors, the `sub-lead` role tag, the Users page Make / Remove sub-lead row action
+- [ ] 08-04-PLAN.md — Wave 4: UI self-only assignee controls for plain members (ticket sidebar, New ticket, bulk bar) and the assignment 403 copy
+- [ ] 08-05-PLAN.md — Wave 4: ADR 0026 (amends 0010), ARCHITECTURE, CLAUDE.md, MIGRATIONS, the Russian MCP guide, CHANGELOG
 
 ## Progress
 
@@ -746,4 +750,4 @@ Phases 1 → 5 executed in order. After Phase 5, lanes: Lane A 5.1 → 6 (its ow
 | 5.4. WIP Limits and Async Daily | 19/19 | Complete    | 2026-11-09 |
 | 6. Telegram Notifications | 15/15 | Complete    | 2026-11-09 |
 | 7. Meeting Calendar and Time Zones | 20/20 | Complete    | 2026-11-10 |
-| 8. Sub-lead Ticket Assignment | 0/0 | Not started |  |
+| 8. Sub-lead Ticket Assignment | 0/5 | Not started |  |
