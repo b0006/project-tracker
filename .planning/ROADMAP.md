@@ -723,7 +723,7 @@ Plans:
   3. A plain member gets 403 `forbidden` when changing anyone's assignment but their own; `take_ticket` is unchanged; every change still goes through `ticket_service`/`log_event`.
   4. `can_assign` is returned on the user (REST, `/auth/me`, MCP `whoami`) so the UI hides the assignee picker for others; migration `0021_<slug>` adds the column with plain `op.add_column`; OpenAPI and codegen are refreshed; CLAUDE.md and ARCHITECTURE describe the rule.
 
-**Plans:** 2/5 plans executed
+**Plans:** 3/5 plans executed
 
 Plans:
 **Wave 1**
@@ -733,7 +733,7 @@ Plans:
 - [x] 08-02-PLAN.md — Wave 2: the lead-only flag write on `PATCH /users/{id}`, `can_assign` on `UserResponse` and MCP `whoami`, MCP docstrings, the full authz matrix (five surfaces, sub-lead refusals, bulk all-or-nothing), OpenAPI + codegen
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 08-03-PLAN.md — Wave 3: UI capability selectors, the `sub-lead` role tag, the Users page Make / Remove sub-lead row action
+- [x] 08-03-PLAN.md — Wave 3: UI capability selectors, the `sub-lead` role tag, the Users page Make / Remove sub-lead row action
 
 **Wave 4** *(blocked on Wave 3 completion)*
 - [ ] 08-04-PLAN.md — Wave 4: UI self-only assignee controls for plain members (ticket sidebar, New ticket, bulk bar) and the assignment 403 copy
@@ -757,4 +757,4 @@ Phases 1 → 5 executed in order. After Phase 5, lanes: Lane A 5.1 → 6 (its ow
 | 5.4. WIP Limits and Async Daily | 19/19 | Complete    | 2026-11-09 |
 | 6. Telegram Notifications | 15/15 | Complete    | 2026-11-09 |
 | 7. Meeting Calendar and Time Zones | 20/20 | Complete    | 2026-11-10 |
-| 8. Sub-lead Ticket Assignment | 2/5 | In Progress |  |
+| 8. Sub-lead Ticket Assignment | 3/5 | In Progress |  |

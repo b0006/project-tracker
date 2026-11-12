@@ -3,14 +3,14 @@ gsd_state_version: "1.0"
 current_phase: 8
 current_phase_name: Sub-lead Ticket Assignment
 status: complete
-stopped_at: Completed 08-02-PLAN.md
-last_updated: "2026-11-12T18:17:24.481Z"
-state_head: b42e36afec7ac72b62e46345c0f7c9e1bb4b4026
+stopped_at: Completed 08-03-PLAN.md
+last_updated: "2026-11-12T18:32:14.960Z"
+state_head: b0293b6f892f990f7e59488c6f488db0a443158c
 progress:
   total_phases: 12
   completed_phases: 11
   total_plans: 161
-  completed_plans: 158
+  completed_plans: 159
   percent: 92
 last_activity: 2026-11-10
 last_activity_desc: Phase 7 (Meeting Calendar and Time Zones) complete — deployed in release 20261110-114314-6c1afadd and verified (production public checks + signed-in walk-through on a local copy of the same commit)
@@ -170,6 +170,7 @@ Decided 2026-11-08 (lead): phases 5.1–5.4 inserted (5.1 = sign-in and registra
 | Phase 04 P24 | 9min | 2 tasks | 10 files |
 | Phase 08 P01 | 20min | 3 tasks | 25 files |
 | Phase 8 P02 | 15min | 3 tasks | 9 files |
+| Phase 08 P03 | 14min | 2 tasks | 13 files |
 
 ## Accumulated Context
 
@@ -347,6 +348,8 @@ Recent decisions affecting current work:
 - [Phase 08]: 08-01: tests grant the sub-lead flag opt-in via conftest _make_sub_lead(user); conftest defaults stay plain members
 - [Phase 8]: Phase 8 08-02: LEAD_ONLY_KEYS (github_login, send_invite, can_assign) forces require_lead before the lookup on any row, own included; the flag write sits in the profile savepoint with an ids-only audit line
 - [Phase 8]: Phase 8 08-02: whoami me.can_assign_others uses authz.can_assign_others(me), the same predicate as the service rule; teammates stay {id, username, name}
+- [Phase 8]: Phase 8 08-03: canAssignOthers = is_active && (lead || can_assign === true); isSubLead = !lead && can_assign === true (display only); a missing can_assign counts as false. Components ask selectCanAssignOthers / isSubLead, never can_assign
+- [Phase 8]: Phase 8 08-03: the sub-lead toggle is one Users row item (active, non-lead, non-self rows) sending PATCH /users/{id} {can_assign: !user.can_assign}; no optimistic update, the Users tag invalidation refetches
 
 ### Pending Todos
 
@@ -371,6 +374,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-12T18:17:22.690Z
-Stopped at: Completed 08-02-PLAN.md
+Last session: 2026-11-12T18:32:13.267Z
+Stopped at: Completed 08-03-PLAN.md
 Resume file: None
