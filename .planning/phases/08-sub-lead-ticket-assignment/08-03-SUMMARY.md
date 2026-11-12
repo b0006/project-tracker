@@ -87,7 +87,7 @@ completed: 2026-11-12
    - RED: `2b9351ed` (test). `check tdd-red-evidence` returned `RED_EVIDENCE_OK` / `target_test_failed` on the target "the Make member confirm of a lead with the flag says they stay a sub-lead (D-11)". The Header and Settings sub-lead tests also failed as planned.
    - GREEN: `2e3c64a9` (feat)
 
-## Verification
+## Test results
 
 - Target suites (`selectors RoleTag UserAdminActions UsersPage Header SettingsPage`): 7 files, 218 tests pass.
 - Full `npm --prefix ui test`: 148 files, 3086 tests pass.

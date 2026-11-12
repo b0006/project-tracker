@@ -75,8 +75,8 @@ findings:
   necessity: 1
 status: issues_found
 fix_status:
-  fixed: [WR-01, WR-02, IN-01, IN-03, IN-04, IN-05, IN-06, IN-07, IN-08]
-  accepted: [IN-02]
+  fixed: [WR-01, WR-02, IN-01, IN-02, IN-03, IN-04, IN-05, IN-06, IN-07, IN-08]
+  accepted: []
 ---
 
 # Phase 8: Code Review Report
@@ -127,7 +127,7 @@ Scope: `git diff 4744b2ef..HEAD -- api ui docs _docs CLAUDE.md` on `feat/sub-lea
 | IN-04 | Fixed: `can_assign_others` calls `is_lead` | `8335d8bb` |
 | IN-05 | Fixed: the `actor is not None` branch is gone | `8335d8bb` |
 | IN-08 | Fixed: matrix case for a member (`true`) and a sub-lead (`false`) on their own row; the WR-01 and WR-02 cases came with those fixes | `f6941b01` |
-| IN-02 | Accepted (Info, not fixed) | — |
+| IN-02 | Fixed | 6732db81 (the demo admin is a sub-lead, T-08-A7), 356b6419 (seed runs on an old DB whose admin is a plain member) |
 | IN-03 | Fixed (follow-up): `UserCreateRequest` has `extra="forbid"`, so `can_assign` or any unknown key on `POST /users` is a 422; the UI create form sends only known keys; OpenAPI re-exported (`additionalProperties: false`), codegen unchanged | `b757d6b7` |
 | IN-06 | Fixed (follow-up): the session-long `/auth/me` subscription in `AuthGuard` refetches on window focus and on reconnect (`setupListeners` was already on), no polling | `835a45e9` |
 | IN-07 | Fixed (follow-up): the lead/sub-lead picker sends one full list when it closes or blurs (a chip removed with the list closed applies at once), through a queue, so a later list waits for the earlier answer | `628d448b` |
@@ -212,7 +212,7 @@ The bulk bar also calls `fetchMe()`, which is useless for a plain member: the fl
 
 ### IN-02: The CLI seed acts as `admin`, not `SYSTEM`; an existing member `admin` crashes it, and the known-password demo account is now a lead
 
-**Fix status:** accepted, not fixed.
+**Fix status:** fixed in 6732db81 (the demo `admin` is a sub-lead, never a lead) and 356b6419 (on an old DB whose `admin` is a plain member, the seed keeps only the assignees it may set and says so; `test_the_dev_seed_still_runs_when_an_old_admin_is_a_plain_member`).
 
 **File:** `api/src/cli.py:713, 805-807`
 

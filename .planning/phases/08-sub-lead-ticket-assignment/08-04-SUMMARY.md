@@ -76,7 +76,7 @@ completed: 2026-11-12
 
 ## Accomplishments
 
-- `entities/Ticket/lib/assignees.ts` holds `ASSIGNEES_FORBIDDEN` and the two list helpers, exported from the slice `index.ts`. `getErrorCode.ts` still reads "Only a lead can do that." for every other `forbidden`.
+- `ui/src/entities/Ticket/lib/assignees.ts` holds `ASSIGNEES_FORBIDDEN` and the two list helpers, exported from the slice `index.ts`. `getErrorCode.ts` still reads "Only a lead can do that." for every other `forbidden`.
 - **Ticket sidebar.** `useSelector(selectCanAssignOthers)` chooses between the existing picker and the member controls. The member sees a `Flex wrap` list named **Assignees**. Each assignee is a default `Tag` with `role="listitem"`; long names ellipsize at `maxWidth: '100%'` and show the full name as a title. The member's own tag reads "{name} (you)". With nobody assigned the block says **Unassigned**. Below it is one block button:
   - **Unassign me** (`Unassign me from UL-42`) when the member is assigned;
   - **Assign me** (`Assign me to UL-42`) when they are not and Take is not offered;
@@ -103,7 +103,7 @@ completed: 2026-11-12
 
 **1. [Rule 1 - Test follows the new markup] The TicketPage Take test read the assignee through the old Select**
 - **Found during:** Task 3 (full-suite run)
-- **Issue:** `pages/TicketPage/TicketPage.test.tsx` "Take shows for an open unassigned ticket…" signs in as a plain member and found the new assignee with `findByTitle('Max')`, the title of the Select's selected item. Members no longer get that Select.
+- **Issue:** `ui/src/pages/TicketPage/TicketPage.test.tsx` "Take shows for an open unassigned ticket…" signs in as a plain member and found the new assignee with `findByTitle('Max')`, the title of the Select's selected item. Members no longer get that Select.
 - **Fix:** the test now finds the `Assignees` list and checks that its item reads "Max (you)". It still asserts that the assignee shows after a take.
 - **Files modified:** `ui/src/pages/TicketPage/TicketPage.test.tsx` (not listed in the plan's `files_modified`)
 - **Commit:** `4de0e8be`
@@ -116,7 +116,7 @@ completed: 2026-11-12
 ### Notes
 
 - The plan's executor rules say not to edit STATE.md, ROADMAP.md or REQUIREMENTS.md. The orchestrator asked for the state and roadmap updates through gsd-tools, which follows the 08-03 precedent. ROLE-SUB-05 was already complete from 08-03 and stays complete, because this plan finishes it.
-- One run of the full suite failed once in `features/EditPhase/PhaseEditor.test.tsx` ("renumbers 5 to 5.5…", 1.3 s under load). That file is not touched by this plan. It passed alone twice and in the next full run (3,117/3,117). I logged it as a load flake and did not change it.
+- One run of the full suite failed once in `ui/src/features/EditPhase/PhaseEditor.test.tsx` ("renumbers 5 to 5.5…", 1.3 s under load). That file is not touched by this plan. It passed alone twice and in the next full run (3,117/3,117). I logged it as a load flake and did not change it.
 - The raw hex in the bulk bar's box and in the New ticket "(markdown)" label was already there. The UI-SPEC leaves both out of scope, and the new code adds no hex and no literal 12.
 
 ## Known Stubs
@@ -129,10 +129,10 @@ None. No new endpoint or trust boundary. The member paths send only the viewer's
 
 ## Verification
 
-- `grep -n "export const ASSIGNEES_FORBIDDEN" ui/src/entities/Ticket/lib/assignees.ts` and the `index.ts` export: found.
-- `grep -n "useSelector(selectCanAssignOthers)" ui/src/features/EditTicket/TicketSidebar.tsx`: found. `grep -n "from '@/features/" …TicketSidebar.tsx` finds nothing.
-- `grep -n "Only a lead can do that." ui/src/shared/api/getErrorCode.ts`: unchanged.
-- `grep -n "ticketIds={" ui/src/widgets/TicketList/TicketList.tsx` finds nothing; `tickets={tickets.filter` is found; `grep -c catch ui/src/widgets/BulkActions/BulkActions.tsx` returns 1.
+- `export const ASSIGNEES_FORBIDDEN` is in `ui/src/entities/Ticket/lib/assignees.ts` (grep), and the `index.ts` exports it: found.
+- `useSelector(selectCanAssignOthers)` is in `ui/src/features/EditTicket/TicketSidebar.tsx` (grep): found. The same file imports nothing from `@/features/`.
+- "Only a lead can do that." in `ui/src/shared/api/getErrorCode.ts`: unchanged.
+- `ticketIds={` no longer appears in `ui/src/widgets/TicketList/TicketList.tsx`; `tickets={tickets.filter` does; `ui/src/widgets/BulkActions/BulkActions.tsx` has one `catch` (grep -c).
 - The `can_assign` grep gate (outside generated code, tests, selectors and UserAdminActions) finds nothing.
 - End-of-phase UAT backstops, not checked here: at 320px, the bulk bar with a member's two buttons plus the Status and Priority Selects should wrap without a page side-scroll, and the header account label should show `sub-lead` with a long name.
 

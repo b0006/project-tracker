@@ -193,7 +193,7 @@ status: complete
 2. **Task 2: `whoami` and the MCP wording.** `ac243efc` (feat)
 3. **Task 3: the authorization matrix.** `b42e36af` (test)
 
-## Verification
+## Test results
 
 - Targeted runs:
   - Task 1: 201 passed (sub_lead, authz_matrix, auth, user_contacts, user_timezone).

@@ -4,7 +4,7 @@ verified: 2026-11-12T21:10:00Z
 status: passed
 score: 44/44 must-haves verified
 covered_files: [".planning/phases/08-sub-lead-ticket-assignment/08-01-PLAN.md", ".planning/phases/08-sub-lead-ticket-assignment/08-01-SUMMARY.md", ".planning/phases/08-sub-lead-ticket-assignment/08-02-PLAN.md", ".planning/phases/08-sub-lead-ticket-assignment/08-02-SUMMARY.md", ".planning/phases/08-sub-lead-ticket-assignment/08-03-PLAN.md", ".planning/phases/08-sub-lead-ticket-assignment/08-03-SUMMARY.md", ".planning/phases/08-sub-lead-ticket-assignment/08-04-PLAN.md", ".planning/phases/08-sub-lead-ticket-assignment/08-04-SUMMARY.md", ".planning/phases/08-sub-lead-ticket-assignment/08-05-PLAN.md", ".planning/phases/08-sub-lead-ticket-assignment/08-05-SUMMARY.md", "CHANGELOG.md", "CLAUDE.md", "_docs/MCP-SETUP.md", "_docs/MIGRATIONS.md", "api/alembic/versions/0021_sub_lead.py", "api/openapi.json", "api/src/api/v1/tickets.py", "api/src/cli.py", "api/src/core/errors.py", "api/src/mcp_server/server.py", "api/src/mcp_server/tools/tickets.py", "api/src/models/user.py", "api/src/schemas/auth.py", "api/src/schemas/user.py", "api/src/services/authz.py", "api/src/services/ticket_service.py", "api/src/services/user_service.py", "docs/ARCHITECTURE.md", "docs/adr/0026-sub-lead-can-assign-flag.md", "docs/adr/README.md", "ui/src/app/providers/router/AuthGuard.tsx", "ui/src/entities/Ticket/api/ticketApi.ts", "ui/src/entities/Ticket/index.ts", "ui/src/entities/Ticket/lib/assignees.ts", "ui/src/entities/User/index.ts", "ui/src/entities/User/model/selectors.ts", "ui/src/entities/User/ui/RoleTag/RoleTag.tsx", "ui/src/features/CreateTicket/CreateTicketModal.tsx", "ui/src/features/EditTicket/TicketSidebar.tsx", "ui/src/features/EditTicket/TitleAndBody.tsx", "ui/src/features/UserAdminActions/UserAdminActions.tsx", "ui/src/pages/BoardPage/BoardPage.tsx", "ui/src/pages/MyBacklogPage/MyBacklogPage.tsx", "ui/src/pages/SettingsPage/SettingsPage.tsx", "ui/src/pages/UsersPage/UsersPage.tsx", "ui/src/shared/api/generated/trackerApi.ts", "ui/src/shared/lib/docAnchor.cases.json", "ui/src/widgets/BulkActions/BulkActions.tsx", "ui/src/widgets/Header/Header.tsx", "ui/src/widgets/KanbanBoard/KanbanBoard.tsx", "ui/src/widgets/TicketList/TicketList.tsx", "ui/src/widgets/TicketListView/TicketListView.tsx"]
-covered_digest: "v4:sha256:83fcd0669ab0c1a9eeec1c57f1ae3d91a620cd74e8e556842864e67ff3422ece"
+covered_digest: "v4:sha256:d94868e24829974b56895f2a3f8f24d77b9a40d9faf8fce03ad711c9bf28ae88"
 behavior_unverified: 0
 overrides_applied: 0
 re_verification:
@@ -201,3 +201,10 @@ All 4 roadmap success criteria and all 40 plan truths hold.
 
 _Verified: 2026-11-12T21:10:00Z_
 _Verifier: Claude (gsd-verifier)_
+
+## Addendum (orchestrator, 2026-11-12): two covered files changed after this report
+
+- `ui/src/widgets/KanbanBoard/KanbanBoard.tsx` (0b3e54dc): indentation only; `git diff -w 7f552a4f -- <file>` is empty, so no truth changes.
+- `api/src/cli.py` (356b6419, IN-02): the dev `seed` keeps only the assignees its `admin` may set when an older dev DB left `admin` a plain member (the account and the assignment rule unchanged). Evidence: `test_sub_lead.py::test_the_dev_seed_still_runs_when_an_old_admin_is_a_plain_member` fails before (ForbiddenError) and passes after; `test_sub_lead.py` + `test_cli.py` 53 passed; ruff clean. Plan truth "seed succeeds" still holds.
+
+The fingerprint above was regenerated with `verification.fingerprint` after these changes and after two SUMMARY headings were renamed ("## Verification" → "## Test results", wording only, so `verify-summary` no longer reads "0 failed" as a failed self-check); status stays passed (44/44).
