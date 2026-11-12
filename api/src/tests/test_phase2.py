@@ -6,6 +6,8 @@ import io
 
 from httpx import AsyncClient
 
+from .conftest import _make_sub_lead
+
 # --------------------------------------------------------------------
 # Tickets — CRUD, filters, bulk
 # --------------------------------------------------------------------
@@ -193,6 +195,8 @@ async def test_notification_fanout_to_assignee_not_actor(
     bob_auth,
 ):
     # Alice creates a ticket assigned to Bob. Bob should get a notification. Alice (actor) should not.
+    # Phase 8: assigning someone else needs a sub-lead or a lead (D-01).
+    await _make_sub_lead(alice)
     r = await client.post(
         "/api/v1/tickets",
         json={"title": "t", "area": "FRONTEND", "assignees": [bob.id]},
@@ -223,6 +227,8 @@ async def test_watcher_gets_change_notifications(
     carol_auth,
 ):
     # Alice creates a ticket assigned to Bob. Carol watches.
+    # Phase 8: assigning someone else needs a sub-lead or a lead (D-01).
+    await _make_sub_lead(alice)
     t = await client.post(
         "/api/v1/tickets",
         json={"title": "t", "area": "FRONTEND", "assignees": [bob.id]},
@@ -257,6 +263,8 @@ async def test_watcher_gets_change_notifications(
 
 
 async def test_mark_read_clears_unread(client: AsyncClient, alice, alice_auth, bob, bob_auth):
+    # Phase 8: assigning someone else needs a sub-lead or a lead (D-01).
+    await _make_sub_lead(alice)
     await client.post(
         "/api/v1/tickets",
         json={"title": "t", "area": "FRONTEND", "assignees": [bob.id]},
@@ -398,6 +406,8 @@ async def test_api_token_issue_and_use(client: AsyncClient, alice_auth):
 
 async def test_dashboard_lists_my_open(client: AsyncClient, alice, alice_auth, bob, bob_auth):
     # Alice creates a ticket assigned to herself; Bob creates one assigned to Alice.
+    # Phase 8: assigning someone else needs a sub-lead or a lead (D-01).
+    await _make_sub_lead(bob)
     await client.post(
         "/api/v1/tickets",
         json={

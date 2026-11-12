@@ -14,6 +14,8 @@ from src.models import ActivityEvent, Notification, Ticket, User, Watcher
 from src.services import mentions
 from src.services.event_logger import log_event
 
+from .conftest import _make_sub_lead
+
 
 @pytest.fixture
 def as_user(monkeypatch):
@@ -92,6 +94,8 @@ async def test_mention_rings_a_non_watcher_once_with_reason_mention(
 async def test_watchers_and_assignees_keep_their_reasons(
     client, alice, alice_auth, bob, carol, carol_auth, mk_user
 ):
+    # Phase 8: assigning someone else needs a sub-lead or a lead (D-01).
+    await _make_sub_lead(alice)
     dave = await mk_user("dave", "Dave")
     tid = await _ticket(client, alice_auth, assignees=[carol.id])
     w = await client.post(f"/api/v1/tickets/{tid}/watch", headers=await _auth(client, dave))
@@ -178,6 +182,8 @@ async def test_watcher_who_is_mentioned_gets_one_mention(client, alice, alice_au
 
 
 async def test_assignee_who_is_mentioned_gets_mention(client, alice, alice_auth, bob):
+    # Phase 8: assigning someone else needs a sub-lead or a lead (D-01).
+    await _make_sub_lead(alice)
     tid = await _ticket(client, alice_auth, assignees=[bob.id])
     await _comment(client, alice_auth, tid, "@bob over to you")
     assert [n.reason for n in await _notes(bob.id, "COMMENT_ADD")] == ["mention"]
@@ -282,6 +288,8 @@ async def test_someone_else_still_cannot_edit(client, alice, alice_auth, bob, bo
 async def test_status_change_reasons_and_silent_auto_add(
     client, alice, alice_auth, bob, carol, carol_auth
 ):
+    # Phase 8: assigning someone else needs a sub-lead or a lead (D-01).
+    await _make_sub_lead(alice)
     tid = await _ticket(client, alice_auth, assignees=[bob.id])
     await client.post(f"/api/v1/tickets/{tid}/watch", headers=carol_auth)
     r = await client.patch(
@@ -298,6 +306,8 @@ async def test_status_change_reasons_and_silent_auto_add(
 
 
 async def test_assignee_change_reasons(client, alice, alice_auth, bob, carol):
+    # Phase 8: assigning someone else needs a sub-lead or a lead (D-01).
+    await _make_sub_lead(alice)
     tid = await _ticket(client, alice_auth, assignees=[bob.id])
     r = await client.patch(
         f"/api/v1/tickets/{tid}", json={"assignees": [bob.id, carol.id]}, headers=alice_auth

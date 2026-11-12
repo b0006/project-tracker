@@ -14,6 +14,8 @@ from src.models import Notification
 from src.services import notification_service
 from src.services.notification_service import REPORT_REMINDER, notify_user
 
+from .conftest import _make_sub_lead
+
 
 async def _remind(user_id: int) -> int:
     async with SessionLocal() as db:
@@ -76,6 +78,8 @@ async def test_read_all_covers_the_reminder(client: AsyncClient, alice, alice_au
 async def test_ticket_notifications_keep_their_event_beside_a_reminder(
     client: AsyncClient, alice, alice_auth, bob, bob_auth
 ):
+    # Phase 8: assigning someone else needs a sub-lead or a lead (D-01).
+    await _make_sub_lead(bob)
     r = await client.post(
         "/api/v1/tickets",
         json={"title": "Wire the bell", "area": "BACKEND", "assignees": [alice.id]},

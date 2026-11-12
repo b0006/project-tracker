@@ -20,6 +20,8 @@ from src.mcp_server.serializers import UNTRUSTED_CLOSE, UNTRUSTED_OPEN
 from src.models import ActivityEvent, Notification, Ticket, TicketTzLink, TzItem, User
 from src.services import ticket_service
 
+from .conftest import _make_sub_lead
+
 BASE = "/api/v1"
 
 
@@ -306,6 +308,8 @@ async def test_event_lists_are_sorted_by_code_key(client: AsyncClient, member_au
 async def test_create_with_tz_refs_logs_create_phase_then_tz_and_rings_no_extra_bell(
     client: AsyncClient, lead_auth, alice, carol, carol_auth
 ):
+    # Phase 8: assigning someone else needs a sub-lead or a lead (D-01).
+    await _make_sub_lead(carol)
     await _seed_items(CHAT_AND_FE)
     r = await client.post(
         f"{BASE}/phases",
@@ -364,6 +368,8 @@ async def test_create_with_a_bad_code_writes_no_ticket(client: AsyncClient, memb
 async def test_a_link_edit_notifies_the_ordinary_edit_audience(
     client: AsyncClient, alice, alice_auth, bob, carol, carol_auth, member, member_auth
 ):
+    # Phase 8: assigning someone else needs a sub-lead or a lead (D-01).
+    await _make_sub_lead(alice)
     await _seed_items(CHAT_AND_FE)
     t = await _ticket(client, alice_auth, assignees=[bob.id])
     r = await client.post(f"{BASE}/tickets/{t['key']}/watch", headers=carol_auth)
@@ -390,6 +396,8 @@ async def test_a_link_edit_notifies_the_ordinary_edit_audience(
 async def test_update_ticket_with_notify_false_writes_the_event_and_no_bell(
     client: AsyncClient, alice, alice_auth, bob
 ):
+    # Phase 8: assigning someone else needs a sub-lead or a lead (D-01).
+    await _make_sub_lead(alice)
     await _seed_items(CHAT_AND_FE)
     t = await _ticket(client, alice_auth, assignees=[bob.id])
     async with SessionLocal() as db:

@@ -15,6 +15,8 @@ from src.core.db import SessionLocal
 from src.models import Cycle, Ticket, User
 from src.services import cycle_service, ticket_service, user_service
 
+from .conftest import _make_sub_lead
+
 
 async def _ticket(actor, title: str, *, status: str, assignees: tuple = ()) -> int:
     async with SessionLocal() as db:
@@ -80,6 +82,8 @@ async def _set_user(user_id: int, **fields) -> None:
 
 
 async def test_a_two_assignee_ticket_counts_once_for_each(client, alice, bob, member_auth):
+    # Phase 8: assigning someone else needs a sub-lead or a lead (D-01).
+    await _make_sub_lead(alice)
     await _ticket(alice, "pair", status="IN_PROGRESS", assignees=(alice, bob))
     body = await _wip(client, member_auth)
     assert _row(body, alice) == {"user_id": alice.id, "count": 1, "limit": 1, "over": False}
@@ -133,6 +137,8 @@ async def test_two_blocked_tickets_are_within_the_blocked_limit(client, alice, m
 async def test_system_and_deactivated_users_are_absent_but_their_reviews_count(
     client, alice, bob, member, member_auth
 ):
+    # Phase 8: assigning someone else needs a sub-lead or a lead (D-01).
+    await _make_sub_lead(alice)
     async with SessionLocal() as db:
         system = await user_service.github_system_user(db)
         await db.commit()

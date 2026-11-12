@@ -36,6 +36,7 @@ from src.models import (
 from src.services import github_parser, github_service, ticket_service, user_service
 from src.worker import loop
 
+from .conftest import _mk_user
 from .github_helpers import (  # noqa: F401  (webhook_secret is a fixture)
     URL,
     load_fixture,
@@ -62,6 +63,13 @@ T2 = "2026-11-08T00:30:00Z"
 @pytest.fixture
 def heartbeat(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "WORKER_HEARTBEAT_PATH", str(tmp_path / "worker.heartbeat"))
+
+
+# Phase 8: assigning someone else needs a sub-lead or a lead (D-01). Alice reports the tickets
+# and assigns teammates in this module's setup, so here she is a sub-lead (same name).
+@pytest.fixture
+async def alice(_truncate) -> User:
+    return await _mk_user("alice", "Alice", can_assign=True)
 
 
 # ── Helpers ─────────────────────────────────────────────────────────────────────────────────

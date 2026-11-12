@@ -23,6 +23,8 @@ from src.services import (
     user_service,
 )
 
+from .conftest import _make_sub_lead
+
 FRIDAY = datetime(2026, 11, 13, 12, tzinfo=UTC)
 PERSON_NUMBER_SUFFIXES = ("_count", "count", "score", "rank", "percent")
 
@@ -409,6 +411,8 @@ async def test_the_daily_day_turns_at_midnight_team_time(alice):
 
 
 async def test_rest_and_mcp_return_the_same_team_status(client, alice, bob, login, as_user):
+    # Phase 8: assigning someone else needs a sub-lead or a lead (D-01).
+    await _make_sub_lead(bob)
     with _travel(FRIDAY):
         await _ticket(alice, "wip", status="IN_PROGRESS", assignees=(alice,))
         await _ticket(bob, "review", status="IN_REVIEW", assignees=(bob, alice))

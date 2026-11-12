@@ -27,6 +27,8 @@ from src.mcp_server.serializers import untrusted
 from src.models import Cycle, Ticket, TicketGitLink, User
 from src.services import cycle_service, report_service, ticket_service
 
+from .conftest import _make_sub_lead
+
 REPO = "ulbi-project-group-12/project-tracker"
 TUESDAY_W46 = datetime(2026, 11, 10, 9, tzinfo=UTC)
 WEDNESDAY_W46 = datetime(2026, 11, 11, 9, tzinfo=UTC)
@@ -271,6 +273,8 @@ async def test_review_hints_come_oldest_first_then_ci_hints_by_number(alice):
 
 
 async def test_only_the_members_own_prs_are_hints(alice, bob):
+    # Phase 8: assigning someone else needs a sub-lead or a lead (D-01).
+    await _make_sub_lead(alice)
     await _handle(alice, "alice-gh")
     await _handle(bob, "bob-gh")
     w46 = await _cycle(TUESDAY_W46)

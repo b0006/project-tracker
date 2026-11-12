@@ -12,7 +12,7 @@ from src.core.db import SessionLocal
 from src.core.security import generate_api_token
 from src.models import ActivityEvent, ApiToken, Notification
 
-from .conftest import _mk_user
+from .conftest import _make_sub_lead, _mk_user
 
 
 @pytest.fixture
@@ -50,6 +50,8 @@ async def test_whoami_lists_values_and_teammates(as_user, alice, bob):
 
 
 async def test_create_ticket_attributed_and_assigned_by_username(as_user, alice, bob):
+    # Phase 8: assigning someone else needs a sub-lead or a lead (D-01).
+    await _make_sub_lead(alice)
     as_user(alice)
     t = await m.create_ticket(
         title="Login form",
@@ -110,6 +112,8 @@ async def test_update_ticket_requires_a_field_and_valid_status(as_user, alice):
 
 
 async def test_my_work_board_and_list_filters(as_user, alice, bob):
+    # Phase 8: assigning someone else needs a sub-lead or a lead (D-01).
+    await _make_sub_lead(alice)
     as_user(alice)
     a = await m.create_ticket(title="mine", area="FRONTEND", assignees=["me"], status="IN_PROGRESS")
     await m.create_ticket(title="bobs", area="BACKEND", assignees=["bob"], status="TODO")

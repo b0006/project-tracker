@@ -17,6 +17,7 @@ from src.core.db import SessionLocal
 from src.models import Ticket, TicketAssignee
 from src.services import ticket_service
 
+from .conftest import _make_sub_lead
 from .test_cycles import THURSDAY_W46, _seed, _travel
 
 
@@ -215,6 +216,8 @@ async def test_leaving_blocked_while_another_stays_blocked_does_not_re_warn(
 async def test_dropping_a_co_assignee_does_not_warn_the_one_who_stays(
     client, alice, bob, alice_auth
 ):
+    # Phase 8: assigning someone else needs a sub-lead or a lead (D-01).
+    await _make_sub_lead(alice)
     await _ticket(alice, "Alice's", status="IN_PROGRESS", assignees=(alice,))
     pair = await _ticket(alice, "Pair", status="IN_PROGRESS", assignees=(alice, bob))
     body = await _patch(client, alice_auth, pair, {"assignees": [alice.id]})
@@ -224,6 +227,8 @@ async def test_dropping_a_co_assignee_does_not_warn_the_one_who_stays(
 async def test_a_two_assignee_move_warns_both_in_roster_order_actor_first(
     client, alice, bob, carol_auth, bob_auth
 ):
+    # Phase 8: assigning someone else needs a sub-lead or a lead (D-01).
+    await _make_sub_lead(alice)
     await _ticket(alice, "Alice's", status="IN_PROGRESS", assignees=(alice,))
     await _ticket(bob, "Bob's", status="IN_PROGRESS", assignees=(bob,))
     first = await _ticket(alice, "Pair 1", status="TODO", assignees=(alice, bob))
@@ -240,6 +245,8 @@ async def test_a_two_assignee_move_warns_both_in_roster_order_actor_first(
 async def test_adding_an_assignee_to_work_in_progress_warns_only_the_added_one(
     client, alice, bob, alice_auth
 ):
+    # Phase 8: assigning someone else needs a sub-lead or a lead (D-01).
+    await _make_sub_lead(alice)
     await _ticket(bob, "Bob's", status="IN_PROGRESS", assignees=(bob,))
     started = await _ticket(alice, "Started", status="IN_PROGRESS", assignees=(alice,))
     todo = await _ticket(alice, "Later", status="TODO", assignees=(alice,))
@@ -333,6 +340,8 @@ async def test_bulk_patch_never_warns(client, alice, alice_auth):
 
 
 async def test_mcp_update_ticket_warns_with_plain_lines(as_user, alice, bob):
+    # Phase 8: assigning someone else needs a sub-lead or a lead (D-01).
+    await _make_sub_lead(alice)
     await _ticket(alice, "Alice's", status="IN_PROGRESS", assignees=(alice,))
     await _ticket(bob, "Bob's", status="IN_PROGRESS", assignees=(bob,))
     await _reviews(alice, 5)

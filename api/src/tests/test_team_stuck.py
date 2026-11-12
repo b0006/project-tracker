@@ -19,6 +19,7 @@ from src.models import ActivityEvent, Notification, Ticket
 from src.schemas.team import stuck_ticket
 from src.services import daily_service, team_query_service, ticket_service
 
+from .conftest import _make_sub_lead
 from .test_team_status import FRIDAY, _rest, _status, _ticket, _travel
 
 
@@ -306,6 +307,8 @@ async def _db_state() -> tuple[int, int, list[tuple[int, str, datetime]]]:
 
 
 async def test_naming_a_blocker_writes_nothing_to_tickets(alice, bob):
+    # Phase 8: assigning someone else needs a sub-lead or a lead (D-01).
+    await _make_sub_lead(alice)
     wip = await _created(alice, "wip", WEDNESDAY, status="IN_PROGRESS", assignees=(bob,))
     todo = await _created(alice, "todo", WEDNESDAY, assignees=(bob,))
     with _travel(FRIDAY):

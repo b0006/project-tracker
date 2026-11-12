@@ -311,6 +311,19 @@ async def _mk_user(
         return u
 
 
+async def _make_sub_lead(user: User) -> User:
+    """Phase 8: turn `can_assign` on for an existing test user (the row and the passed object),
+    opt-in for a test whose acting user assigns someone else (D-01). Defaults stay plain members.
+    """
+    async with SessionLocal() as db:
+        row = await db.get(User, user.id)
+        assert row is not None
+        row.can_assign = True
+        await db.commit()
+    user.can_assign = True
+    return user
+
+
 @pytest.fixture
 async def alice(_truncate) -> User:
     return await _mk_user("alice", "Alice")
