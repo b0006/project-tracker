@@ -28,6 +28,7 @@ import {
   adrNumber,
   breadcrumbLabels,
   DocStatusTag,
+  isDeprecatedPath,
   LeadOnlyTag,
   RepoTag,
   useGetDocPageQuery,
@@ -298,6 +299,13 @@ const DocMeta = ({
           closable
           onClose={onCloseMissing}
           title="That section isn't on this page anymore. It may have been renamed; the outline lists the current ones."
+        />
+      )}
+      {isDeprecatedPath(page.path) && (
+        <Alert
+          type="warning"
+          showIcon
+          title="Deprecated: this page describes the tracker itself, not the team's product. Do not follow it for product code; use the Project and Product architecture pages."
         />
       )}
       {isAdr && page.status === 'superseded' && page.superseded_by && (

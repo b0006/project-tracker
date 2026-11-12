@@ -39,6 +39,7 @@ export {
   adrNumber,
   ancestorKeys,
   breadcrumbLabels,
+  isDeprecatedPath,
   folderKey,
   segmentLabel,
 } from './lib/buildTree'

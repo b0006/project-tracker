@@ -5,8 +5,10 @@ import type { DocTreeRow } from '../model/types'
  * `GET /docs/tree` rows. Pure: the tree, the Pages drawer, the landing and the page breadcrumb all
  * read their labels from here, so they can never disagree.
  *
- * - Groups: Team conventions (`conventions/`), Tracker architecture (`tracker/`), Guides
- *   (`guides/`), Product architecture (`product/`), then every other first segment A→Z by label.
+ * - Groups: Project (`project/`), Product architecture (`product/`), Guides (`guides/`), then every
+ *   other first segment A→Z by label, then Deprecated last. Deprecated holds the tracker's own
+ *   docs (`conventions/`, `tracker/`): they describe this tracker, not the team's product, so they
+ *   sit apart. Their page paths do not change.
  * - A folder's label is the title of the page at exactly that path when there is one, else the
  *   segment capitalised with dashes as spaces (`onboarding-notes` → `Onboarding notes`). The fixed
  *   groups and the `tracker/adr`, `product/adr` folders ("ADRs") keep their fixed labels.
@@ -39,12 +41,24 @@ export interface DocTree {
 }
 
 const GROUP_LABELS: Record<string, string> = {
+  project: 'Project',
+  product: 'Product architecture',
+  guides: 'Guides',
   conventions: 'Team conventions',
   tracker: 'Tracker architecture',
-  guides: 'Guides',
-  product: 'Product architecture',
 }
-const GROUP_ORDER = Object.keys(GROUP_LABELS)
+/** First segments shown inside the Deprecated group, in this order. */
+export const DEPRECATED_ROOTS = ['conventions', 'tracker'] as const
+const GROUP_ORDER = Object.keys(GROUP_LABELS).filter(
+  (k) => !(DEPRECATED_ROOTS as readonly string[]).includes(k),
+)
+/** The synthetic Deprecated group: not a page path (`~` is never valid in one), so no clash. */
+export const DEPRECATED_KEY = 'dir:~deprecated'
+export const DEPRECATED_LABEL = 'Deprecated'
+
+/** A page under `conventions/` or `tracker/`: the tracker's own legacy docs. */
+export const isDeprecatedPath = (path: string) =>
+  (DEPRECATED_ROOTS as readonly string[]).includes(path.split('/')[0] ?? '')
 const ADR_FOLDERS = new Set(['tracker/adr', 'product/adr'])
 
 export const folderKey = (prefix: string) => `dir:${prefix}`
@@ -65,7 +79,8 @@ export const adrNumber = (path: string): string | null => {
 export const ancestorKeys = (currentPath?: string): string[] => {
   if (!currentPath) return []
   const segments = currentPath.split('/')
-  return segments.slice(0, -1).map((_, i) => folderKey(segments.slice(0, i + 1).join('/')))
+  const keys = segments.slice(0, -1).map((_, i) => folderKey(segments.slice(0, i + 1).join('/')))
+  return isDeprecatedPath(currentPath) ? [DEPRECATED_KEY, ...keys] : keys
 }
 
 /** The label of the folder at `prefix`, given the pages by path. */
@@ -117,7 +132,10 @@ const compareGroups = (a: DocTreeGroup, b: DocTreeGroup) => {
 export const breadcrumbLabels = (path: string, rows: readonly DocTreeRow[] = []): string[] => {
   const byPath = new Map(rows.map((r) => [r.path, r]))
   const segments = path.split('/')
-  return segments.slice(0, -1).map((_, i) => labelFor(segments.slice(0, i + 1).join('/'), byPath))
+  const crumbs = segments
+    .slice(0, -1)
+    .map((_, i) => labelFor(segments.slice(0, i + 1).join('/'), byPath))
+  return isDeprecatedPath(path) ? [DEPRECATED_LABEL, ...crumbs] : crumbs
 }
 
 export const buildTree = (
@@ -161,12 +179,29 @@ export const buildTree = (
   for (const g of groups) sortDeep(g.children)
   groups.sort(compareGroups)
 
+  // The tracker's own docs move under one Deprecated group at the end.
+  const legacy = DEPRECATED_ROOTS.map((root) => groups.find((g) => g.path === root)).filter(
+    (g): g is DocTreeGroup => g !== undefined,
+  )
+  const current = groups.filter((g) => !legacy.includes(g))
+  if (legacy.length > 0) {
+    current.push({
+      key: DEPRECATED_KEY,
+      path: '~deprecated',
+      label: DEPRECATED_LABEL,
+      page: null,
+      adrFolder: false,
+      children: legacy,
+    })
+  }
+
   const expanded = new Set<string>()
+  if (legacy.length > 0) expanded.add(DEPRECATED_KEY)
   for (const node of nodes.values()) {
     if (node.children.length > 0 && !node.adrFolder) expanded.add(node.key)
   }
   for (const key of ancestorKeys(currentPath)) expanded.add(key)
   if (currentPath && folders.has(currentPath)) expanded.add(folderKey(currentPath))
 
-  return { groups, expandedKeys: [...expanded] }
+  return { groups: current, expandedKeys: [...expanded] }
 }

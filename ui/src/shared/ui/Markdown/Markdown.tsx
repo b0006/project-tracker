@@ -10,6 +10,7 @@ import { formatTicketKey, parseTicketRef } from '@/shared/lib/tickets/ticketKey'
 import { AttachmentImage, AttachmentLink } from './AttachmentFile'
 import { CLOBBER_PREFIX, FOOTNOTE_LABEL_ID, footnotePrefix } from './footnoteIds'
 import { hastText, rehypeHeadingIds } from './rehypeHeadingIds'
+import './Markdown.css'
 
 interface Props {
   children: string
@@ -259,7 +260,12 @@ const MdTable = ({ children: inner }: Props_<'table'>) => {
   const { docs } = useMd()
   return (
     <div style={{ overflowX: 'auto', maxWidth: '100%', margin: '0 0 8px' }}>
-      <table style={docs ? { borderCollapse: 'collapse' } : undefined}>{inner}</table>
+      <table
+        className={docs ? 'doc-table' : undefined}
+        style={docs ? { borderCollapse: 'collapse', overflowWrap: 'break-word' } : undefined}
+      >
+        {inner}
+      </table>
     </div>
   )
 }
@@ -332,14 +338,25 @@ const minorHeading = (Tag: 'h5' | 'h6') =>
 
 const cellStyle = (token: Token): CSSProperties => ({
   border: `1px solid ${token.colorBorderSecondary}`,
-  padding: '4px 8px',
+  padding: '6px 12px',
+  verticalAlign: 'top',
+  // The body wraps `anywhere`, which lets a table shrink a column to one letter (its min-content
+  // width). `break-word` still breaks a long word, but only once the column can't grow.
+  overflowWrap: 'break-word',
 })
 
 const DocTh = ({ children: inner, style }: Props_<'th'>) => {
   const { token } = useMd()
   return (
     <th
-      style={{ ...style, ...cellStyle(token), background: token.colorFillTertiary, fontWeight: 600 }}
+      style={{
+        textAlign: 'left',
+        ...style,
+        ...cellStyle(token),
+        background: token.colorFillTertiary,
+        fontWeight: 600,
+        whiteSpace: 'nowrap',
+      }}
     >
       {inner}
     </th>
@@ -433,7 +450,10 @@ export const Markdown = ({
   if (!children) return <span style={{ color: token.colorTextTertiary }}>—</span>
 
   return (
-    <div className="markdown-body" style={{ lineHeight: 1.6, overflowWrap: 'anywhere' }}>
+    <div
+      className={headingIds ? 'markdown-body markdown-docs' : 'markdown-body'}
+      style={{ lineHeight: 1.6, overflowWrap: 'anywhere' }}
+    >
       <MdContext.Provider value={ctx}>
         <ReactMarkdown
           remarkPlugins={REMARK}

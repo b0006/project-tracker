@@ -5,6 +5,7 @@ import {
   ancestorKeys,
   breadcrumbLabels,
   buildTree,
+  DEPRECATED_KEY,
   segmentLabel,
   type DocTreeNode,
 } from './buildTree'
@@ -37,7 +38,7 @@ const REPO: DocTreeRow[] = [
 const labels = (nodes: DocTreeNode[]) => nodes.map((n) => n.label)
 
 describe('buildTree groups', () => {
-  it('orders the fixed groups, then other team folders A→Z by label', () => {
+  it('orders the fixed groups, then other team folders A→Z, then Deprecated', () => {
     const { groups } = buildTree([
       row('zeta/notes', 'Notes'),
       row('project/process', 'Process'),
@@ -47,15 +48,23 @@ describe('buildTree groups', () => {
       row('alpha', 'Zebra handbook'),
     ])
     expect(labels(groups)).toEqual([
-      'Team conventions',
-      'Tracker architecture',
-      'Guides',
-      'Product architecture',
-      'Lead',
       'Project',
+      'Product architecture',
+      'Guides',
+      'Lead',
       'Zebra handbook',
       'Zeta',
+      'Deprecated',
     ])
+    const deprecated = groups.at(-1)!
+    expect(deprecated.key).toBe(DEPRECATED_KEY)
+    expect(deprecated.page).toBeNull()
+    expect(labels(deprecated.children)).toEqual(['Team conventions', 'Tracker architecture'])
+  })
+
+  it('adds no Deprecated group when there are no legacy docs', () => {
+    const { groups } = buildTree([row('project/process', 'Process')])
+    expect(labels(groups)).toEqual(['Project'])
   })
 
   it('labels a folder by the page at that path, else the capitalised segment with spaces', () => {
@@ -92,7 +101,8 @@ describe('buildTree groups', () => {
       adr('product/adr/0001-auth', 'Auth', 'proposed', 'team'),
       row('product/architecture', 'Architecture'),
     ])
-    const tracker = groups.find((g) => g.path === 'tracker')
+    const legacy = groups.find((g) => g.key === DEPRECATED_KEY)!.children
+    const tracker = legacy.find((g) => g.path === 'tracker')
     const product = groups.find((g) => g.path === 'product')
     expect(labels(tracker!.children)).toEqual(['Architecture: Project Tracker', 'ADRs'])
     expect(labels(product!.children)).toEqual(['Architecture', 'ADRs'])
@@ -111,7 +121,8 @@ describe('buildTree order within a level', () => {
 
   it('orders ADR pages by path (their number)', () => {
     const { groups } = buildTree(REPO)
-    const adrs = groups.find((g) => g.path === 'tracker')!.children.find((n) => n.adrFolder)!
+    const legacy = groups.find((g) => g.key === DEPRECATED_KEY)!.children
+    const adrs = legacy.find((g) => g.path === 'tracker')!.children.find((n) => n.adrFolder)!
     expect(adrs.children.map((n) => n.path)).toEqual([
       'tracker/adr/0002-sqlite',
       'tracker/adr/0010-cycles',
@@ -132,10 +143,15 @@ describe('buildTree order within a level', () => {
 describe('buildTree expansion', () => {
   it('expands every group and plain folder, and collapses ADR folders by default', () => {
     const { expandedKeys } = buildTree(REPO)
-    expect(expandedKeys).toEqual(
-      expect.arrayContaining(['dir:conventions', 'dir:tracker', 'dir:guides']),
-    )
+    expect(expandedKeys).toContain('dir:guides')
     expect(expandedKeys).not.toContain('dir:tracker/adr')
+  })
+
+  it('expands the Deprecated group with the other groups', () => {
+    const { expandedKeys } = buildTree(REPO)
+    expect(expandedKeys).toEqual(
+      expect.arrayContaining([DEPRECATED_KEY, 'dir:conventions', 'dir:tracker']),
+    )
   })
 
   it('expands the ADR folder holding the current page', () => {
@@ -158,14 +174,23 @@ describe('buildTree helpers', () => {
   })
 
   it('ancestorKeys lists the folders above a page', () => {
-    expect(ancestorKeys('tracker/adr/0016-worker')).toEqual(['dir:tracker', 'dir:tracker/adr'])
+    expect(ancestorKeys('tracker/adr/0016-worker')).toEqual([
+      DEPRECATED_KEY,
+      'dir:tracker',
+      'dir:tracker/adr',
+    ])
+    expect(ancestorKeys('product/adr/0001-x')).toEqual(['dir:product', 'dir:product/adr'])
     expect(ancestorKeys('onboarding')).toEqual([])
     expect(ancestorKeys(undefined)).toEqual([])
   })
 
   it('breadcrumbLabels gives the group and folder labels, not the page', () => {
-    expect(breadcrumbLabels('tracker/adr/0016-worker')).toEqual(['Tracker architecture', 'ADRs'])
-    expect(breadcrumbLabels('conventions/frontend')).toEqual(['Team conventions'])
+    expect(breadcrumbLabels('tracker/adr/0016-worker')).toEqual([
+      'Deprecated',
+      'Tracker architecture',
+      'ADRs',
+    ])
+    expect(breadcrumbLabels('conventions/frontend')).toEqual(['Deprecated', 'Team conventions'])
     expect(
       breadcrumbLabels('product/login/api', [row('product/login', 'Login spec')]),
     ).toEqual(['Product architecture', 'Login spec'])

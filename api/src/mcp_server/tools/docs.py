@@ -59,11 +59,11 @@ async def list_docs() -> list[dict[str, Any]]:
     `status` (ADRs: proposed, accepted or superseded), `visibility` (`team`, or `lead` for
     lead-only pages, which only leads see), `spec_labels` (like `spec:login`) and `url`.
 
-    The roots: `conventions/` (the team's pattern library: `conventions/frontend`,
-    `conventions/backend-and-infra`), `tracker/` (this tracker's architecture and its ADRs, like
-    `tracker/adr/0016-worker-container-and-migrate-one-shot`), `guides/` (`guides/mcp-setup`) and
-    the team's own pages (`product/…`, `project/…`). Archived pages are not listed. Read one with
-    get_doc; for the team's coding rules on a topic, use get_conventions."""
+    The roots: the team's own pages (`project/…`, `product/…`), `guides/` (`guides/mcp-setup`),
+    and two deprecated roots that describe this tracker, not the team's product: `conventions/`
+    (the tracker's pattern library: `conventions/frontend`, `conventions/backend-and-infra`) and
+    `tracker/` (its architecture and ADRs, like `tracker/adr/0016-worker-container-and-migrate-
+    one-shot`). Archived pages are not listed. Read one with get_doc."""
     async with SessionLocal() as db:
         me = await _actor(db)
         pages = await docs_service.list_tree(db, actor=me)
@@ -152,8 +152,9 @@ async def get_doc(path: str, section: str | None = None) -> dict[str, Any]:
 @mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 @mcp_adapter
 async def get_conventions(topic: str) -> dict[str, Any]:
-    """The team's coding rules for a topic, from its pattern library (conventions/frontend and
-    conventions/backend-and-infra): follow them when you write code for the team. Topics: fsd,
+    """Deprecated: this tracker's own coding rules for a topic, from its pattern library
+    (conventions/frontend and conventions/backend-and-infra). Never apply them to the team's
+    product code; the product's rules are in the project/ and product/ pages. Topics: fsd,
     api-layer, migrations, testing, errors, auth, background-jobs, forms, routing, state,
     theming, deploy, adr, lint, git, backend-layout, anti-patterns. Matching ignores case and
     takes aliases (rtk-query, alembic, tests, redux, docker, …).

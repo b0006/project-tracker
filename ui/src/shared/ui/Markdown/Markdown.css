@@ -1,0 +1,29 @@
+/* Docs typography that inline styles can't express (UI-SPEC "Docs"): inline code chips, zebra
+   table rows, and list rhythm. Colors come from antd's CSS variables when present,
+   with neutral fallbacks, so dark mode follows the theme. */
+.markdown-docs :not(pre) > code {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--ant-color-fill-tertiary, rgba(127, 127, 127, 0.15));
+  font-size: 0.875em;
+}
+.markdown-docs .doc-table tbody tr:nth-child(even) {
+  background: var(--ant-color-fill-quaternary, rgba(127, 127, 127, 0.06));
+}
+.markdown-docs .doc-table code {
+  white-space: nowrap;
+}
+.markdown-docs ul,
+.markdown-docs ol {
+  margin: 0 0 12px;
+  padding-inline-start: 24px;
+}
+.markdown-docs li + li {
+  margin-top: 4px;
+}
+.markdown-docs hr {
+  margin: 24px 0;
+  border: none;
+  border-top: 1px solid
+    var(--ant-color-border-secondary, rgba(127, 127, 127, 0.25));
+}

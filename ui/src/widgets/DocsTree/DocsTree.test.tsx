@@ -107,18 +107,19 @@ describe('DocsTree', () => {
     expect(nav).toBeInTheDocument()
     await screen.findByText('Frontend pattern library')
     expect(nodeTitles()).toEqual([
+      'Project',
+      'Process',
+      'Product architecture',
+      'Product overview',
+      'Guides',
+      'MCP setup',
+      'Deprecated',
       'Team conventions',
       'Frontend pattern library',
       'Backend and infra',
       'Tracker architecture',
       'Architecture: Project Tracker',
       'ADRs',
-      'Guides',
-      'MCP setup',
-      'Product architecture',
-      'Product overview',
-      'Project',
-      'Process',
     ])
   })
 

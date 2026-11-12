@@ -349,7 +349,10 @@ describe('DocView supersede links', () => {
         ),
     ])
     const meta = await findMeta()
-    const alert = within(meta).getByRole('alert')
+    const alerts = within(meta).getAllByRole('alert')
+    // A tracker/ ADR also carries the Deprecated banner.
+    expect(alerts.some((a) => a.textContent?.startsWith('Deprecated:'))).toBe(true)
+    const alert = alerts.find((a) => a.textContent?.includes('Superseded by'))!
     expect(alert).toHaveTextContent('Superseded by 0016 Worker container and migrate one-shot.')
     expect(within(alert).getByRole('link')).toHaveAttribute('href', `/docs/${ADR_0016}`)
     expect(within(meta).getByText('Superseded')).toBeInTheDocument()
@@ -375,7 +378,10 @@ describe('DocView supersede links', () => {
       'href',
       `/docs/${ADR_0006}`,
     )
-    expect(within(meta).queryByRole('alert')).toBeNull()
+    const supersededAlerts = within(meta)
+      .queryAllByRole('alert')
+      .filter((a) => a.textContent?.includes('Superseded by'))
+    expect(supersededAlerts).toEqual([])
   })
 })
 
@@ -408,6 +414,8 @@ describe('DocView breadcrumb', () => {
     )
     const crumbs = await screen.findByRole('navigation', { name: 'Breadcrumb' })
     await waitFor(() => expect(crumbs).toHaveTextContent('Product architecture›Login spec'))
+    expect(crumbs).not.toHaveTextContent('Deprecated')
+    expect(screen.queryByText(/^Deprecated: this page describes the tracker/)).toBeNull()
   })
 })
 

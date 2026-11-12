@@ -80,8 +80,9 @@ const DocsLanding = () => {
     <div style={{ maxWidth: 760, minWidth: 0 }}>
       <Title level={3}>Docs</Title>
       <Paragraph type="secondary">
-        The team's conventions, the tracker's architecture and ADRs, and the product's
-        architecture. Pages marked Maintained in the repo change through pull requests.
+        The team's project pages, the product's architecture and the guides. The tracker's own
+        conventions and architecture sit under Deprecated at the end. Pages marked Maintained in
+        the repo change through pull requests.
       </Paragraph>
       <DocsTree variant="landing" />
       {pages.length > 0 && !hasProduct && (
