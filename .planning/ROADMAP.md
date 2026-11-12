@@ -726,9 +726,16 @@ Plans:
 **Plans:** 5 plans
 
 Plans:
+**Wave 1**
 - [ ] 08-01-PLAN.md — Wave 1: migration 0021 `users.can_assign`, `authz.ensure_assignment_allowed` in `ticket_service` (tracer: a member's REST patch reassigning someone is 403), seed admin as lead, the 43 probe-listed tests kept on intent
+
+**Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 08-02-PLAN.md — Wave 2: the lead-only flag write on `PATCH /users/{id}`, `can_assign` on `UserResponse` and MCP `whoami`, MCP docstrings, the full authz matrix (five surfaces, sub-lead refusals, bulk all-or-nothing), OpenAPI + codegen
+
+**Wave 3** *(blocked on Wave 2 completion)*
 - [ ] 08-03-PLAN.md — Wave 3: UI capability selectors, the `sub-lead` role tag, the Users page Make / Remove sub-lead row action
+
+**Wave 4** *(blocked on Wave 3 completion)*
 - [ ] 08-04-PLAN.md — Wave 4: UI self-only assignee controls for plain members (ticket sidebar, New ticket, bulk bar) and the assignment 403 copy
 - [ ] 08-05-PLAN.md — Wave 4: ADR 0026 (amends 0010), ARCHITECTURE, CLAUDE.md, MIGRATIONS, the Russian MCP guide, CHANGELOG
 

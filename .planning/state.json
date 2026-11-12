@@ -57,12 +57,17 @@
       "number": "7",
       "name": "Meeting Calendar and Time Zones",
       "status": "complete"
+    },
+    {
+      "number": "8",
+      "name": "Sub-lead Ticket Assignment",
+      "status": "pending"
     }
   ],
   "next": {
-    "command": "/gsd-new-milestone",
-    "label": "Start a new milestone",
-    "reason": "All phases complete — start a new milestone"
+    "command": "/gsd-progress",
+    "label": "Show progress",
+    "reason": "Unsure of state — showing progress"
   },
-  "updated_at": "2026-11-12T06:56:23.632Z"
+  "updated_at": "2026-11-12T17:37:28.488Z"
 }
