@@ -3,14 +3,14 @@ gsd_state_version: "1.0"
 current_phase: 8
 current_phase_name: Sub-lead Ticket Assignment
 status: complete
-stopped_at: Completed 08-03-PLAN.md
-last_updated: "2026-11-12T18:32:14.960Z"
-state_head: b0293b6f892f990f7e59488c6f488db0a443158c
+stopped_at: Completed 08-04-PLAN.md
+last_updated: "2026-11-12T18:49:35.178Z"
+state_head: 364f95eeea5513afe0cd201f04d0d447d8cf1fe8
 progress:
   total_phases: 12
   completed_phases: 11
   total_plans: 161
-  completed_plans: 159
+  completed_plans: 160
   percent: 92
 last_activity: 2026-11-10
 last_activity_desc: Phase 7 (Meeting Calendar and Time Zones) complete — deployed in release 20261110-114314-6c1afadd and verified (production public checks + signed-in walk-through on a local copy of the same commit)
@@ -171,6 +171,7 @@ Decided 2026-11-08 (lead): phases 5.1–5.4 inserted (5.1 = sign-in and registra
 | Phase 08 P01 | 20min | 3 tasks | 25 files |
 | Phase 8 P02 | 15min | 3 tasks | 9 files |
 | Phase 08 P03 | 14min | 2 tasks | 13 files |
+| Phase 08 P04 | 15min | 3 tasks | 11 files |
 
 ## Accumulated Context
 
@@ -350,6 +351,9 @@ Recent decisions affecting current work:
 - [Phase 8]: Phase 8 08-02: whoami me.can_assign_others uses authz.can_assign_others(me), the same predicate as the service rule; teammates stay {id, username, name}
 - [Phase 8]: Phase 8 08-03: canAssignOthers = is_active && (lead || can_assign === true); isSubLead = !lead && can_assign === true (display only); a missing can_assign counts as false. Components ask selectCanAssignOthers / isSubLead, never can_assign
 - [Phase 8]: Phase 8 08-03: the sub-lead toggle is one Users row item (active, non-lead, non-self rows) sending PATCH /users/{id} {can_assign: !user.can_assign}; no optimistic update, the Users tag invalidation refetches
+- [Phase 08]: Phase 8 08-04: ASSIGNEES_FORBIDDEN plus withAssignee/withoutAssignee live in entities/Ticket, shared by the sidebar, New ticket and the bulk bar (no feature-to-feature import)
+- [Phase 08]: Phase 8 08-04: a member's assignee write is always the cached list plus or minus only the viewer; the bulk member path skips tickets with nothing to change
+- [Phase 08]: Phase 8 08-04: every bulk patch catches failures (selection kept, onDone skipped); any assignee forbidden toasts ASSIGNEES_FORBIDDEN and rereads /auth/me once via useLazyMeQuery
 
 ### Pending Todos
 
@@ -374,6 +378,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-12T18:32:13.267Z
-Stopped at: Completed 08-03-PLAN.md
+Last session: 2026-11-12T18:49:33.453Z
+Stopped at: Completed 08-04-PLAN.md
 Resume file: None
