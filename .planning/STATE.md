@@ -3,14 +3,14 @@ gsd_state_version: "1.0"
 current_phase: 8
 current_phase_name: Sub-lead Ticket Assignment
 status: complete
-stopped_at: Completed 08-01-PLAN.md
-last_updated: "2026-11-12T18:00:00.070Z"
-state_head: da1ca13562ad8e81c6b659a45a014fdebd03c12d
+stopped_at: Completed 08-02-PLAN.md
+last_updated: "2026-11-12T18:17:24.481Z"
+state_head: b42e36afec7ac72b62e46345c0f7c9e1bb4b4026
 progress:
   total_phases: 12
   completed_phases: 11
   total_plans: 161
-  completed_plans: 157
+  completed_plans: 158
   percent: 92
 last_activity: 2026-11-10
 last_activity_desc: Phase 7 (Meeting Calendar and Time Zones) complete — deployed in release 20261110-114314-6c1afadd and verified (production public checks + signed-in walk-through on a local copy of the same commit)
@@ -169,6 +169,7 @@ Decided 2026-11-08 (lead): phases 5.1–5.4 inserted (5.1 = sign-in and registra
 | Phase 04 P23 | 8 min | 2 tasks | 10 files |
 | Phase 04 P24 | 9min | 2 tasks | 10 files |
 | Phase 08 P01 | 20min | 3 tasks | 25 files |
+| Phase 8 P02 | 15min | 3 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -344,6 +345,8 @@ Recent decisions affecting current work:
 - [Phase 4 close]: Deployed release 20261108-042812-42b4405 (pre-deploy snapshot at 0011; migrate ran as its own step before `up`; production now at alembic 0012; worker container healthy, heartbeat + friday_drafts catch-up for 2026-W45). 24 plans in 17 waves (8 planned, split after plan-checker scope blocker); code review 4 lanes + R2: 1/1 critical, 27/27 warning fixed; 04-SECURITY 58 threats, threats_open 0 (2 accepted); 04-VERIFICATION passed 150/150 (re-verified after UI-audit fixes); UAT 18/18 with live GitHub deliveries in production (sandbox repo hook, now deleted; sandbox archived); UI audit 21/24 (top 3 fixed). MCP surface is 25 tools. Next migration 0013. Tests: api 2002 (+3 load), ui 937. No GitHub hook is live and no GITHUB_TOKEN is on the box (least privilege) — see Blockers.
 - [Phase 08]: 08-01: ensure_assignment_allowed compares sets minus the actor; first statement of create_ticket (no id consumed) and of update_ticket when 'assignees' is in the patch
 - [Phase 08]: 08-01: tests grant the sub-lead flag opt-in via conftest _make_sub_lead(user); conftest defaults stay plain members
+- [Phase 8]: Phase 8 08-02: LEAD_ONLY_KEYS (github_login, send_invite, can_assign) forces require_lead before the lookup on any row, own included; the flag write sits in the profile savepoint with an ids-only audit line
+- [Phase 8]: Phase 8 08-02: whoami me.can_assign_others uses authz.can_assign_others(me), the same predicate as the service rule; teammates stay {id, username, name}
 
 ### Pending Todos
 
@@ -368,6 +371,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-12T17:59:58.234Z
-Stopped at: Completed 08-01-PLAN.md
+Last session: 2026-11-12T18:17:22.690Z
+Stopped at: Completed 08-02-PLAN.md
 Resume file: None
