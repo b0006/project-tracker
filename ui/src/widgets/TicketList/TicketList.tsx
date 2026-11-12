@@ -167,7 +167,7 @@ export const TicketList = ({
   return (
     <>
       <BulkActions
-        ticketIds={visibleSelected}
+        tickets={tickets.filter((t) => visibleSelected.includes(t.id))}
         onClear={() => setSelectedIds([])}
         onDone={() => {
           setSelectedIds([])

@@ -385,7 +385,9 @@ describe('TicketPage: cycle, badges, plan links and Take', () => {
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: 'Take UL-42' })).not.toBeInTheDocument(),
     )
-    expect(await screen.findByTitle('Max')).toBeInTheDocument()
+    // A plain member sees the assignees as a read-only list, their own name marked (ROLE-SUB-05).
+    const list = await screen.findByRole('list', { name: 'Assignees' })
+    expect(within(list).getByRole('listitem')).toHaveTextContent('Max (you)')
   })
 
   it('no Take for an assigned ticket or a DONE one', async () => {

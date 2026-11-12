@@ -46,11 +46,11 @@ const SIGNED_IN = {
 
 type Row = Pick<Ticket, 'id' | 'assignees'>
 
-/** A bulk answer that settles when the test says so, or at once. */
-const answer = (result: Promise<unknown>) => ({ unwrap: () => result })
-const ok = (updated: number) => answer(Promise.resolve({ updated, not_found: [] }))
+/** A bulk answer, built when the bar unwraps it (so a refusal is never an unhandled rejection). */
+const answer = (result: () => Promise<unknown>) => ({ unwrap: result })
+const ok = (updated: number) => answer(() => Promise.resolve({ updated, not_found: [] }))
 const fail = (status: number, code: string) =>
-  answer(Promise.reject({ status, data: { detail: 'no', code } }))
+  answer(() => Promise.reject({ status, data: { detail: 'no', code } }))
 
 let onDone: ReturnType<typeof vi.fn>
 let onClear: ReturnType<typeof vi.fn>
@@ -149,7 +149,8 @@ describe('BulkActions: a plain member assigns or unassigns only themselves (ROLE
 
   it('a double click sends one request; both buttons wait while it runs', async () => {
     let settle: (v: unknown) => void = () => {}
-    bulkPatch.mockReturnValue(answer(new Promise((r) => (settle = r))))
+    const held = new Promise((r) => (settle = r))
+    bulkPatch.mockReturnValue(answer(() => held))
     renderBar([A, B, C])
     fireEvent.click(assignMe())
     fireEvent.click(assignMe())

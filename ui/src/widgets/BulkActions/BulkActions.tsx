@@ -1,33 +1,130 @@
-import { App, Button, Select, Space } from 'antd'
-import { DeleteOutlined } from '@ant-design/icons'
+import { useRef, useState, type ReactNode } from 'react'
+import { App, Button, Select, Space, Tooltip } from 'antd'
+import { DeleteOutlined, UserAddOutlined, UserDeleteOutlined } from '@ant-design/icons'
+import { useSelector } from 'react-redux'
 import {
+  ASSIGNEES_FORBIDDEN,
   PRIORITIES,
   STATUSES,
   useBulkPatchTicketsMutation,
   useDeleteTicketMutation,
+  withAssignee,
+  withoutAssignee,
+  type BulkPatchItem,
+  type BulkPatchResponse,
+  type Ticket,
   type TicketPriority,
   type TicketStatus,
 } from '@/entities/Ticket'
+import { selectCanAssignOthers, selectUser, useLazyMeQuery } from '@/entities/User'
+import { errorMessage, getErrorCode } from '@/shared/api'
+import { plural } from '@/shared/lib/plural'
 import { useUsersById } from '@/shared/lib/tickets/useUsersById'
 
 interface Props {
-  ticketIds: number[]
+  /** The selected rows on screen, with their current assignees (the member path needs them). */
+  tickets: Pick<Ticket, 'id' | 'assignees'>[]
   onClear: () => void
   onDone?: () => void
 }
 
-export const BulkActions = ({ ticketIds, onClear, onDone }: Props) => {
+type SelfChange = 'assign' | 'unassign'
+
+export const BulkActions = ({ tickets, onClear, onDone }: Props) => {
   const { users } = useUsersById()
   const { message, modal } = App.useApp()
   const [bulkPatch] = useBulkPatchTicketsMutation()
   const [deleteTicket] = useDeleteTicketMutation()
+  // A lead or a sub-lead replaces whole lists; a plain member only adds or removes themselves
+  // (D-01, D-07, UI-SPEC §6). The server is the guard either way.
+  const canAssign = useSelector(selectCanAssignOthers)
+  const me = useSelector(selectUser)
+  const [fetchMe] = useLazyMeQuery()
+  // One member request at a time: the ref stops a double click before `loading` renders.
+  const selfInFlight = useRef(false)
+  const [pending, setPending] = useState<SelfChange | null>(null)
 
-  if (ticketIds.length === 0) return null
+  if (tickets.length === 0) return null
 
-  const patchAll = async (patch: Record<string, unknown>) => {
-    const r = await bulkPatch(ticketIds.map((id) => ({ id, ...patch }))).unwrap()
-    message.success(`Updated ${r.updated} ticket${r.updated === 1 ? '' : 's'}`)
-    onDone?.()
+  const ticketIds = tickets.map((t) => t.id)
+
+  // One request per click, all-or-nothing on the server (D-05). A failure keeps the selection
+  // (no onDone) and says why; a `forbidden` can only be an assignment, so it gets the assignment
+  // line and the session's user is read again, in case the sub-lead flag was removed.
+  const send = async (items: BulkPatchItem[], success: (r: BulkPatchResponse) => string) => {
+    try {
+      const r = await bulkPatch(items).unwrap()
+      message.success(success(r))
+      onDone?.()
+    } catch (e: unknown) {
+      const code = getErrorCode(e)
+      if (code === 'forbidden') {
+        message.error(ASSIGNEES_FORBIDDEN)
+        void fetchMe()
+      } else {
+        message.error(errorMessage(code))
+      }
+    }
+  }
+
+  const patchAll = (patch: Record<string, unknown>) =>
+    send(ticketIds.map((id) => ({ id, ...patch })), (r) => `Updated ${plural(r.updated, 'ticket')}`)
+
+  // Each ticket keeps its own list plus or minus the member; tickets with nothing to change are
+  // left out, so nobody else's assignment is touched (UI-SPEC P10).
+  const toAssign = me ? tickets.filter((t) => !t.assignees.includes(me.id)) : []
+  const toUnassign = me ? tickets.filter((t) => t.assignees.includes(me.id)) : []
+
+  const changeSelf = async (kind: SelfChange) => {
+    if (!me || selfInFlight.current) return
+    selfInFlight.current = true
+    setPending(kind)
+    try {
+      if (kind === 'assign') {
+        await send(
+          toAssign.map((t) => ({ id: t.id, assignees: withAssignee(t.assignees, me.id) })),
+          (r) => `Assigned you to ${plural(r.updated, 'ticket')}.`,
+        )
+      } else {
+        await send(
+          toUnassign.map((t) => ({ id: t.id, assignees: withoutAssignee(t.assignees, me.id) })),
+          (r) => `Unassigned you from ${plural(r.updated, 'ticket')}.`,
+        )
+      }
+    } finally {
+      selfInFlight.current = false
+      setPending(null)
+    }
+  }
+
+  // A button with nothing to change is disabled; the span carries its Tooltip (the `guarded()`
+  // precedent: a disabled button fires no hover events).
+  const selfButton = (kind: SelfChange, n: number, reason: string) => {
+    const assign = kind === 'assign'
+    const button = (
+      <Button
+        icon={assign ? <UserAddOutlined /> : <UserDeleteOutlined />}
+        loading={pending === kind}
+        disabled={n === 0 || (pending !== null && pending !== kind)}
+        aria-label={
+          assign
+            ? `Assign me to ${plural(n, 'selected ticket')}`
+            : `Unassign me from ${plural(n, 'selected ticket')}`
+        }
+        onClick={() => void changeSelf(kind)}
+      >
+        {assign ? 'Assign me' : 'Unassign me'}
+      </Button>
+    )
+    const shown: ReactNode =
+      n === 0 ? (
+        <Tooltip title={reason}>
+          <span>{button}</span>
+        </Tooltip>
+      ) : (
+        button
+      )
+    return shown
   }
 
   const confirmDelete = () => {
@@ -70,16 +167,25 @@ export const BulkActions = ({ ticketIds, onClear, onDone }: Props) => {
           options={PRIORITIES.map((p) => ({ label: p, value: p }))}
           onChange={(v) => patchAll({ priority: v as TicketPriority })}
         />
-        <Select<number[]>
-          mode="multiple"
-          placeholder="Set assignees…"
-          style={{ minWidth: 240 }}
-          showSearch
-          optionFilterProp="label"
-          options={users.map((u) => ({ label: u.name, value: u.id }))}
-          // Each patch replaces the whole assignees array. Empty = clear all assignees.
-          onChange={(values) => patchAll({ assignees: values })}
-        />
+        {canAssign ? (
+          <Select<number[]>
+            mode="multiple"
+            placeholder="Set assignees…"
+            style={{ minWidth: 240 }}
+            showSearch
+            optionFilterProp="label"
+            options={users.map((u) => ({ label: u.name, value: u.id }))}
+            // Each patch replaces the whole assignees array. Empty = clear all assignees.
+            onChange={(values) => patchAll({ assignees: values })}
+          />
+        ) : (
+          me && (
+            <>
+              {selfButton('assign', toAssign.length, "You're already on all the selected tickets.")}
+              {selfButton('unassign', toUnassign.length, "You're not on any of the selected tickets.")}
+            </>
+          )
+        )}
         <Button danger icon={<DeleteOutlined />} onClick={confirmDelete}>
           Delete
         </Button>
