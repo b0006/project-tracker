@@ -7,19 +7,24 @@ in `ticket_service` (`authz.ensure_assignment_allowed`), so REST and MCP share i
 
 from __future__ import annotations
 
+import sqlite3
+from pathlib import Path
+
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import func, select
 
 from src.core.db import SessionLocal
 from src.core.errors import ForbiddenError
-from src.models import ActivityEvent, Notification, User
+from src.models import ActivityEvent, Notification, Ticket, User
 from src.services.authz import (
     ASSIGN_OTHERS_DETAIL,
     SYSTEM,
     can_assign_others,
     ensure_assignment_allowed,
 )
+
+from .test_cli import _cli, _row, _run
 
 
 async def _create(client: AsyncClient, auth: dict, assignees: list[int] | None = None) -> dict:
@@ -146,3 +151,56 @@ def test_ensure_assignment_allowed_refuses_others(before, after):
     ensure_assignment_allowed(_user(1, flag=True), before, after)
     ensure_assignment_allowed(_user(1, role="lead"), before, after)
     ensure_assignment_allowed(SYSTEM, before, after)
+
+
+# ── Create (Task 2): the rule covers creation too ────────────────────────────────────────────
+
+
+async def _ticket_count() -> int:
+    async with SessionLocal() as db:
+        return int(await db.scalar(select(func.count()).select_from(Ticket)) or 0)
+
+
+async def test_a_member_cannot_create_a_ticket_for_someone_else(
+    client: AsyncClient, lead_auth, member_auth, mk_user
+):
+    other = await mk_user("other", "Other")
+    last = await _create(client, lead_auth)
+    count = await _ticket_count()
+
+    body = {"title": "For someone else", "area": "BACKEND", "assignees": [other.id]}
+    _forbidden(await client.post("/api/v1/tickets", json=body, headers=member_auth))
+    assert await _ticket_count() == count
+
+    # The refused create took no id: the lead's next ticket gets the very next one.
+    nxt = await _create(client, lead_auth)
+    assert nxt["id"] == last["id"] + 1
+
+
+async def test_a_member_may_create_for_themselves_or_nobody(
+    client: AsyncClient, member: User, member_auth
+):
+    t = await _create(client, member_auth, [member.id])
+    assert t["assignees"] == [member.id]
+    t = await _create(client, member_auth, [])
+    assert t["assignees"] == []
+
+
+async def test_a_sub_lead_and_a_lead_may_create_for_anyone(
+    client: AsyncClient, lead_auth, sub_lead_auth, mk_user
+):
+    other = await mk_user("other", "Other")
+    for auth in (sub_lead_auth, lead_auth):
+        t = await _create(client, auth, [other.id])
+        assert t["assignees"] == [other.id]
+
+
+def test_the_dev_seed_creates_the_demo_admin_as_the_lead(tmp_path: Path):
+    r = _run(tmp_path, "-m", "alembic", "upgrade", "head")
+    assert r.returncode == 0, r.stdout + r.stderr
+    r = _cli(tmp_path, "seed")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert _row(tmp_path, "admin")[2] == "lead"
+    assert _row(tmp_path, "claude")[2] == "member"
+    with sqlite3.connect(tmp_path / "cli.db") as conn:
+        assert conn.execute("SELECT count(*) FROM tickets").fetchone() == (5,)

@@ -700,16 +700,21 @@ def meetings_doc_note(
 
 
 async def _seed() -> list[str]:
-    """Create a handful of demo users + tickets. Idempotent: skips existing usernames."""
+    """Create a handful of demo users + tickets. Idempotent: skips existing usernames.
+
+    The demo `admin` is created as the lead, so its demo tickets may assign `claude` and `qa`
+    (Phase 8, D-01: only a lead or a sub-lead assigns other people). An `admin` that already
+    exists is left as it is.
+    """
     lines: list[str] = []
     async with SessionLocal() as db:
         users_by_username: dict[str, User] = {}
         demo_users = [
-            ("admin", "Admin", "Admin123!"),
-            ("claude", "Claude Code", "ClaudePass123!"),
-            ("qa", "QA Teammate", "QaPass123!"),
+            ("admin", "Admin", "Admin123!", "lead"),
+            ("claude", "Claude Code", "ClaudePass123!", "member"),
+            ("qa", "QA Teammate", "QaPass123!", "member"),
         ]
-        for username, name, password in demo_users:
+        for username, name, password, role in demo_users:
             user = await user_service.get_user_by_username_ci(db, username)
             if user is None:
                 user = User(
@@ -717,6 +722,7 @@ async def _seed() -> list[str]:
                     name=name,
                     password_hash=hash_password(password),
                     is_active=True,
+                    role=role,
                 )
                 db.add(user)
                 await db.flush()
