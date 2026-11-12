@@ -75,8 +75,8 @@ findings:
   necessity: 1
 status: issues_found
 fix_status:
-  fixed: [WR-01, WR-02, IN-01, IN-04, IN-05, IN-08]
-  accepted: [IN-02, IN-03, IN-06, IN-07]
+  fixed: [WR-01, WR-02, IN-01, IN-03, IN-04, IN-05, IN-06, IN-07, IN-08]
+  accepted: [IN-02]
 ---
 
 # Phase 8: Code Review Report
@@ -123,21 +123,21 @@ Scope: `git diff 4744b2ef..HEAD -- api ui docs _docs CLAUDE.md` on `feat/sub-lea
 |---------|--------|--------|
 | WR-01 | Fixed: only the ids a patch adds are checked (active, not system), in `ticket_service.update_ticket` after the rule; MCP `update_ticket` resolves a deactivated name already on the ticket | `e4e813c2` |
 | WR-02 | Fixed with option (b), plus a fresh read: the member path reads each ticket from the server before building its body, and a remaining `forbidden` there shows `SELF_ASSIGN_STALE` / `SELF_ASSIGN_STALE_BULK` and reloads the tickets, with no `/auth/me` refetch | `68a9a003` |
-| IN-01 | Fixed for REST: `create_ticket` runs the rule, then the assignee check (400 `invalid_assignees`); the REST adapter no longer validates | `ed273aba`, test follow-up `17c9e2be` |
+| IN-01 | Fixed for REST: `create_ticket` runs the rule, then the assignee check (400 `invalid_assignees`); the REST adapter no longer validates. Fixed for MCP (follow-up): `create_ticket` / `update_ticket` resolve an unknown or deactivated name to a negative sentinel id, so the service's rule runs first (a plain member: `forbidden`) and `_check_assignable` refuses the sentinel; a lead or sub-lead still gets "Unknown user '<name>'. Valid usernames: … (code: invalid_assignees)" | `ed273aba`, test follow-up `17c9e2be`; MCP `bfbd73f3` |
 | IN-04 | Fixed: `can_assign_others` calls `is_lead` | `8335d8bb` |
 | IN-05 | Fixed: the `actor is not None` branch is gone | `8335d8bb` |
 | IN-08 | Fixed: matrix case for a member (`true`) and a sub-lead (`false`) on their own row; the WR-01 and WR-02 cases came with those fixes | `f6941b01` |
 | IN-02 | Accepted (Info, not fixed) | — |
-| IN-03 | Accepted (Info, not fixed) | — |
-| IN-06 | Accepted (Info, not fixed) | — |
-| IN-07 | Accepted (Info, not fixed) | — |
+| IN-03 | Fixed (follow-up): `UserCreateRequest` has `extra="forbid"`, so `can_assign` or any unknown key on `POST /users` is a 422; the UI create form sends only known keys; OpenAPI re-exported (`additionalProperties: false`), codegen unchanged | `b757d6b7` |
+| IN-06 | Fixed (follow-up): the session-long `/auth/me` subscription in `AuthGuard` refetches on window focus and on reconnect (`setupListeners` was already on), no polling | `835a45e9` |
+| IN-07 | Fixed (follow-up): the lead/sub-lead picker sends one full list when it closes or blurs (a chip removed with the list closed applies at once), through a queue, so a later list waits for the earlier answer | `628d448b` |
 
 Notes:
 - The REST 400 for an invalid assignee now comes from the service as `AppError`, so its body carries `code: "invalid_assignees"` besides the same `detail` ("Invalid or inactive assignees: [ids]"). The OpenAPI export did not change.
 - A plain member who PATCHes or creates with someone else's id now gets 403 `forbidden` before any existence check (rule first), where it used to be 400. `test_github_system_user.py` was adjusted: the 400 for the system account is now asserted for a lead.
 - Because the service now checks assignees for every caller, `create_ticket` refuses the system account even when called directly. `test_wip.py` used that to plant a legacy state and now writes the row by hand (`17c9e2be`).
 - Verification ran in the main checkout on `feat/sub-lead-assign` (no worktree): api pytest 5652 passed and 1 failed (the `test_wip.py` case above, fixed and re-run green: 9 passed), ruff check and format clean, vitest 3122 passed, `npm run build` and `npm run lint` clean, OpenAPI export unchanged (no codegen needed).
-- IN-01 on MCP: `create_ticket` still resolves usernames before the service runs, so a member naming an unknown or deactivated username still gets "Unknown user … Valid usernames: …" rather than `forbidden`. A pre-check in the adapter would duplicate the rule outside `ticket_service`, so it was left as is.
+- IN-01 on MCP: fixed in the follow-up (`bfbd73f3`) without a pre-check in the adapter: names resolve leniently, so the rule still runs only in `ticket_service`. Two tests that locked the old order (`test_mcp.py`, `test_github_system_user.py`) now assert "Unknown user" for a lead.
 
 ## Warnings
 
@@ -202,7 +202,7 @@ The bulk bar also calls `fetchMe()`, which is useless for a plain member: the fl
 
 ### IN-01: Create checks the assignees exist before the authorization check, contrary to CLAUDE.md and the ADR's "create_ticket checks first"
 
-**Fix status:** fixed for REST in `ed273aba` (test follow-up `17c9e2be`); MCP name resolution unchanged (see Fix status).
+**Fix status:** fixed for REST in `ed273aba` (test follow-up `17c9e2be`); fixed for MCP in `bfbd73f3`.
 
 **File:** `api/src/api/v1/tickets.py:179`; `api/src/mcp_server/tools/tickets.py:518`
 
@@ -224,7 +224,7 @@ Separately, the seeded account with the published password `Admin123!` is now a 
 
 ### IN-03: `POST /users` silently drops `can_assign`
 
-**Fix status:** accepted, not fixed.
+**Fix status:** fixed in `b757d6b7`.
 
 **File:** `api/src/schemas/user.py:17` (no `extra="forbid"`, unlike `UserPatchRequest:64`)
 
@@ -255,7 +255,7 @@ Separately, the seeded account with the published password `Admin123!` is now a 
 
 ### IN-06: Granting the flag never reaches an open sub-lead session until reload
 
-**Fix status:** accepted, not fixed.
+**Fix status:** fixed in `835a45e9`.
 
 **File:** `ui/src/entities/User/model/selectors.ts:16-25`; refetch only on `forbidden` in BulkActions.tsx:63, TicketSidebar.tsx:256, CreateTicketModal.tsx:110
 
@@ -265,7 +265,7 @@ Separately, the seeded account with the published password `Admin123!` is now a 
 
 ### IN-07: The lead/sub-lead bulk "Set assignees…" fires one request per chip change with no in-flight guard
 
-**Fix status:** accepted, not fixed.
+**Fix status:** fixed in `628d448b`.
 
 **File:** `ui/src/widgets/BulkActions/BulkActions.tsx:170-180`
 
