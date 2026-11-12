@@ -205,14 +205,19 @@ async def test_a_sub_lead_and_a_lead_may_create_for_anyone(
         assert t["assignees"] == [other.id]
 
 
-def test_the_dev_seed_creates_the_demo_admin_as_the_lead(tmp_path: Path):
+def test_the_dev_seed_creates_the_demo_admin_as_a_sub_lead_not_a_lead(tmp_path: Path):
     r = _run(tmp_path, "-m", "alembic", "upgrade", "head")
     assert r.returncode == 0, r.stdout + r.stderr
     r = _cli(tmp_path, "seed")
     assert r.returncode == 0, r.stdout + r.stderr
-    assert _row(tmp_path, "admin")[2] == "lead"
+    # T-08-A7: the known-password demo account never holds lead rights.
+    assert _row(tmp_path, "admin")[2] == "member"
     assert _row(tmp_path, "claude")[2] == "member"
     with sqlite3.connect(tmp_path / "cli.db") as conn:
+        flags = dict(
+            conn.execute("SELECT username, can_assign FROM users WHERE is_system = 0").fetchall()
+        )
+        assert flags == {"admin": 1, "claude": 0, "qa": 0}
         assert conn.execute("SELECT count(*) FROM tickets").fetchone() == (5,)
 
 
