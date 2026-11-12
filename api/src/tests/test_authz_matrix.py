@@ -794,6 +794,24 @@ async def test_a_deactivated_person_still_cannot_be_added(
     assert await _ticket_total() == count
 
 
+async def test_create_checks_the_rule_before_the_assignees_exist(
+    client: AsyncClient, member_auth, lead_auth, other
+):
+    """IN-01: create runs the assignment rule first, so a plain member naming anyone else is 403
+    whether or not that id names an active person; only a caller who passes the rule hears 400."""
+    await _deactivate(other)
+    count = await _ticket_total()
+    for ids in ([MISSING_ID], [other.id]):
+        body = {"title": "t", "area": "BACKEND", "assignees": ids}
+        r = await client.post("/api/v1/tickets", json=body, headers=member_auth)
+        assert r.status_code == 403, r.text
+        assert r.json()["code"] == "forbidden"
+        r = await client.post("/api/v1/tickets", json=body, headers=lead_auth)
+        assert r.status_code == 400, r.text
+        assert r.json()["detail"] == f"Invalid or inactive assignees: {ids}"
+    assert await _ticket_total() == count
+
+
 async def test_system_may_set_anyone_on_a_ticket(client: AsyncClient, lead_auth, other):
     tid = await _start_ticket(client, lead_auth, [])
     async with SessionLocal() as db:

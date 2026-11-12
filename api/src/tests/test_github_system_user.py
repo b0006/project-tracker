@@ -306,15 +306,16 @@ async def test_users_list_never_shows_it_and_detail_is_404(
 async def test_it_cannot_be_assigned_on_rest(
     client: AsyncClient, system_user, member_auth, lead_auth
 ):
+    # A lead passes the assignment rule, so the assignee check answers (a member is 403 first).
     unknown = await client.post(
         "/api/v1/tickets",
         json={"title": "t", "area": "FRONTEND", "assignees": [999_999]},
-        headers=member_auth,
+        headers=lead_auth,
     )
     r = await client.post(
         "/api/v1/tickets",
         json={"title": "t", "area": "FRONTEND", "assignees": [system_user.id]},
-        headers=member_auth,
+        headers=lead_auth,
     )
     assert r.status_code == unknown.status_code == 400, r.text
     assert str(system_user.id) in r.json()["detail"]

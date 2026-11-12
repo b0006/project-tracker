@@ -185,8 +185,11 @@ async def create_ticket(
     tz_refs: list[Any] | None = None,
 ) -> Ticket:
     # D-01/D-13: before any check that writes or takes an id, so a refused create consumes no
-    # ticket id. A plain member may create a ticket only for themselves or for nobody.
+    # ticket id. A plain member may create a ticket only for themselves or for nobody. The rule
+    # comes before the assignees are looked up (IN-01: 403 before 400 for a member naming anyone
+    # else), then every id must name an active person (400 `invalid_assignees`).
     ensure_assignment_allowed(actor, (), assignees)
+    await _check_assignable(db, set(assignees))
     check_labels(labels)
     await _check_phase_exists(db, phase_id)
     # Before the insert, so a refused list writes no ticket and takes no id (D-10).
