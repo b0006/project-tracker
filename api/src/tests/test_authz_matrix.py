@@ -725,6 +725,75 @@ async def test_assignment_rule(
     assert await _assignees_of(tid) == set(_ids(expected, actor, other))
 
 
+# ── A deactivated co-assignee (WR-01) ─────────────────────────────────────────
+#
+# Deactivating someone leaves their assignments in place, and `assignees` replaces the whole
+# list, so a member who changes only themselves sends the deactivated person back. Only the ids
+# being added must name an active person; an id already on the ticket stays allowed. "O" is
+# the deactivated person here.
+
+INACTIVE_KEEP_SHAPES: dict[str, tuple[list[str], list[str]]] = {
+    "self_unassign_with_inactive_other": (["A", "O"], ["O"]),
+    "self_assign_onto_inactive_other": (["O"], ["O", "A"]),
+}
+
+
+async def _deactivate(user: User) -> None:
+    async with SessionLocal() as db:
+        u = await db.get(User, user.id)
+        assert u is not None
+        u.is_active = False
+        await db.commit()
+
+
+@pytest.mark.parametrize("shape", list(INACTIVE_KEEP_SHAPES))
+@pytest.mark.parametrize("actor_name", ("member", "lead"))
+@pytest.mark.parametrize("surface", UPDATE_SURFACES)
+async def test_a_deactivated_co_assignee_never_blocks_a_self_change(
+    client: AsyncClient, as_user, actors, lead_auth, other, surface, actor_name, shape
+):
+    actor, auth = actors[actor_name]
+    start, sent = INACTIVE_KEEP_SHAPES[shape]
+    tid = await _start_ticket(client, lead_auth, _ids(start, actor, other))
+    await _deactivate(other)
+    assert await _apply_shape(client, as_user, surface, actor, auth, tid, sent, other)
+    assert await _assignees_of(tid) == set(_ids(sent, actor, other))
+
+
+@pytest.mark.parametrize("surface", UPDATE_SURFACES + CREATE_SURFACES)
+async def test_a_deactivated_person_still_cannot_be_added(
+    client: AsyncClient, as_user, lead, lead_auth, other, surface
+):
+    """Only an id already on the ticket is let through: adding a deactivated person is refused
+    as before (REST 400 "Invalid or inactive assignees", MCP "Unknown user")."""
+    tid = await _start_ticket(client, lead_auth, [])
+    await _deactivate(other)
+    count = await _ticket_total()
+    if surface in ("mcp_update", "mcp_create"):
+        as_user(lead)
+        with pytest.raises(m.ToolError, match=re.escape(f"Unknown user '{other.username}'")):
+            if surface == "mcp_update":
+                await m.update_ticket(ticket=tid, assignees=["me", other.username])
+            else:
+                await m.create_ticket(title="t", area="BACKEND", assignees=[other.username])
+    else:
+        ids = [lead.id, other.id]
+        if surface == "rest_patch":
+            r = await client.patch(
+                f"/api/v1/tickets/{tid}", json={"assignees": ids}, headers=lead_auth
+            )
+        elif surface == "rest_bulk":
+            body = {"items": [{"id": tid, "assignees": ids}]}
+            r = await client.patch("/api/v1/tickets/bulk", json=body, headers=lead_auth)
+        else:
+            body = {"title": "t", "area": "BACKEND", "assignees": ids}
+            r = await client.post("/api/v1/tickets", json=body, headers=lead_auth)
+        assert r.status_code == 400, r.text
+        assert r.json()["detail"] == f"Invalid or inactive assignees: [{other.id}]"
+    assert await _assignees_of(tid) == set()
+    assert await _ticket_total() == count
+
+
 async def test_system_may_set_anyone_on_a_ticket(client: AsyncClient, lead_auth, other):
     tid = await _start_ticket(client, lead_auth, [])
     async with SessionLocal() as db:

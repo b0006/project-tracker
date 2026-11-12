@@ -215,8 +215,7 @@ async def bulk_patch(
         patch = item.model_dump(exclude_unset=True, exclude={"id"})
         if not patch:
             continue
-        if "assignees" in patch:
-            await _validate_assignees(db, patch["assignees"] or [])
+        # The service checks the assignment rule and the added ids (WR-01).
         await update_ticket(db, actor=current_user, ticket=ticket, patch=patch)
         updated += 1
     await db.commit()
@@ -254,9 +253,8 @@ async def patch_ticket(
     saved either way. `PATCH /tickets/bulk` never warns."""
     ticket = await get_ticket_by_ref(db, ticket_ref)
 
+    # `ticket_service.update_ticket` checks the assignment rule, then only the added ids (WR-01).
     patch = data.model_dump(exclude_unset=True)
-    if "assignees" in patch:
-        await _validate_assignees(db, patch["assignees"] or [])
 
     before = await wip_service.ticket_state(db, ticket.id)
     assert before is not None  # the ticket was just loaded in this same transaction

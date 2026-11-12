@@ -115,9 +115,15 @@ async def _get_ticket(db, ticket: TicketRefInput) -> Ticket:
     return t
 
 
-async def _resolve_usernames(db, usernames: list[str], actor: User) -> list[int]:
+async def _resolve_usernames(
+    db, usernames: list[str], actor: User, keep_ids: frozenset[int] = frozenset()
+) -> list[int]:
     """Usernames → active user ids. 'me' means the caller. Unknown names are an error,
-    listing the valid ones, so the model can correct itself."""
+    listing the valid ones, so the model can correct itself.
+
+    `keep_ids` are the ticket's current assignees (`update_ticket`): a deactivated person among
+    them still resolves, so the full current list `get_ticket` returned can be sent back with
+    only the caller's own change (WR-01). Adding a deactivated person is still "Unknown user"."""
     ids: list[int] = []
     wanted = [u.strip() for u in usernames if u and u.strip()]
     for name in wanted:
@@ -125,6 +131,9 @@ async def _resolve_usernames(db, usernames: list[str], actor: User) -> list[int]
             ids.append(actor.id)
             continue
         u = await get_user_by_username_ci(db, name, active_only=True)  # never the GitHub account
+        if u is None and keep_ids:
+            kept = await get_user_by_username_ci(db, name)
+            u = kept if kept is not None and kept.id in keep_ids else None
         if u is None:
             valid = (
                 (
@@ -606,7 +615,8 @@ async def update_ticket(
             if v is not None
         }
         if assignees is not None:
-            raw["assignees"] = await _resolve_usernames(db, assignees, me)
+            current = frozenset(a.id for a in t.assignees)
+            raw["assignees"] = await _resolve_usernames(db, assignees, me, current)
         # null is "unchanged", like every other argument and the published `default: null`; only
         # the string 'none' clears (REST differs: there `phase_id: null` clears).
         if phase is not None:

@@ -303,7 +303,9 @@ async def test_users_list_never_shows_it_and_detail_is_404(
     assert r.status_code == 200, r.text
 
 
-async def test_it_cannot_be_assigned_on_rest(client: AsyncClient, system_user, member_auth):
+async def test_it_cannot_be_assigned_on_rest(
+    client: AsyncClient, system_user, member_auth, lead_auth
+):
     unknown = await client.post(
         "/api/v1/tickets",
         json={"title": "t", "area": "FRONTEND", "assignees": [999_999]},
@@ -322,10 +324,17 @@ async def test_it_cannot_be_assigned_on_rest(client: AsyncClient, system_user, m
     )
     assert r.status_code == 201, r.text
     tid = r.json()["id"]
+    # A plain member adding anyone else is refused by the assignment rule first (Phase 8, D-13);
+    # a lead, who passes the rule, gets the 400 for the system account.
     r = await client.patch(
         f"/api/v1/tickets/{tid}", json={"assignees": [system_user.id]}, headers=member_auth
     )
+    assert r.status_code == 403, r.text
+    r = await client.patch(
+        f"/api/v1/tickets/{tid}", json={"assignees": [system_user.id]}, headers=lead_auth
+    )
     assert r.status_code == 400, r.text
+    assert str(system_user.id) in r.json()["detail"]
     r = await client.get(f"/api/v1/tickets/{tid}", headers=member_auth)
     assert r.json()["assignees"] == []
 
