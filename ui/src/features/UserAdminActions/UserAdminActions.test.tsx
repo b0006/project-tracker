@@ -275,6 +275,101 @@ describe('UserAdminActions', () => {
       expect(patchUser).toHaveBeenCalledTimes(1)
       expect(patchUser).toHaveBeenCalledWith({ userId: 2, userPatchRequest: { can_assign: true } })
     })
+
+    it('remove sub-lead confirms, sends only can_assign false and toasts, not styled destructive', async () => {
+      patchUser.mockReturnValue(ok(user({ can_assign: false })))
+      renderActions(user({ can_assign: true }))
+      const menu = openMenu('Boris')
+      expect(menuItemLabels(menu)).toEqual([
+        'GitHub handle',
+        'Email and Telegram',
+        'Time zone',
+        'Copy sign-in link',
+        'Reset password',
+        'Remove sub-lead',
+        'Make lead',
+        'Deactivate',
+      ])
+      fireEvent.click(item(menu, 'Remove sub-lead'))
+      await expectConfirm('Remove Boris as a sub-lead?')
+      const dialog = await screen.findByRole('dialog')
+      expect(
+        within(dialog).getByText(
+          "They'll only be able to assign or unassign themselves. Tickets already assigned stay as they are.",
+        ),
+      ).toBeInTheDocument()
+      expect(within(dialog).getByRole('button', { name: 'Remove sub-lead' })).not.toHaveClass(
+        'ant-btn-dangerous',
+      )
+      await confirmOk('Remove sub-lead')
+      expect(await screen.findByText('Boris is no longer a sub-lead.')).toBeInTheDocument()
+      expect(patchUser).toHaveBeenCalledTimes(1)
+      expect(patchUser).toHaveBeenCalledWith({ userId: 2, userPatchRequest: { can_assign: false } })
+    })
+
+    it('a lead row never offers the toggle, with or without the flag', () => {
+      renderActions(user({ role: 'lead', can_assign: true }), 2)
+      const labels = menuItemLabels(openMenu('Boris'))
+      expect(labels).not.toContain('Make sub-lead')
+      expect(labels).not.toContain('Remove sub-lead')
+      expect(labels).toContain('Make member')
+    })
+
+    it('your own row never offers the toggle; its list is unchanged', () => {
+      renderActions({ ...me, can_assign: true } as User, 2)
+      expect(menuItemLabels(openMenu('Lena'))).toEqual([
+        'GitHub handle',
+        'Email and Telegram',
+        'Time zone',
+        'Make member',
+      ])
+    })
+
+    it('a deactivated sub-lead row offers only Reactivate', () => {
+      renderActions(user({ is_active: false, can_assign: true }))
+      expect(menuItemLabels(openMenu('Boris'))).toEqual(['Reactivate'])
+    })
+
+    it('a refused toggle toasts the mapped error and no success', async () => {
+      patchUser.mockReturnValue(fail('forbidden', 403))
+      renderActions(user())
+      fireEvent.click(item(openMenu('Boris'), 'Make sub-lead'))
+      await confirmOk('Make sub-lead')
+      expect(await screen.findByText('Only a lead can do that.')).toBeInTheDocument()
+      expect(screen.queryByText('Boris is now a sub-lead.')).not.toBeInTheDocument()
+    })
+
+    it('a system_user refusal toasts its own mapped line', async () => {
+      patchUser.mockReturnValue(fail('system_user'))
+      renderActions(user({ can_assign: true }))
+      fireEvent.click(item(openMenu('Boris'), 'Remove sub-lead'))
+      await confirmOk('Remove sub-lead')
+      expect(
+        await screen.findByText("The GitHub account is built in and can't be changed."),
+      ).toBeInTheDocument()
+      expect(screen.queryByText('Boris is no longer a sub-lead.')).not.toBeInTheDocument()
+    })
+
+    const STAYS = 'They stay a sub-lead, so they can still assign tickets to other people.'
+
+    it('the Make member confirm of a lead with the flag says they stay a sub-lead (D-11)', async () => {
+      renderActions(user({ role: 'lead', can_assign: true }), 2)
+      fireEvent.click(item(openMenu('Boris'), 'Make member'))
+      await expectConfirm('Make Boris a member?')
+      const dialog = await screen.findByRole('dialog')
+      expect(dialog.textContent).toContain(
+        "They'll lose access to user management, cycle planning, labels and posting the team report.",
+      )
+      expect(dialog.textContent).toContain(STAYS)
+    })
+
+    it('the Make member confirm of a lead without the flag does not', async () => {
+      renderActions(user({ role: 'lead' }), 2)
+      fireEvent.click(item(openMenu('Boris'), 'Make member'))
+      await expectConfirm('Make Boris a member?')
+      const dialog = await screen.findByRole('dialog')
+      expect(dialog.textContent).not.toContain(STAYS)
+    })
   })
 
   it('a server last_lead shows the mapped copy', async () => {

@@ -38,11 +38,15 @@ const viewport = (width: number) =>
     } as MediaQueryList
   })
 
-const renderHeader = (onOpenSearch = vi.fn(), phone?: { onOpenNav: () => void }) => {
+const LENA = { id: 1, username: 'lena', name: 'Lena Petrova', role: 'lead', avatar_color: null } as User
+
+const renderHeader = (
+  onOpenSearch = vi.fn(),
+  phone?: { onOpenNav: () => void },
+  me: User = LENA,
+) => {
   const store = configureStore({ reducer: { auth: authReducer } })
-  store.dispatch(
-    setUser({ id: 1, username: 'lena', name: 'Lena Petrova', role: 'lead', avatar_color: null } as User),
-  )
+  store.dispatch(setUser(me))
   render(
     <Provider store={store}>
       <MemoryRouter>
@@ -72,6 +76,15 @@ describe('Header user menu (UI audit fix 1)', () => {
     expect(await screen.findByText('Settings')).toBeInTheDocument()
     fireEvent.click(screen.getByText('Log out'))
     expect(logout).toHaveBeenCalled()
+  })
+})
+
+describe('Header role tag (08 UI-SPEC §2)', () => {
+  it('a sub-lead sees one sub-lead tag in the account menu', async () => {
+    renderHeader(vi.fn(), undefined, { ...LENA, role: 'member', can_assign: true } as User)
+    fireEvent.click(screen.getByRole('button', { name: 'Account menu for Lena Petrova' }))
+    expect(await screen.findByText('sub-lead')).toBeInTheDocument()
+    expect(screen.queryByText('member')).not.toBeInTheDocument()
   })
 })
 
