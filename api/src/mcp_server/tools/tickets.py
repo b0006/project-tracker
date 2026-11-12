@@ -50,6 +50,7 @@ from ...services import (
     tz_service,
     wip_service,
 )
+from ...services.authz import can_assign_others
 from ...services.ticket_service import create_ticket as svc_create_ticket
 from ...services.ticket_service import update_ticket as svc_update_ticket
 from ...services.user_service import get_user_by_username_ci
@@ -154,7 +155,9 @@ async def whoami() -> dict[str, Any]:
     """Who you are acting as, the active teammates, the current weekly cycle, and the valid
     values for status, area, type and priority. Call this first if unsure about any value.
     `me.timezone` is your IANA time zone and `team_timezone` the team's, which cycles, days and
-    deadlines use."""
+    deadlines use. `me.can_assign_others` says whether you may assign or unassign other people
+    (true for a lead or a sub-lead); without it you may add or remove only yourself as an
+    assignee. `me.can_assign` is the raw sub-lead flag the lead sets."""
     async with SessionLocal() as db:
         me = await _actor(db)
         users = (
@@ -172,8 +175,14 @@ async def whoami() -> dict[str, Any]:
         await db.commit()  # persist any lazy close (ADR 0014)
         window = cycle_dict(current, is_current=True, is_next=False)
         return {
-            # Only `me` carries a zone (D-04); `_user` stays {id, username, name} elsewhere.
-            "me": {**_user(me), "timezone": timezones.effective(me.timezone)[0]},
+            # Only `me` carries the zone (D-04) and the assignment fields (Phase 8, D-10): the raw
+            # flag and the effective right; `_user` stays {id, username, name} elsewhere.
+            "me": {
+                **_user(me),
+                "timezone": timezones.effective(me.timezone)[0],
+                "can_assign": bool(me.can_assign),
+                "can_assign_others": can_assign_others(me),
+            },
             "team_timezone": settings.TEAM_TZ,
             "teammates": [_user(u) for u in users],
             "statuses": STATUSES,
@@ -494,7 +503,9 @@ async def create_ticket(
     phase: PhaseNumInput | None = None,
     tz_refs: list[TzCodeInput] | None = None,
 ) -> dict[str, Any]:
-    """File a new ticket as yourself. `assignees` are usernames ("me" = you).
+    """File a new ticket as yourself. `assignees` are usernames ("me" = you). Only a lead or a
+    sub-lead (whoami `me.can_assign_others`) may name other people; anyone else may name only
+    "me", otherwise the call fails with `(code: forbidden)` and nothing is created.
     Search first to avoid duplicates. Returns the created ticket with its url.
 
     - phase: the roadmap phase to file it in, a phase number like '5.2' or '999.4' (numbers are
@@ -563,6 +574,10 @@ async def update_ticket(
 ) -> dict[str, Any]:
     """Change a ticket. Only the fields you pass change. `assignees` and `labels`
     REPLACE the whole list (pass the full new list). Closing = status DONE or WONTFIX.
+    Changing anyone's assignment but your own needs a lead or a sub-lead (whoami
+    `me.can_assign_others`). Since `assignees` replaces the whole list, a member who adds or
+    removes only themselves sends the full current list with just their own change; otherwise
+    the call fails with `(code: forbidden)` and nothing is saved.
     `wip_warnings` (always present, empty when none) says, with a plain `message`, when the change
     put an assignee over their WIP limit or the review queue over its limit; it is saved anyway.
 

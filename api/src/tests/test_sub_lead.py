@@ -7,6 +7,7 @@ in `ticket_service` (`authz.ensure_assignment_allowed`), so REST and MCP share i
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from pathlib import Path
 
@@ -14,6 +15,7 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy import func, select
 
+from src import mcp_server as m
 from src.core.db import SessionLocal
 from src.core.errors import ForbiddenError
 from src.models import ActivityEvent, Notification, Ticket, User
@@ -311,3 +313,49 @@ async def test_users_list_carries_can_assign(
     assert by_id[sub_lead.id]["can_assign"] is True
     assert by_id[member.id]["can_assign"] is False
     assert by_id[lead.id]["can_assign"] is False
+
+
+# ── 08-02: MCP whoami says who may assign others; the ticket tools follow the rule (D-07, D-10) ─
+
+
+@pytest.fixture
+def as_user(monkeypatch):
+    """Act as the given user for MCP tool calls (like test_authz_matrix's fixture)."""
+
+    def _set(user: User) -> None:
+        monkeypatch.setattr("src.mcp_server.auth._token_user_id", lambda: user.id)
+
+    return _set
+
+
+@pytest.mark.parametrize(
+    ("actor", "raw", "effective"),
+    [("member", False, False), ("sub_lead", True, True), ("lead", False, True)],
+)
+async def test_whoami_says_who_may_assign_others(
+    as_user, member: User, sub_lead: User, lead: User, actor, raw, effective
+):
+    # All three users exist, so the teammates list holds a lead, a sub-lead and a member.
+    users = {"member": member, "sub_lead": sub_lead, "lead": lead}
+    as_user(users[actor])
+    r = await m.whoami()
+    assert r["me"]["can_assign"] is raw
+    assert r["me"]["can_assign_others"] is effective
+    assert len(r["teammates"]) >= 3
+    assert all(set(u) == {"id", "username", "name"} for u in r["teammates"])
+
+
+async def test_mcp_update_ticket_refuses_a_member_reassigning_others(
+    client: AsyncClient, lead_auth, member: User, as_user, mk_user
+):
+    other = await mk_user("other", "Other")
+    tid = (await _create(client, lead_auth))["id"]
+    as_user(member)
+    with pytest.raises(Exception, match=re.escape("(code: forbidden)")):
+        await m.update_ticket(ticket=tid, assignees=["other"])
+    assert await _assignees(client, lead_auth, tid) == []
+    # Adding only themselves is fine over MCP too.
+    r = await m.update_ticket(ticket=tid, assignees=["me"])
+    assert r["key"] == f"UL-{tid}"
+    assert await _assignees(client, lead_auth, tid) == [member.id]
+    assert other.id not in await _assignees(client, lead_auth, tid)
