@@ -49,7 +49,10 @@ key-decisions:
 patterns-established:
   - "Assignment rule: (before ^ after) - {actor.id} must be empty unless can_assign_others(actor)"
 
-requirements-completed: [ROLE-SUB-01, ROLE-SUB-03]
+# Not marked complete in REQUIREMENTS.md: 08-02 also carries both (ROLE-SUB-01's UserResponse and
+# whoami exposure, ROLE-SUB-03's proof across REST bulk and MCP) and closes them.
+requirements-completed: []
+requirements-advanced: [ROLE-SUB-01, ROLE-SUB-03]
 
 coverage:
   - id: D1
@@ -216,6 +219,8 @@ Each changed spot carries the comment "Phase 8: assigning someone else needs a s
 
 **3. Extra unit and seed tests**
 - `test_ensure_assignment_allowed_refuses_others` (parametrized, also proves sub-lead, lead and SYSTEM pass) and `test_the_dev_seed_creates_the_demo_admin_as_the_lead` cover what the plan asked to verify through `test_cli`. These are additions only.
+
+**Requirements left open:** `requirements.mark-complete` would have ticked ROLE-SUB-01 and ROLE-SUB-03. I reverted that and left both open: ROLE-SUB-01 also needs the `UserResponse` / MCP `whoami` exposure, and 08-02 owns both IDs. This plan delivers the column and the rule.
 
 **Note on state files:** the plan's executor rules say not to edit STATE.md, ROADMAP.md or REQUIREMENTS.md. The orchestrator's success criteria require the gsd-tools state and roadmap updates. I used only the gsd-tools verbs and made no hand edits.
 

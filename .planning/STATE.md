@@ -3,14 +3,14 @@ gsd_state_version: "1.0"
 current_phase: 8
 current_phase_name: Sub-lead Ticket Assignment
 status: complete
-stopped_at: Phase 7 complete on release 20261110-114314-6c1afadd (UAT 12 pass, 5 skipped by the lead)
-last_updated: "2026-11-12T17:37:28.469Z"
-state_head: 3248886fe11c8a15b95ee0ab3a693a72089ef3d2
+stopped_at: Completed 08-01-PLAN.md
+last_updated: "2026-11-12T18:00:00.070Z"
+state_head: da1ca13562ad8e81c6b659a45a014fdebd03c12d
 progress:
   total_phases: 12
   completed_phases: 11
   total_plans: 161
-  completed_plans: 156
+  completed_plans: 157
   percent: 92
 last_activity: 2026-11-10
 last_activity_desc: Phase 7 (Meeting Calendar and Time Zones) complete — deployed in release 20261110-114314-6c1afadd and verified (production public checks + signed-in walk-through on a local copy of the same commit)
@@ -168,6 +168,7 @@ Decided 2026-11-08 (lead): phases 5.1–5.4 inserted (5.1 = sign-in and registra
 | Phase 04 P22 | 12 min | 2 tasks | 13 files |
 | Phase 04 P23 | 8 min | 2 tasks | 10 files |
 | Phase 04 P24 | 9min | 2 tasks | 10 files |
+| Phase 08 P01 | 20min | 3 tasks | 25 files |
 
 ## Accumulated Context
 
@@ -341,6 +342,8 @@ Recent decisions affecting current work:
 - [Phase 04]: 04-24: _docs/MIGRATIONS.md is English, updated in English; SkuTickr-era ops sections left alone
 
 - [Phase 4 close]: Deployed release 20261108-042812-42b4405 (pre-deploy snapshot at 0011; migrate ran as its own step before `up`; production now at alembic 0012; worker container healthy, heartbeat + friday_drafts catch-up for 2026-W45). 24 plans in 17 waves (8 planned, split after plan-checker scope blocker); code review 4 lanes + R2: 1/1 critical, 27/27 warning fixed; 04-SECURITY 58 threats, threats_open 0 (2 accepted); 04-VERIFICATION passed 150/150 (re-verified after UI-audit fixes); UAT 18/18 with live GitHub deliveries in production (sandbox repo hook, now deleted; sandbox archived); UI audit 21/24 (top 3 fixed). MCP surface is 25 tools. Next migration 0013. Tests: api 2002 (+3 load), ui 937. No GitHub hook is live and no GITHUB_TOKEN is on the box (least privilege) — see Blockers.
+- [Phase 08]: 08-01: ensure_assignment_allowed compares sets minus the actor; first statement of create_ticket (no id consumed) and of update_ticket when 'assignees' is in the patch
+- [Phase 08]: 08-01: tests grant the sub-lead flag opt-in via conftest _make_sub_lead(user); conftest defaults stay plain members
 
 ### Pending Todos
 
@@ -365,6 +368,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-08T14:48:16.615Z
-Stopped at: Phase 5.1 executed and verified on lane-a, merging origin/main (Phase 5) and deploying
-Resume file: .planning/phases/05.1-sign-in-and-registration-inserted/05.1-21-SUMMARY.md
+Last session: 2026-11-12T17:59:58.234Z
+Stopped at: Completed 08-01-PLAN.md
+Resume file: None
