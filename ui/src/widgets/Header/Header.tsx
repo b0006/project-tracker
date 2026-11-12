@@ -9,7 +9,7 @@ import {
 } from '@ant-design/icons'
 import { useSelector } from 'react-redux'
 import { useNavigate } from 'react-router-dom'
-import { RoleTag, isLeadUser, selectUser } from '@/entities/User'
+import { RoleTag, isLeadUser, isSubLead, selectUser } from '@/entities/User'
 import { useLogout } from '@/features/Logout'
 import { useThemeContext } from '@/shared/lib/theme'
 import { getRouteSettings } from '@/shared/const/router'
@@ -120,7 +120,7 @@ export const Header = ({ collapsed, onOpenSearch, isPhone = false, onOpenNav, na
                         <Text type="secondary">·</Text>
                         <Text type="secondary">@{user.username}</Text>
                         <Text type="secondary">·</Text>
-                        <RoleTag isLead={isLeadUser(user)} />
+                        <RoleTag isLead={isLeadUser(user)} subLead={isSubLead(user)} />
                       </Space>
                     ),
                   },

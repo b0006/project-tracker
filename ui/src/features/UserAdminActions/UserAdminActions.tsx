@@ -37,6 +37,7 @@ import { TimeZoneModal } from './TimeZoneModal'
 const { Text } = Typography
 
 const LAST_LEAD = 'The team needs at least one lead. Make someone else a lead first.'
+const STAYS_SUB_LEAD = ' They stay a sub-lead, so they can still assign tickets to other people.'
 
 // The sign-in link refusals read differently from the caller's own account_deactivated line.
 const SIGNIN_LINK_ERRORS: Record<string, string> = {
@@ -173,8 +174,10 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
             }
           : {
               title: `Make ${name} a member?`,
-              content:
-                "They'll lose access to user management, cycle planning, labels and posting the team report.",
+              // D-11: demotion keeps the sub-lead flag, so the lead hears it before the tag appears.
+              content: `They'll lose access to user management, cycle planning, labels and posting the team report.${
+                user.can_assign ? STAYS_SUB_LEAD : ''
+              }`,
               okText: 'Make member',
             }),
       onOk: run(async () => {
