@@ -6,7 +6,12 @@ import { Provider } from 'react-redux'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PhaseRow } from '@/entities/Phase'
-import { ASSIGNEES_FORBIDDEN, useGetTicketQuery, type Ticket } from '@/entities/Ticket'
+import {
+  ASSIGNEES_FORBIDDEN,
+  SELF_ASSIGN_STALE,
+  useGetTicketQuery,
+  type Ticket,
+} from '@/entities/Ticket'
 import { authReducer, setUser, type User } from '@/entities/User'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { TicketSidebar } from './TicketSidebar'
@@ -92,12 +97,14 @@ const fetchMock = vi.fn()
 const phaseGets: string[] = []
 const patches: unknown[] = []
 const meGets: string[] = []
+const ticketGets: string[] = []
 
 beforeEach(() => {
   fetchMock.mockReset()
   phaseGets.length = 0
   patches.length = 0
   meGets.length = 0
+  ticketGets.length = 0
   vi.stubGlobal('fetch', fetchMock)
   setAccessToken(freshToken())
 })
@@ -116,6 +123,7 @@ const renderSidebar = ({
   users = [],
   takeSlot,
   meAfter,
+  server,
 }: {
   ticket?: Ticket
   phases?: PhasesReply
@@ -128,6 +136,8 @@ const renderSidebar = ({
   takeSlot?: ReactNode
   // What a refetched /auth/me answers (default: the signed-in user as seeded).
   meAfter?: Partial<User>
+  // What GET /tickets/42 answers (default: `ticket`), the member path's fresh read (WR-02).
+  server?: Ticket
 } = {}) => {
   const patchQueue = Array.isArray(patch) ? [...patch] : [patch]
   const queue: PhasesReply[] = phaseReplies ? [...phaseReplies] : [phases]
@@ -166,6 +176,10 @@ const renderSidebar = ({
     if (path === '/auth/me') {
       meGets.push(path)
       return json(200, { ...store.getState().auth.user, ...meAfter })
+    }
+    if (path === '/tickets/42' && req.method === 'GET') {
+      ticketGets.push(path)
+      return json(200, server ?? ticket)
     }
     if (path === '/tickets/42/watchers') return json(200, [])
     if (path === '/users') return json(200, users)
@@ -704,14 +718,40 @@ describe('TicketSidebar: a plain member assigns or unassigns only themselves (RO
     expect(patches).toHaveLength(1)
   })
 
-  it('a forbidden answer says why with the assignment line and rereads /auth/me once', async () => {
+  it("Assign me and Unassign me build on the server's current list, read first (WR-02)", async () => {
+    const ANN = { id: 7, name: 'Ann', username: 'ann', role: 'member', is_active: true }
+    // The page loaded UL-42 as [Bob]; a sub-lead has since added Ann.
+    renderSidebar({
+      users: [BOB, ANN],
+      ticket: { ...TICKET, assignees: [5] },
+      server: { ...TICKET, assignees: [5, 7] },
+      patch: { status: 200, body: { ...TICKET, assignees: [5, 7, 4] } },
+    })
+    fireEvent.click(await screen.findByRole('button', { name: 'Assign me to UL-42' }))
+    await waitFor(() => expect(patches).toEqual([{ assignees: [5, 7, 4] }]))
+    expect(ticketGets).toHaveLength(1)
+  })
+
+  it('Unassign me drops only the viewer from the fresh list', async () => {
+    renderSidebar({
+      users: [BOB],
+      ticket: { ...TICKET, assignees: [5, 4] },
+      // A sub-lead took Bob off meanwhile.
+      server: { ...TICKET, assignees: [4] },
+      patch: { status: 200, body: { ...TICKET, assignees: [] } },
+    })
+    fireEvent.click(await screen.findByRole('button', { name: 'Unassign me from UL-42' }))
+    await waitFor(() => expect(patches).toEqual([{ assignees: [] }]))
+  })
+
+  it('a forbidden answer says the ticket changed, never the role, and leaves /auth/me alone', async () => {
     renderSidebar({ users: [BOB], ticket: { ...TICKET, assignees: [5] }, patch: FORBIDDEN })
     fireEvent.click(await screen.findByRole('button', { name: 'Assign me to UL-42' }))
-    expect(await screen.findByText(ASSIGNEES_FORBIDDEN)).toBeInTheDocument()
+    expect(await screen.findByText(SELF_ASSIGN_STALE)).toBeInTheDocument()
+    expect(screen.queryByText(ASSIGNEES_FORBIDDEN)).toBeNull()
     expect(screen.queryByText('Only a lead can do that.')).toBeNull()
-    await waitFor(() => expect(meGets).toHaveLength(1))
     await new Promise((r) => setTimeout(r, 50))
-    expect(meGets).toHaveLength(1)
+    expect(meGets).toHaveLength(0)
   })
 
   it('a sub-lead whose flag was removed meanwhile drops to the member controls', async () => {
@@ -734,7 +774,7 @@ describe('TicketSidebar: a plain member assigns or unassigns only themselves (RO
 
   it('a refused member change reloads the ticket, so the list shows the server state', async () => {
     let server: Ticket = { ...TICKET, assignees: [5] }
-    let ticketGets = 0
+    let gets = 0
     const store = configureStore({
       reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
       middleware: (gDM) => gDM().concat(rtkApi.middleware),
@@ -760,7 +800,7 @@ describe('TicketSidebar: a plain member assigns or unassigns only themselves (RO
         return json(403, { detail: 'no', code: 'forbidden' })
       }
       if (path === '/tickets/42') {
-        ticketGets += 1
+        gets += 1
         return json(200, server)
       }
       if (path === '/auth/me') {
@@ -784,13 +824,14 @@ describe('TicketSidebar: a plain member assigns or unassigns only themselves (RO
       </Provider>,
     )
     await waitFor(() => expect(listNames()).toEqual(['Bob']))
-    const gets = ticketGets
+    const before = gets
     fireEvent.click(screen.getByRole('button', { name: 'Assign me to UL-42' }))
-    expect(await screen.findByText(ASSIGNEES_FORBIDDEN)).toBeInTheDocument()
-    await waitFor(() => expect(ticketGets).toBeGreaterThan(gets))
+    expect(await screen.findByText(SELF_ASSIGN_STALE)).toBeInTheDocument()
+    // The fresh read before the PATCH, then the reload after the refusal.
+    await waitFor(() => expect(gets).toBeGreaterThan(before + 1))
     await waitFor(() => expect(listNames()).toEqual(['Bob', 'Alice']))
     expect(patches).toEqual([{ assignees: [5, 4] }])
-    await waitFor(() => expect(meGets).toHaveLength(1))
+    expect(meGets).toHaveLength(0)
   })
 
   it.each([

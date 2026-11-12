@@ -5,9 +5,11 @@ import { useSelector } from 'react-redux'
 import {
   ASSIGNEES_FORBIDDEN,
   PRIORITIES,
+  SELF_ASSIGN_STALE_BULK,
   STATUSES,
   useBulkPatchTicketsMutation,
   useDeleteTicketMutation,
+  useReadFreshTickets,
   withAssignee,
   withoutAssignee,
   type BulkPatchItem,
@@ -17,7 +19,8 @@ import {
   type TicketStatus,
 } from '@/entities/Ticket'
 import { selectCanAssignOthers, selectUser, useLazyMeQuery } from '@/entities/User'
-import { errorMessage, getErrorCode } from '@/shared/api'
+import { errorMessage, getErrorCode, rtkApi } from '@/shared/api'
+import { useAppDispatch } from '@/shared/lib/hooks'
 import { plural } from '@/shared/lib/plural'
 import { useUsersById } from '@/shared/lib/tickets/useUsersById'
 
@@ -40,6 +43,8 @@ export const BulkActions = ({ tickets, onClear, onDone }: Props) => {
   const canAssign = useSelector(selectCanAssignOthers)
   const me = useSelector(selectUser)
   const [fetchMe] = useLazyMeQuery()
+  const readFresh = useReadFreshTickets()
+  const dispatch = useAppDispatch()
   // One member request at a time: the ref stops a double click before `loading` renders.
   const selfInFlight = useRef(false)
   const [pending, setPending] = useState<SelfChange | null>(null)
@@ -50,15 +55,30 @@ export const BulkActions = ({ tickets, onClear, onDone }: Props) => {
 
   // One request per click, all-or-nothing on the server (D-05). A failure keeps the selection
   // (no onDone) and says why; a `forbidden` can only be an assignment, so it gets the assignment
-  // line and the session's user is read again, in case the sub-lead flag was removed.
-  const send = async (items: BulkPatchItem[], success: (r: BulkPatchResponse) => string) => {
+  // line and the session's user is read again, in case the sub-lead flag was removed. `selfOnly`
+  // marks the plain member's Assign me / Unassign me, which change nobody but the member: there
+  // a `forbidden` means a ticket changed after its list was read (WR-02), so those tickets and
+  // the list are reloaded and the member is told to try again; /auth/me cannot help.
+  const send = async (
+    items: BulkPatchItem[],
+    success: (r: BulkPatchResponse) => string,
+    selfOnly = false,
+  ) => {
     try {
       const r = await bulkPatch(items).unwrap()
       message.success(success(r))
       onDone?.()
     } catch (e: unknown) {
       const code = getErrorCode(e)
-      if (code === 'forbidden') {
+      if (code === 'forbidden' && selfOnly) {
+        message.error(SELF_ASSIGN_STALE_BULK)
+        dispatch(
+          rtkApi.util.invalidateTags([
+            ...items.map((item) => ({ type: 'Ticket' as const, id: item.id })),
+            { type: 'TicketList', id: 'LIST' },
+          ]),
+        )
+      } else if (code === 'forbidden') {
         message.error(ASSIGNEES_FORBIDDEN)
         void fetchMe()
       } else {
@@ -75,22 +95,30 @@ export const BulkActions = ({ tickets, onClear, onDone }: Props) => {
   const toAssign = me ? tickets.filter((t) => !t.assignees.includes(me.id)) : []
   const toUnassign = me ? tickets.filter((t) => t.assignees.includes(me.id)) : []
 
+  // Which tickets to send comes from the rows on screen; each body is built from the ticket as
+  // the server has it now (WR-02): a row's list may predate a lead's or a sub-lead's change, and
+  // sending it back would undo that change and refuse the whole request. A ticket that could not
+  // be read keeps its row's list.
   const changeSelf = async (kind: SelfChange) => {
     if (!me || selfInFlight.current) return
     selfInFlight.current = true
     setPending(kind)
     try {
-      if (kind === 'assign') {
-        await send(
-          toAssign.map((t) => ({ id: t.id, assignees: withAssignee(t.assignees, me.id) })),
-          (r) => `Assigned you to ${plural(r.updated, 'ticket')}.`,
-        )
-      } else {
-        await send(
-          toUnassign.map((t) => ({ id: t.id, assignees: withoutAssignee(t.assignees, me.id) })),
-          (r) => `Unassigned you from ${plural(r.updated, 'ticket')}.`,
-        )
-      }
+      const assign = kind === 'assign'
+      const targets = assign ? toAssign : toUnassign
+      const fresh = await readFresh(targets.map((t) => t.id))
+      const items = targets.map((t) => {
+        const base = fresh.get(t.id)?.assignees ?? t.assignees
+        return { id: t.id, assignees: assign ? withAssignee(base, me.id) : withoutAssignee(base, me.id) }
+      })
+      await send(
+        items,
+        (r) =>
+          assign
+            ? `Assigned you to ${plural(r.updated, 'ticket')}.`
+            : `Unassigned you from ${plural(r.updated, 'ticket')}.`,
+        true,
+      )
     } finally {
       selfInFlight.current = false
       setPending(null)

@@ -7,6 +7,18 @@
 export const ASSIGNEES_FORBIDDEN =
   'Only a lead or a sub-lead can assign other people. You can still assign or unassign yourself.'
 
+/**
+ * The `forbidden` line on a plain member's own **Assign me** / **Unassign me** (the sidebar). That
+ * request only ever changes the member, so a refusal means the ticket's assignees changed after
+ * the list was read, never the role (WR-02): the ticket is reloaded and the member tries again.
+ */
+export const SELF_ASSIGN_STALE =
+  'This ticket changed while you were looking. It has been reloaded; try again.'
+
+/** The bulk bar's line for the same case: one or more of the selected tickets changed (WR-02). */
+export const SELF_ASSIGN_STALE_BULK =
+  'Some tickets changed while you were looking. They have been reloaded; try again.'
+
 /** `list` with `id` added at the end (order kept, no duplicate). */
 export const withAssignee = (list: readonly number[], id: number): number[] =>
   list.includes(id) ? [...list] : [...list, id]

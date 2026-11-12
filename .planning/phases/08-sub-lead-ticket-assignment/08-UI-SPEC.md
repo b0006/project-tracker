@@ -201,7 +201,8 @@ The existing **Make member** confirm for a lead whose `can_assign` is true gains
 | Plain member, assigned | Default `Button block`, `UserDeleteOutlined` | **Unassign me** |
 | Plain member, not assigned, **Take** offered (open and unassigned) | No **Assign me**; **Take** above is the one way (it also makes you a watcher) | — |
 | Success | Silent, as the picker's saves are today; with WIP warnings the existing toast, line 1 | {UL-42}: assignees saved. |
-| `forbidden` | Toast; the ticket and `/auth/me` are refetched | Only a lead or a sub-lead can assign other people. You can still assign or unassign yourself. |
+| `forbidden` on **Assign me** / **Unassign me** (plain member; WR-02) | Toast; the ticket and the list are reloaded; `/auth/me` is not refetched | This ticket changed while you were looking. It has been reloaded; try again. |
+| `forbidden` on the picker (lead or sub-lead) | Toast; the ticket and `/auth/me` are refetched | Only a lead or a sub-lead can assign other people. You can still assign or unassign yourself. |
 | Other failure | Existing toast | `errorMessage(code)`, or Update failed |
 
 ### Bulk bar (`widgets/BulkActions`)
@@ -213,16 +214,19 @@ The existing **Make member** confirm for a lead whose `can_assign` is true gains
 | **Assign me** disabled (you're on every selected ticket) | Tooltip on the wrapping span | You're already on all the selected tickets. |
 | **Unassign me** disabled (you're on none of them) | Tooltip on the wrapping span | You're not on any of the selected tickets. |
 | Success | Toast | Assigned you to {plural(n, 'ticket')}. / Unassigned you from {plural(n, 'ticket')}. (n = tickets that changed) |
-| `forbidden` (any surface of the bar) | Toast; selection kept; `/auth/me` refetched | Only a lead or a sub-lead can assign other people. You can still assign or unassign yourself. |
+| `forbidden` on **Assign me** / **Unassign me** (plain member; WR-02) | Toast; selection kept; the sent tickets and the list reloaded; `/auth/me` not refetched | Some tickets changed while you were looking. They have been reloaded; try again. |
+| `forbidden` on **Set assignees…**, **Set status…**, **Set priority…** | Toast; selection kept; `/auth/me` refetched | Only a lead or a sub-lead can assign other people. You can still assign or unassign yourself. |
 | Any other bulk failure (status, priority, assignees) | Toast (new: today the bar shows nothing on failure) | `errorMessage(code)` |
 
 ### Error code → copy
 
-`forbidden` keeps its global line **Only a lead can do that.** in `shared/api/getErrorCode.ts` (it is right for every lead-only action, including a sub-lead trying to change a role or the flag, D-06a). The assignee surfaces override it with one shared constant, `ASSIGNEES_FORBIDDEN`, exported from `entities/Ticket`:
+`forbidden` keeps its global line **Only a lead can do that.** in `shared/api/getErrorCode.ts` (it is right for every lead-only action, including a sub-lead trying to change a role or the flag, D-06a). The assignee surfaces override it with the shared constants exported from `entities/Ticket`: `ASSIGNEES_FORBIDDEN`, and, for a plain member's own **Assign me** / **Unassign me**, `SELF_ASSIGN_STALE` (sidebar) and `SELF_ASSIGN_STALE_BULK` (bulk bar). That request only ever changes the member, so a refusal there means the ticket's assignees changed after they were read, never the role (code review WR-02):
 
 | Code | Where | Copy |
 |------|-------|------|
-| `forbidden` | New ticket submit, sidebar assignee change (picker or buttons), bulk patch | Only a lead or a sub-lead can assign other people. You can still assign or unassign yourself. |
+| `forbidden` | New ticket submit, sidebar picker (lead or sub-lead), bulk **Set assignees…** / status / priority | Only a lead or a sub-lead can assign other people. You can still assign or unassign yourself. (`ASSIGNEES_FORBIDDEN`) |
+| `forbidden` | Sidebar **Assign me** / **Unassign me** (plain member) | This ticket changed while you were looking. It has been reloaded; try again. (`SELF_ASSIGN_STALE`) |
+| `forbidden` | Bulk **Assign me** / **Unassign me** (plain member) | Some tickets changed while you were looking. They have been reloaded; try again. (`SELF_ASSIGN_STALE_BULK`) |
 | `forbidden` | Users page sub-lead toggle and everything else | Only a lead can do that. (unchanged) |
 
 No new error code is added (D-03: the refusal is 403 `forbidden`).
@@ -248,7 +252,7 @@ No new error code is added (D-03: the refusal is 403 `forbidden`).
   - `selectCanAssignOthers = (s) => !!s.auth.user && canAssignOthers(s.auth.user)`
 - Export all three from `entities/User/index.ts`. Every gated surface asks `selectCanAssignOthers`; nothing reads `can_assign` or `role` directly.
 - `can_assign` arrives on `UserResponse` after the contract export and codegen (D-07, D-09). Until the field exists in a cached `/auth/me`, `undefined` is treated as `false` (plain member), which is the safe side: the server is the guard.
-- **Staleness:** the auth slice holds `/auth/me` from sign-in. A flag change by the lead reaches the person on their next `/auth/me` (reload, sign-in, or the refetch below). On any `forbidden` from an assignee change the surface calls `useLazyMeQuery()` once (the `confirmRole` precedent: the auth slice takes the refetched user), so a sub-lead whose flag was removed drops to the member controls at once, and a member made a sub-lead meanwhile gets the picker on their next reload.
+- **Staleness:** the auth slice holds `/auth/me` from sign-in. A flag change by the lead reaches the person on their next `/auth/me` (reload, sign-in, or the refetch below). On a `forbidden` from an assignee change made with the picker or New ticket the surface calls `useLazyMeQuery()` once (the `confirmRole` precedent: the auth slice takes the refetched user), so a sub-lead whose flag was removed drops to the member controls at once, and a member made a sub-lead meanwhile gets the picker on their next reload. The plain member's **Assign me** / **Unassign me** never refetch `/auth/me` on a refusal: a plain member's flag can only go from off to on, which never causes a 403 (WR-02).
 
 ### 2. Role tag (`entities/User/ui/RoleTag`)
 
@@ -277,12 +281,12 @@ No new error code is added (D-03: the refusal is 403 `forbidden`).
 - Plain member, inside the same `<div aria-busy>` block under the "Assignees" label:
   - A list: `<Flex wrap gap={token.marginXXS} role="list" aria-label="Assignees">` with one `<Tag role="listitem">` per id from `ticket.assignees` (names through `nameOf`; your own with " (you)"). No assignees → `<Text type="secondary">Unassigned</Text>` (no list element).
   - Below it, `marginTop: token.marginXS`, one default `Button block`:
-    - assigned (`ticket.assignees.includes(me.id)`) → **Unassign me**, `aria-label={`Unassign me from ${ticket.key}`}`, sends `assignees: ticket.assignees.filter((id) => id !== me.id)`;
-    - not assigned and `takeSlot` is empty → **Assign me**, `aria-label={`Assign me to ${ticket.key}`}`, sends `assignees: [...ticket.assignees, me.id]`;
+    - assigned (`ticket.assignees.includes(me.id)`) → **Unassign me**, `aria-label={`Unassign me from ${ticket.key}`}`, sends the fresh list without `me.id`;
+    - not assigned and `takeSlot` is empty → **Assign me**, `aria-label={`Assign me to ${ticket.key}`}`, sends the fresh list plus `me.id`;
     - not assigned and `takeSlot` is set → no button (**Take** is above).
-  - The list is built from the cached ticket (the server answer of the last write), so the diff the server sees is only the viewer. Through `updatePatch({ assignees }, () => `${ticket.key}: assignees saved.`)`, so WIP warnings toast exactly as the picker's do.
+  - The list is built from the ticket read again from the server on the click (`useReadFreshTickets` from `entities/Ticket`, a `forceRefetch` read that also refreshes the cache; WR-02), falling back to the cached ticket if that read fails, so the diff the server sees is only the viewer even after a teammate's change. Through `updatePatch({ assignees }, () => `${ticket.key}: assignees saved.`, true)`, so WIP warnings toast exactly as the picker's do.
   - Pending: a ref guard plus `loading` on the button (the `TakeButton` precedent); a second click while in flight is ignored; the block's `aria-busy` is true while it runs.
-- `updatePatch` failure: `forbidden` → `message.error(ASSIGNEES_FORBIDDEN)`, invalidate the ticket's cache tag so the current assignees load, and the lazy `/auth/me` refetch; other codes unchanged. Because a member's request only ever contains the viewer's change, a `forbidden` here means the ticket changed meanwhile or the flag was removed mid-session; the refetches cover both.
+- `updatePatch` failure: `forbidden` on the member's button → `message.error(SELF_ASSIGN_STALE)` and invalidate the ticket's and the list's cache tags so the current assignees load; no `/auth/me` refetch. Because a member's request only ever contains the viewer's change, a `forbidden` there means the ticket changed between the read and the write (WR-02). `forbidden` on the picker → `message.error(ASSIGNEES_FORBIDDEN)`, the ticket's tag invalidated and the lazy `/auth/me` refetch (the flag may have been removed mid-session). Other codes unchanged.
 - The **Take** slot, Watch and every other field are unchanged.
 
 ### 6. Bulk bar (`widgets/BulkActions`, used by `widgets/TicketList`)
@@ -290,11 +294,12 @@ No new error code is added (D-03: the refusal is 403 `forbidden`).
 - The bar needs the selected rows' current assignees for the member path. Props become `{ tickets: Pick<Ticket, 'id' | 'assignees'>[]; onClear; onDone? }`; `TicketList` passes `tickets.filter((t) => visibleSelected.includes(t.id))` (the same WR-GAP-01 visible-only rule). `ticketIds` is derived inside.
 - Lead / sub-lead: today's three Selects, unchanged (the assignee Select still replaces each ticket's whole list).
 - Plain member: the assignee Select is replaced by **Assign me** and **Unassign me** (default buttons, default size, icons from the inventory):
-  - **Assign me** patches only the selected tickets you are not on, each with `assignees: [...t.assignees, me.id]`; disabled with its Tooltip when there are none.
-  - **Unassign me** patches only the selected tickets you are on, each with `assignees: t.assignees.filter((id) => id !== me.id)`; disabled with its Tooltip when there are none.
+  - **Assign me** patches only the selected tickets you are not on (judged from the rows), each with its fresh list plus `me.id`; disabled with its Tooltip when there are none.
+  - **Unassign me** patches only the selected tickets you are on, each with its fresh list without `me.id`; disabled with its Tooltip when there are none.
+  - "Fresh list": on the click, each ticket to send is read again from the server (`useReadFreshTickets`, one `forceRefetch` read per ticket, which also refreshes the cache), so a row that predates a lead's or a sub-lead's change does not undo it (WR-02); a ticket whose read fails keeps its row's list.
   - Accessible names: `aria-label={`Assign me to ${plural(n, 'selected ticket')}`}` / `` `Unassign me from ${plural(n, 'selected ticket')}` `` where n is the count the click would change (the visible text stays first in the name).
   - One request (`PATCH /tickets/bulk`, all-or-nothing, D-05). Pending: both buttons `loading` / disabled while it runs, ref-guarded.
-- `patchAll` gains a `try/catch` for **every** bulk patch (status, priority, assignees): `forbidden` → `ASSIGNEES_FORBIDDEN` + the lazy `/auth/me` refetch; other codes → `errorMessage(code)`. On failure the selection is kept and `onDone` is not called. Success keeps today's `onDone` (clear + refetch) with the member toasts from the copy table (the existing "Updated n tickets" stays for status, priority and the lead's assignee Select).
+- `patchAll` gains a `try/catch` for **every** bulk patch (status, priority, assignees): `forbidden` → `ASSIGNEES_FORBIDDEN` + the lazy `/auth/me` refetch; other codes → `errorMessage(code)`. The member's **Assign me** / **Unassign me** instead answer `forbidden` with `SELF_ASSIGN_STALE_BULK`, invalidate each sent ticket's tag and the list, and do not refetch `/auth/me` (WR-02). On failure the selection is kept and `onDone` is not called. Success keeps today's `onDone` (clear + refetch) with the member toasts from the copy table (the existing "Updated n tickets" stays for status, priority and the lead's assignee Select).
 
 ### 7. Accessibility and keyboard notes
 

@@ -1,4 +1,6 @@
+import { useCallback } from 'react'
 import { rtkApi, type WipWarning } from '@/shared/api'
+import { useAppDispatch } from '@/shared/lib/hooks'
 import type { Attachment } from '@/entities/Attachment'
 import type { ActivityEvent } from '@/entities/Notification'
 import type {
@@ -270,3 +272,31 @@ export const {
   useListTicketAttachmentsQuery,
   useSearchTicketsQuery,
 } = ticketApi
+
+/**
+ * Reads tickets from the server now, never from the cache, for a plain member's own **Assign me**
+ * / **Unassign me** (WR-02): `assignees` replaces the whole list, so the member's list must be the
+ * newest one the client can get, or a teammate's change since the page loaded is undone and the
+ * server refuses the request. The reads also refresh the cached tickets. Answers the tickets that
+ * could be read, by id; one that could not (a network failure, a ticket deleted meanwhile) is left
+ * out, and the caller falls back to the list it has (the server stays the guard).
+ */
+export const useReadFreshTickets = () => {
+  const dispatch = useAppDispatch()
+  return useCallback(
+    async (ids: readonly number[]): Promise<Map<number, Ticket>> => {
+      const read = await Promise.all(
+        ids.map(async (id) => {
+          const r = await dispatch(
+            ticketApi.endpoints.getTicket.initiate(id, { subscribe: false, forceRefetch: true }),
+          )
+          return [id, r.data] as const
+        }),
+      )
+      const fresh = new Map<number, Ticket>()
+      for (const [id, t] of read) if (t && Array.isArray(t.assignees)) fresh.set(id, t)
+      return fresh
+    },
+    [dispatch],
+  )
+}

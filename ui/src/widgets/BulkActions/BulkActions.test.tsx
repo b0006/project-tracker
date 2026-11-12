@@ -3,19 +3,22 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ASSIGNEES_FORBIDDEN, type Ticket } from '@/entities/Ticket'
+import { ASSIGNEES_FORBIDDEN, SELF_ASSIGN_STALE_BULK, type Ticket } from '@/entities/Ticket'
 import { authReducer, setUser, type User } from '@/entities/User'
 import { GENERIC_ERROR, rtkApi } from '@/shared/api'
 import { BulkActions } from './BulkActions'
 
-// The bulk request and the /auth/me reread are the bar's two calls; both are spied on.
+// The bulk request, the /auth/me reread and the member's fresh ticket read are the bar's calls;
+// all are spied on. The fresh read answers nothing by default, so the rows' lists are used.
 const bulkPatch = vi.fn()
 const fetchMe = vi.fn()
+const readFresh = vi.fn()
 
 vi.mock('@/entities/Ticket', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/entities/Ticket')>()),
   useBulkPatchTicketsMutation: () => [bulkPatch],
   useDeleteTicketMutation: () => [vi.fn()],
+  useReadFreshTickets: () => readFresh,
 }))
 
 vi.mock('@/entities/User', async (importOriginal) => ({
@@ -53,12 +56,15 @@ const fail = (status: number, code: string) =>
   answer(() => Promise.reject({ status, data: { detail: 'no', code } }))
 
 let onDone: ReturnType<typeof vi.fn>
+let dispatched: ReturnType<typeof vi.spyOn>
 let onClear: ReturnType<typeof vi.fn>
 
 beforeEach(() => {
   bulkPatch.mockReset()
   fetchMe.mockReset()
   fetchMe.mockReturnValue(Promise.resolve())
+  readFresh.mockReset()
+  readFresh.mockResolvedValue(new Map())
   onDone = vi.fn()
   onClear = vi.fn()
   vi.stubGlobal(
@@ -77,6 +83,7 @@ const renderBar = (tickets: Row[], user: Partial<User> = {}) => {
     middleware: (gDM) => gDM().concat(rtkApi.middleware),
   })
   store.dispatch(setUser({ ...SIGNED_IN, ...user } as User))
+  dispatched = vi.spyOn(store, 'dispatch')
   return render(
     <Provider store={store}>
       <App>
@@ -154,20 +161,60 @@ describe('BulkActions: a plain member assigns or unassigns only themselves (ROLE
     renderBar([A, B, C])
     fireEvent.click(assignMe())
     fireEvent.click(assignMe())
-    expect(bulkPatch).toHaveBeenCalledTimes(1)
+    // The request follows the fresh read; the second click started nothing.
+    await waitFor(() => expect(bulkPatch).toHaveBeenCalledTimes(1))
+    expect(readFresh).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(unassignMe()).toBeDisabled())
     await act(async () => settle({ updated: 2, not_found: [] }))
     await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1))
     expect(bulkPatch).toHaveBeenCalledTimes(1)
   })
 
-  it('a forbidden answer says why, rereads /auth/me once and keeps the selection', async () => {
+  it("builds each body from the server's current list, not the row on screen (WR-02)", async () => {
+    // Since the list loaded, a sub-lead put Ann (6) on B and took Bob off C.
+    readFresh.mockResolvedValue(
+      new Map([
+        [2, { id: 2, assignees: [5, 6] }],
+        [3, { id: 3, assignees: [ME] }],
+      ]),
+    )
+    bulkPatch.mockReturnValue(ok(2))
+    renderBar([A, B, C])
+    fireEvent.click(assignMe())
+    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1))
+    expect(readFresh).toHaveBeenCalledWith([1, 2])
+    // A could not be read: its row's list is used.
+    expect(bulkPatch).toHaveBeenCalledWith([
+      { id: 1, assignees: [ME] },
+      { id: 2, assignees: [5, 6, ME] },
+    ])
+    bulkPatch.mockReturnValue(ok(1))
+    fireEvent.click(unassignMe())
+    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(2))
+    expect(readFresh).toHaveBeenLastCalledWith([3])
+    expect(bulkPatch).toHaveBeenLastCalledWith([{ id: 3, assignees: [] }])
+  })
+
+  it('a forbidden answer says the tickets changed, reloads them and keeps the selection', async () => {
     bulkPatch.mockReturnValue(fail(403, 'forbidden'))
     renderBar([A, B, C])
     fireEvent.click(assignMe())
-    expect(await screen.findByText(ASSIGNEES_FORBIDDEN)).toBeInTheDocument()
+    expect(await screen.findByText(SELF_ASSIGN_STALE_BULK)).toBeInTheDocument()
+    // Not the role line: the member's request only ever changes the member.
+    expect(screen.queryByText(ASSIGNEES_FORBIDDEN)).toBeNull()
     expect(screen.queryByText('Only a lead can do that.')).toBeNull()
-    expect(fetchMe).toHaveBeenCalledTimes(1)
+    expect(fetchMe).not.toHaveBeenCalled()
+    const invalidated = dispatched.mock.calls
+      .map(([action]) => action as { type?: string; payload?: unknown })
+      .filter((a) => a.type?.endsWith('/invalidateTags'))
+      .flatMap((a) => a.payload as unknown[])
+    expect(invalidated).toEqual(
+      expect.arrayContaining([
+        { type: 'Ticket', id: 1 },
+        { type: 'Ticket', id: 2 },
+        { type: 'TicketList', id: 'LIST' },
+      ]),
+    )
     expect(onDone).not.toHaveBeenCalled()
     expect(onClear).not.toHaveBeenCalled()
     // The bar is still there for another try.
@@ -205,6 +252,25 @@ describe('BulkActions: leads and sub-leads keep Set assignees…', () => {
     expect(screen.getAllByRole('combobox')).toHaveLength(3)
     expect(screen.getByText('Set assignees…')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Assign me|Unassign me/ })).toBeNull()
+  })
+
+  it('a forbidden answer keeps the role line and rereads /auth/me once, no fresh read', async () => {
+    bulkPatch.mockReturnValue(fail(403, 'forbidden'))
+    renderBar([A, B, C], { role: 'member', can_assign: true })
+    fireEvent.mouseDown(screen.getAllByRole('combobox')[1])
+    const option = await waitFor(() => {
+      const found = [...document.querySelectorAll('.ant-select-item-option')].find(
+        (o) => o.getAttribute('title') === 'HIGH',
+      )
+      if (!found) throw new Error('no option HIGH')
+      return found as HTMLElement
+    })
+    fireEvent.click(option)
+    expect(await screen.findByText(ASSIGNEES_FORBIDDEN)).toBeInTheDocument()
+    expect(screen.queryByText(SELF_ASSIGN_STALE_BULK)).toBeNull()
+    expect(fetchMe).toHaveBeenCalledTimes(1)
+    expect(readFresh).not.toHaveBeenCalled()
+    expect(onDone).not.toHaveBeenCalled()
   })
 
   it('a successful status patch keeps the Updated toast and clears through onDone', async () => {

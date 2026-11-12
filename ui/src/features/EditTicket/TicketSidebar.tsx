@@ -9,10 +9,12 @@ import {
   AREAS,
   ASSIGNEES_FORBIDDEN,
   PRIORITIES,
+  SELF_ASSIGN_STALE,
   STATUSES,
   TYPES,
   useListWatchersQuery,
   usePatchTicketMutation,
+  useReadFreshTickets,
   useUnwatchTicketMutation,
   useWatchTicketMutation,
   withAssignee,
@@ -234,9 +236,12 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
   // warning (D-06, D-07, UI-SPEC §3). It gets the answer, so a status line can add the board's
   // "Added to this week…" sentence. Without warnings these saves stay silent, as before. The
   // change is saved either way; nothing is reverted or disabled.
+  // `selfOnly`: the plain member's own button sent it (see `changeSelf`), which changes nobody
+  // but the viewer, so a `forbidden` there can only mean a stale list (WR-02).
   const updatePatch = async (
     body: Record<string, unknown>,
     wipLine?: (res: Ticket) => string,
+    selfOnly = false,
   ): Promise<boolean> => {
     try {
       const res = await patch({ id: ticket.id, patch: body }).unwrap()
@@ -247,6 +252,19 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
       return true
     } catch (e) {
       const code = getErrorCode(e)
+      if (code === 'forbidden' && selfOnly) {
+        // The member's request held only their own change, so someone else's assignment moved
+        // after the list was read; the role is not the reason and /auth/me cannot help (a plain
+        // member's flag never goes from on to off). Reload the ticket and say to try again.
+        message.error(SELF_ASSIGN_STALE)
+        dispatch(
+          rtkApi.util.invalidateTags([
+            { type: 'Ticket', id: ticket.id },
+            { type: 'TicketList', id: 'LIST' },
+          ]),
+        )
+        return false
+      }
       if (code === 'forbidden' && 'assignees' in body) {
         // Only someone else's assignment is refused, so the ticket changed meanwhile or the
         // sub-lead flag was removed: load the current assignees and the current flag, so the
@@ -278,18 +296,24 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
     updatePatch({ labels: v }),
   )
 
-  // The member's one button: the cached list plus or minus only the viewer, so the server sees
-  // no change to anyone else (UI-SPEC §5). The ref stops a double click before `loading` renders;
-  // it is released a macrotask after the answer, once the cached ticket holds it (as useListEdit).
+  // The member's one button: the server's current list plus or minus only the viewer, so the
+  // server sees no change to anyone else (UI-SPEC §5). The ticket is read again first (WR-02):
+  // the cached list may predate a lead's or a sub-lead's change, and sending it back would undo
+  // that change and be refused. If the read fails, the cached list is used. The ref stops a
+  // double click before `loading` renders; it is released a macrotask after the answer, once the
+  // cached ticket holds it (as useListEdit).
+  const readFresh = useReadFreshTickets()
   const selfInFlight = useRef(false)
   const [selfBusy, setSelfBusy] = useState(false)
   const amAssigned = me ? ticket.assignees.includes(me.id) : false
-  const changeSelf = async (next: number[]) => {
+  const changeSelf = async (meId: number, assign: boolean) => {
     if (selfInFlight.current) return
     selfInFlight.current = true
     setSelfBusy(true)
     try {
-      await updatePatch({ assignees: next }, () => `${ticket.key}: assignees saved.`)
+      const base = (await readFresh([ticket.id])).get(ticket.id)?.assignees ?? ticket.assignees
+      const next = assign ? withAssignee(base, meId) : withoutAssignee(base, meId)
+      await updatePatch({ assignees: next }, () => `${ticket.key}: assignees saved.`, true)
       await new Promise((r) => setTimeout(r))
     } finally {
       selfInFlight.current = false
@@ -414,13 +438,7 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
                     amAssigned ? `Unassign me from ${ticket.key}` : `Assign me to ${ticket.key}`
                   }
                   style={{ marginTop: token.marginXS }}
-                  onClick={() =>
-                    void changeSelf(
-                      amAssigned
-                        ? withoutAssignee(ticket.assignees, me.id)
-                        : withAssignee(ticket.assignees, me.id),
-                    )
-                  }
+                  onClick={() => void changeSelf(me.id, !amAssigned)}
                 >
                   {amAssigned ? 'Unassign me' : 'Assign me'}
                 </Button>
