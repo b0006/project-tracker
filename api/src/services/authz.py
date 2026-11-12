@@ -2,12 +2,23 @@
 
 `SYSTEM` is the CLI operator: someone with a shell on the box. REST and MCP never build it; they
 always pass the authenticated `User`.
+
+The ticket assignment rule (Phase 8) is the one row-dependent check here: it needs the ticket's
+current assignees, so `ticket_service` runs it after the adapter loaded the ticket and before any
+write (D-13).
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 from ..core.errors import ForbiddenError
 from ..models import User
+
+ASSIGN_OTHERS_DETAIL = (
+    "Only a lead or a sub-lead can assign or unassign other people. "
+    "You can add or remove only yourself."
+)
 
 
 class SystemActor:
@@ -32,3 +43,28 @@ def require_lead(actor: Actor) -> None:
     if is_lead(actor):
         return
     raise ForbiddenError()
+
+
+def can_assign_others(actor: Actor) -> bool:
+    """SYSTEM, an active lead, or an active member with `can_assign` (a sub-lead) (D-03).
+
+    The `github` system user is a plain `User` with the flag off, so it is not special-cased.
+    """
+    if isinstance(actor, SystemActor):
+        return True
+    return bool(
+        actor is not None and actor.is_active and (actor.role == "lead" or actor.can_assign)
+    )
+
+
+def ensure_assignment_allowed(actor: Actor, before: Iterable[int], after: Iterable[int]) -> None:
+    """D-01: a plain member may add or remove only themselves (D-03: 403 `forbidden`).
+
+    Sets are compared, so an equal list in another order or with duplicates is never refused.
+    """
+    if can_assign_others(actor):
+        return
+    changed = set(before) ^ set(after)
+    changed.discard(actor.id)
+    if changed:
+        raise ForbiddenError("forbidden", ASSIGN_OTHERS_DETAIL)

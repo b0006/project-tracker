@@ -39,6 +39,10 @@ class User(Base, TimestampMixin):
     must_change_password: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=false()
     )
+    # Lead-set (Phase 8, D-02, D-06): a member with it is a sub-lead and may assign others.
+    can_assign: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
     # Bumped to revoke every token issued before; tokens carry it as the `tv` claim.
     token_version: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"

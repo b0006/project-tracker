@@ -46,7 +46,7 @@ from ..core.errors import NotFoundError, UnprocessableError
 from ..core.ticket_keys import format_ticket_key, parse_ticket_ref
 from ..core.tz_codes import MAX_TZ_REFS, code_key, normalise_code
 from ..models import Cycle, Phase, Ticket, TicketAssignee, TicketTzLink, TzItem, User, Watcher
-from .authz import Actor, SystemActor
+from .authz import Actor, SystemActor, ensure_assignment_allowed
 from .event_logger import log_event
 
 
@@ -358,7 +358,15 @@ async def update_ticket(
     - `notify=False` writes every event of this call with no Notification rows (the CYCLE_CHANGE
       rule becomes `notify and cycle_reason == "plan"`). It exists for the ТЗ importer's
       `tz_refs`-only patch; every other caller keeps the default.
+    - An `assignees` key is checked first (Phase 8, D-01): a plain member may change only their
+      own assignment; anything else is 403 `forbidden` and nothing is written. A patch without
+      `assignees` (GitHub moves, cycle moves, the ТЗ importer) never runs the check.
     """
+    # D-01/D-13: after the adapter loaded the ticket, before any write or ensure_current.
+    if "assignees" in patch:
+        ensure_assignment_allowed(
+            actor, [a.id for a in (ticket.assignees or [])], patch["assignees"] or []
+        )
     if "labels" in patch:  # before any write, so a rejected patch leaves nothing behind
         check_labels(patch["labels"], ticket.labels)
     if "phase_id" in patch:  # likewise
