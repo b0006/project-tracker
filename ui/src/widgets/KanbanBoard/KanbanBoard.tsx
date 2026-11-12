@@ -39,6 +39,8 @@ const { Text } = Typography
 
 // The "current" view set is what we display on the Board. Finished tickets go to Archive.
 const COLUMNS: TicketStatus[] = ['TODO', 'IN_PROGRESS', 'IN_REVIEW', 'BLOCKED']
+// A column never squeezes below this; on a phone the columns scroll sideways in their own box.
+const KANBAN_COLUMN_MIN_WIDTH = 220
 
 // URGENT → HIGH → MEDIUM → LOW within each column.
 const PRIORITY_RANK: Record<TicketPriority, number> = {
@@ -375,7 +377,15 @@ export const KanbanBoard = ({ tickets }: Props) => {
 
   return (
     <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
-      <div style={{ display: 'grid', gridTemplateColumns: `repeat(${COLUMNS.length}, 1fr)`, gap: 12 }}>
+      {/* The columns scroll sideways in their own box, so a phone-width page never does. */}
+      <div role="region" aria-label="Board columns" style={{ overflowX: 'auto', maxWidth: '100%' }}>
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: `repeat(${COLUMNS.length}, minmax(${KANBAN_COLUMN_MIN_WIDTH}px, 1fr))`,
+          gap: 12,
+        }}
+      >
         {columns.map(({ status, items }) => (
           <Column
             key={status}
@@ -403,6 +413,7 @@ export const KanbanBoard = ({ tickets }: Props) => {
             })}
           </Column>
         ))}
+      </div>
       </div>
     </DndContext>
   )
