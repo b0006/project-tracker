@@ -218,6 +218,32 @@ def test_the_dev_seed_creates_the_demo_admin_as_a_sub_lead_not_a_lead(tmp_path: 
             conn.execute("SELECT username, can_assign FROM users WHERE is_system = 0").fetchall()
         )
         assert flags == {"admin": 1, "claude": 0, "qa": 0}
+
+
+def test_the_dev_seed_still_runs_when_an_old_admin_is_a_plain_member(tmp_path: Path):
+    """IN-02: on a dev DB from before Phase 8 the demo `admin` is a plain member. The seed keeps
+    the account as it is and the assignment rule as it is: it creates the demo tickets with only
+    the assignees that member may set (itself), and says so."""
+    r = _run(tmp_path, "-m", "alembic", "upgrade", "head")
+    assert r.returncode == 0, r.stdout + r.stderr
+    with sqlite3.connect(tmp_path / "cli.db") as conn:
+        conn.execute(
+            "INSERT INTO users (username, name, password_hash, is_active, role, created_at, updated_at) "
+            "VALUES ('admin', 'Admin', 'x', 1, 'member', '2026-01-01 00:00:00', '2026-01-01 00:00:00')"
+        )
+    r = _cli(tmp_path, "seed")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "may not assign other people" in r.stdout
+    with sqlite3.connect(tmp_path / "cli.db") as conn:
+        assert conn.execute("SELECT count(*) FROM tickets").fetchone() == (5,)
+        admin_id, can_assign, role = conn.execute(
+            "SELECT id, can_assign, role FROM users WHERE username = 'admin'"
+        ).fetchone()
+        assert (can_assign, role) == (0, "member")
+        others = conn.execute(
+            "SELECT count(*) FROM ticket_assignees WHERE user_id != ?", (admin_id,)
+        ).fetchone()
+        assert others == (0,)
         assert conn.execute("SELECT count(*) FROM tickets").fetchone() == (5,)
 
 

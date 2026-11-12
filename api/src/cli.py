@@ -91,7 +91,7 @@ from .services import (
     tz_service,
     user_service,
 )
-from .services.authz import SYSTEM, is_lead
+from .services.authz import SYSTEM, can_assign_others, is_lead
 from .services.ticket_service import create_ticket
 from .worker import runners
 
@@ -803,7 +803,20 @@ async def _seed() -> list[str]:
                 "body_md": "One-shot parse of `Skuware-WMS/ui/TODO.md` into tickets.",
             },
         ]
+        # IN-02: an `admin` left from a dev DB older than Phase 8 may be a plain member. The seed
+        # leaves the account and the rule as they are and keeps only the assignees it may set.
+        may_assign_others = can_assign_others(admin)
+        if not may_assign_others:
+            lines.append(
+                "  admin may not assign other people (a plain member on this DB); "
+                "demo tickets are assigned to admin or nobody"
+            )
         for t in demo_tickets:
+            assignees = (
+                t["assignees"]
+                if may_assign_others
+                else [uid for uid in t["assignees"] if uid == admin.id]
+            )
             await create_ticket(
                 db,
                 actor=admin,
@@ -813,7 +826,7 @@ async def _seed() -> list[str]:
                 status=t["status"],
                 priority=t["priority"],
                 type=t["type"],
-                assignees=t["assignees"],
+                assignees=assignees,
                 labels=t["labels"],
                 due_date=None,
             )
