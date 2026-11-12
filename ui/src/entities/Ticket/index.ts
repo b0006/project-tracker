@@ -33,6 +33,7 @@ export {
   useListTicketAttachmentsQuery,
   useSearchTicketsQuery,
 } from './api/ticketApi'
+export { ASSIGNEES_FORBIDDEN, withAssignee, withoutAssignee } from './lib/assignees'
 export { TicketKey, TicketKeyLinks } from './ui/TicketKey'
 export { TicketBadges } from './ui/TicketBadges'
 export { TICKET_KEY_PREFIX, formatTicketKey, parseTicketRef } from '@/shared/lib/tickets/ticketKey'
