@@ -289,6 +289,81 @@ describe('BulkActions: leads and sub-leads keep Set assignees…', () => {
     expect(await screen.findByText('Updated 3 tickets')).toBeInTheDocument()
   })
 
+  // IN-07: the picker sends one full list when it closes, never one per chip, and a later list
+  // waits for the earlier answer, so two answers cannot land out of order.
+  describe('Set assignees… applies once, in order (IN-07)', () => {
+    const USERS = [
+      { ...SIGNED_IN, id: 5, username: 'bob', name: 'Bob' },
+      { ...SIGNED_IN, id: 6, username: 'ann', name: 'Ann' },
+    ]
+
+    beforeEach(() => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: unknown) => {
+          const url = input instanceof Request ? input.url : String(input)
+          const body = new URL(url).pathname.endsWith('/users') ? USERS : []
+          return new Response(JSON.stringify(body), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        }),
+      )
+    })
+
+    const picker = () => screen.getAllByRole('combobox')[2]
+    const pick = async (name: string) => {
+      const option = await waitFor(() => {
+        const found = [...document.querySelectorAll('.ant-select-item-option')].find(
+          (o) => o.getAttribute('title') === name,
+        )
+        if (!found) throw new Error(`no option ${name}`)
+        return found as HTMLElement
+      })
+      fireEvent.click(option)
+    }
+    const close = () => fireEvent.keyDown(picker(), { key: 'Escape', code: 'Escape', keyCode: 27 })
+
+    it('picking two people sends one request with both, when the list closes', async () => {
+      bulkPatch.mockReturnValue(ok(2))
+      renderBar([A, B], { role: 'lead' })
+      fireEvent.mouseDown(picker())
+      await pick('Bob')
+      await pick('Ann')
+      expect(bulkPatch).not.toHaveBeenCalled()
+      close()
+      await waitFor(() => expect(bulkPatch).toHaveBeenCalledTimes(1))
+      expect(bulkPatch).toHaveBeenCalledWith([
+        { id: 1, assignees: [5, 6] },
+        { id: 2, assignees: [5, 6] },
+      ])
+      await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1))
+    })
+
+    it('a second list waits for the first answer', async () => {
+      let release: (v: unknown) => void = () => {}
+      bulkPatch
+        .mockReturnValueOnce(answer(() => new Promise((r) => { release = r })))
+        .mockReturnValue(ok(1))
+      renderBar([A], { role: 'member', can_assign: true })
+      fireEvent.mouseDown(picker())
+      await pick('Bob')
+      close()
+      await waitFor(() => expect(bulkPatch).toHaveBeenCalledTimes(1))
+      fireEvent.mouseDown(picker())
+      await pick('Ann')
+      close()
+      // The first request is still out: the second one is held back.
+      await act(async () => {})
+      expect(bulkPatch).toHaveBeenCalledTimes(1)
+      await act(async () => {
+        release({ updated: 1, not_found: [] })
+      })
+      await waitFor(() => expect(bulkPatch).toHaveBeenCalledTimes(2))
+      expect(bulkPatch).toHaveBeenLastCalledWith([{ id: 1, assignees: [5, 6] }])
+    })
+  })
+
   it('shows nothing with no selection', () => {
     renderBar([])
     expect(screen.queryByText('selected')).toBeNull()

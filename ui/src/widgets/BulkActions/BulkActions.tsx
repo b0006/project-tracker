@@ -48,12 +48,19 @@ export const BulkActions = ({ tickets, onClear, onDone }: Props) => {
   // One member request at a time: the ref stops a double click before `loading` renders.
   const selfInFlight = useRef(false)
   const [pending, setPending] = useState<SelfChange | null>(null)
+  // The lead / sub-lead picker (IN-07): chip changes collect in `assigneesDraft` while the list is
+  // open and go out as one full list when it closes (or at once for a chip removed with the list
+  // closed). `assigneesQueue` runs the requests one after another, so a later list never lands
+  // before an earlier one.
+  const assigneesDraft = useRef<number[] | null>(null)
+  const assigneesOpen = useRef(false)
+  const assigneesQueue = useRef<Promise<void>>(Promise.resolve())
 
   if (tickets.length === 0) return null
 
   const ticketIds = tickets.map((t) => t.id)
 
-  // One request per click, all-or-nothing on the server (D-05). A failure keeps the selection
+  // One request per action, all-or-nothing on the server (D-05). A failure keeps the selection
   // (no onDone) and says why; a `forbidden` can only be an assignment, so it gets the assignment
   // line and the session's user is read again, in case the sub-lead flag was removed. `selfOnly`
   // marks the plain member's Assign me / Unassign me, which change nobody but the member: there
@@ -89,6 +96,15 @@ export const BulkActions = ({ tickets, onClear, onDone }: Props) => {
 
   const patchAll = (patch: Record<string, unknown>) =>
     send(ticketIds.map((id) => ({ id, ...patch })), (r) => `Updated ${plural(r.updated, 'ticket')}`)
+
+  // Sends the picked list once, after any request still out. Each patch replaces the whole
+  // assignees array; empty = clear all assignees.
+  const applyAssignees = () => {
+    const values = assigneesDraft.current
+    if (values === null) return
+    assigneesDraft.current = null
+    assigneesQueue.current = assigneesQueue.current.then(() => patchAll({ assignees: values }))
+  }
 
   // Each ticket keeps its own list plus or minus the member; tickets with nothing to change are
   // left out, so nobody else's assignment is touched (UI-SPEC P10).
@@ -203,8 +219,15 @@ export const BulkActions = ({ tickets, onClear, onDone }: Props) => {
             showSearch
             optionFilterProp="label"
             options={users.map((u) => ({ label: u.name, value: u.id }))}
-            // Each patch replaces the whole assignees array. Empty = clear all assignees.
-            onChange={(values) => patchAll({ assignees: values })}
+            onChange={(values) => {
+              assigneesDraft.current = values
+              if (!assigneesOpen.current) applyAssignees()
+            }}
+            onOpenChange={(open) => {
+              assigneesOpen.current = open
+              if (!open) applyAssignees()
+            }}
+            onBlur={applyAssignees}
           />
         ) : (
           me && (
