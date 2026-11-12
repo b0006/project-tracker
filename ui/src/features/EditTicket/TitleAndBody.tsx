@@ -62,11 +62,22 @@ export const TitleAndBody = ({ ticket, actions, meta }: Props) => {
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-        <Title level={3} style={{ margin: 0 }}>
+      {/* The row wraps: on a narrow screen the title keeps the whole width (it may shrink, so it
+          never wraps a letter per line) and Copy branch / Edit drop to the line below. */}
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 8,
+          marginBottom: 8,
+        }}
+      >
+        <Title level={3} style={{ margin: 0, flex: '1 1 240px', minWidth: 0, overflowWrap: 'anywhere' }}>
           {ticket.key} — {ticket.title}
         </Title>
-        <Space size={8}>
+        <Space size={8} wrap>
           {actions}
           <Button icon={<EditOutlined />} onClick={start}>Edit</Button>
         </Space>

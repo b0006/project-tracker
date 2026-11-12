@@ -119,6 +119,22 @@ describe('TicketPage /tickets/:ref', () => {
     expect(screen.getByTitle('feat/UL-42-fix-login')).toBeInTheDocument()
   })
 
+  it('at 320 px the title keeps the full width and the buttons wrap below it (08-UAT seen in passing)', async () => {
+    fetchMock.mockImplementation(async (input: unknown) => {
+      const path = new URL(urlOf(input)).pathname
+      if (path.endsWith('/tickets/42')) return json(200, TICKET)
+      return json(200, [])
+    })
+    renderAt('/tickets/42')
+    const title = await screen.findByRole('heading', { level: 3, name: 'UL-42 — Fix login' })
+    // The title may shrink below its text width and grows into the row; the row wraps, so the
+    // Copy branch / Edit group drops to its own line instead of squeezing the title.
+    expect(title).toHaveStyle({ minWidth: '0px', flexGrow: '1' })
+    expect(title.parentElement).toHaveStyle({ display: 'flex', flexWrap: 'wrap' })
+    const edit = screen.getByRole('button', { name: /Edit/ })
+    expect(title.parentElement).toContainElement(edit)
+  })
+
   it('shows the Development card second in the main column, before Attachments (U2)', async () => {
     fetchMock.mockImplementation(async (input: unknown) => {
       const path = new URL(urlOf(input)).pathname
