@@ -379,41 +379,41 @@ export const KanbanBoard = ({ tickets }: Props) => {
     <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
       {/* The columns scroll sideways in their own box, so a phone-width page never does. */}
       <div role="region" aria-label="Board columns" style={{ overflowX: 'auto', maxWidth: '100%' }}>
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: `repeat(${COLUMNS.length}, minmax(${KANBAN_COLUMN_MIN_WIDTH}px, 1fr))`,
-          gap: 12,
-        }}
-      >
-        {columns.map(({ status, items }) => (
-          <Column
-            key={status}
-            status={status}
-            items={items}
-            wip={status === 'IN_REVIEW' || status === 'IN_PROGRESS' ? wip : undefined}
-            nameOf={rosterName}
-            columnHeaderBg={columnHeaderBg}
-          >
-            {items.map((t) => {
-              const isMine = me ? t.assignees.includes(me.id) : false
-              return (
-                <TicketCard
-                  key={t.id}
-                  ticket={t}
-                  isMine={isMine}
-                  mineBg={mineBg}
-                  mineBorder={mineBorder}
-                  nameOf={nameOf}
-                  colorOf={colorOf}
-                  onPriorityChange={changePriority}
-                  onStatusChange={changeStatus}
-                />
-              )
-            })}
-          </Column>
-        ))}
-      </div>
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: `repeat(${COLUMNS.length}, minmax(${KANBAN_COLUMN_MIN_WIDTH}px, 1fr))`,
+            gap: 12,
+          }}
+        >
+          {columns.map(({ status, items }) => (
+            <Column
+              key={status}
+              status={status}
+              items={items}
+              wip={status === 'IN_REVIEW' || status === 'IN_PROGRESS' ? wip : undefined}
+              nameOf={rosterName}
+              columnHeaderBg={columnHeaderBg}
+            >
+              {items.map((t) => {
+                const isMine = me ? t.assignees.includes(me.id) : false
+                return (
+                  <TicketCard
+                    key={t.id}
+                    ticket={t}
+                    isMine={isMine}
+                    mineBg={mineBg}
+                    mineBorder={mineBorder}
+                    nameOf={nameOf}
+                    colorOf={colorOf}
+                    onPriorityChange={changePriority}
+                    onStatusChange={changeStatus}
+                  />
+                )
+              })}
+            </Column>
+          ))}
+        </div>
       </div>
     </DndContext>
   )
