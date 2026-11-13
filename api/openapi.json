@@ -239,6 +239,22 @@
             "title": "Body Md",
             "type": "string"
           },
+          "depends_on": {
+            "description": "The tickets this one needs, as UL-n keys or ids (duplicates merged), at most 30. The whole list replaces the ticket's dependencies; [] clears them. 422 `invalid_ticket_key` for a value that is not a ticket key, `unknown_ticket_keys` (with `keys`) for tickets that do not exist, `dependency_self` for the ticket itself, `dependency_cycle` (with `path`) for a link that closes a loop, `too_many_dependencies` for more than 30. Only a lead or a sub-lead may change it (403 `forbidden`); sending the stored set back is never refused.",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "maxItems": 200,
+            "title": "Depends On",
+            "type": "array"
+          },
           "due_date": {
             "anyOf": [
               {
@@ -8336,6 +8352,22 @@
             "title": "Body Md",
             "type": "string"
           },
+          "depends_on": {
+            "description": "The tickets this one needs, as UL-n keys or ids (duplicates merged), at most 30. The whole list replaces the ticket's dependencies; [] clears them. 422 `invalid_ticket_key` for a value that is not a ticket key, `unknown_ticket_keys` (with `keys`) for tickets that do not exist, `dependency_self` for the ticket itself, `dependency_cycle` (with `path`) for a link that closes a loop, `too_many_dependencies` for more than 30. Only a lead or a sub-lead may change it (403 `forbidden`); sending the stored set back is never refused.",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "maxItems": 200,
+            "title": "Depends On",
+            "type": "array"
+          },
           "due_date": {
             "anyOf": [
               {
@@ -8455,6 +8487,22 @@
             "maxLength": 100000,
             "title": "Body Md",
             "type": "string"
+          },
+          "depends_on": {
+            "description": "The tickets this one needs, as UL-n keys or ids (duplicates merged), at most 30. The whole list replaces the ticket's dependencies; [] clears them. 422 `invalid_ticket_key` for a value that is not a ticket key, `unknown_ticket_keys` (with `keys`) for tickets that do not exist, `dependency_self` for the ticket itself, `dependency_cycle` (with `path`) for a link that closes a loop, `too_many_dependencies` for more than 30. Only a lead or a sub-lead may change it (403 `forbidden`); sending the stored set back is never refused.",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "maxItems": 200,
+            "title": "Depends On",
+            "type": "array"
           },
           "due_date": {
             "anyOf": [

@@ -2506,3 +2506,90 @@ def test_sub_lead_migration_adds_and_drops_can_assign(db: Path):
 
     _ok(db, "upgrade", SUB_REV)
     assert _q(db, "SELECT can_assign FROM users WHERE username = 'andrew'") == [(0,)]
+
+
+# ── Ticket dependencies (Phase 9): ticket_links ──────────────────────────────────────────────
+# These tests use only HEAD and its down revision (read from `*_ticket_links.py`).
+
+DEPS_PREV = _DEPS.down_revision
+DEPS_TABLES = {"ticket_links"}
+DEPS_INDEXES = {"ix_ticket_links_depends_on_id"}
+_INSERT_DEP_LINK = (
+    "INSERT INTO ticket_links (ticket_id, depends_on_id, created_at) VALUES (?, ?, datetime('now'))"
+)
+
+
+def test_deps_migration_upgrade_keeps_tickets_and_triggers(db: Path):
+    _ok(db, "upgrade", DEPS_PREV)
+    _exec(
+        db,
+        (_INSERT_USER, ("andrew", "Andrew")),
+        (_INSERT_TICKET, ("Kept ticket",)),
+        (_INSERT_TICKET, ("Middle ticket",)),
+        (_INSERT_TICKET, ("Last ticket",)),
+    )
+    before = _q(db, "SELECT id, title, body_md, area, status, reporter_id FROM tickets")
+    columns = _columns(db, "tickets")
+    triggers = _names(db, "trigger")
+    tables = _names(db, "table")
+    assert not DEPS_TABLES & tables
+
+    _ok(db, "upgrade", HEAD)
+
+    assert _version(db) == HEAD
+    assert _names(db, "table") == tables | DEPS_TABLES
+    assert _names(db, "index") >= DEPS_INDEXES
+    assert _q(db, "SELECT id, title, body_md, area, status, reporter_id FROM tickets") == before
+    assert _columns(db, "tickets") == columns
+    assert _names(db, "trigger") == triggers
+    assert _names(db, "trigger") >= ALL_TRIGGERS
+    assert _q(db, "SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH 'Kept'") == [(1,)]
+    _exec(db, (_INSERT_TICKET, ("Fresh deps ticket",)))
+    assert _q(db, "SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH 'Fresh'") == [(4,)]
+
+    # The CHECK refuses a self link; the primary key refuses a duplicate.
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _exec(db, (_INSERT_DEP_LINK, (1, 1)))
+    _exec(db, (_INSERT_DEP_LINK, (2, 1)), (_INSERT_DEP_LINK, (3, 2)), (_INSERT_DEP_LINK, (4, 1)))
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+        _exec(db, (_INSERT_DEP_LINK, (2, 1)))
+    # `created_by` is optional (NULL for the system actor).
+    assert _q(db, "SELECT created_by FROM ticket_links WHERE ticket_id = 2") == [(None,)]
+
+    # Deleting ticket 2 drops its links in both directions (2 → 1 and 3 → 2), nothing else.
+    _exec(db, ("PRAGMA foreign_keys=ON", ()), ("DELETE FROM tickets WHERE id = 2", ()))
+    assert _q(db, "SELECT ticket_id, depends_on_id FROM ticket_links") == [(4, 1)]
+
+
+def test_deps_migration_downgrade_drops_only_the_dependency_schema(db: Path):
+    _ok(db, "upgrade", HEAD)
+    _exec(
+        db,
+        (_INSERT_USER, ("andrew", "Andrew")),
+        (_INSERT_TICKET, ("Kept ticket",)),
+        (_INSERT_TICKET, ("Needs it",)),
+        (_INSERT_DEP_LINK, (2, 1)),
+    )
+    tables = _names(db, "table")
+    indexes = _names(db, "index")
+    columns = _columns(db, "tickets")
+    triggers = _names(db, "trigger")
+
+    _ok(db, "downgrade", DEPS_PREV)
+
+    assert _version(db) == DEPS_PREV
+    assert _names(db, "table") == tables - DEPS_TABLES
+    autoindexes = {i for i in indexes if i.startswith("sqlite_autoindex_ticket_links")}
+    assert _names(db, "index") == indexes - DEPS_INDEXES - autoindexes
+    assert _columns(db, "tickets") == columns
+    assert _names(db, "trigger") == triggers
+    assert _q(db, "SELECT id, title FROM tickets ORDER BY id") == [
+        (1, "Kept ticket"),
+        (2, "Needs it"),
+    ]
+    assert _q(db, "SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH 'Kept'") == [(1,)]
+
+    _ok(db, "upgrade", HEAD)
+    assert _version(db) == HEAD
+    assert _names(db, "table") >= DEPS_TABLES
+    assert _q(db, "SELECT count(*) FROM ticket_links") == [(0,)]

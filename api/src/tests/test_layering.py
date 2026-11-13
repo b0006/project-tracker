@@ -307,35 +307,49 @@ def test_the_model_check_is_the_flow_migration_check():
 # ── ТЗ links: only `ticket_service` writes `ticket_tz_links` (Phase 5.3, IN-07) ──
 
 TZ_LINK_WRITER = SRC / "services" / "ticket_service.py"
-_SQL_WRITE = re.compile(
-    r"\b(insert\s+(or\s+\w+\s+)?into|replace\s+into|delete\s+from|update)\s+\"?ticket_tz_links\b",
-    re.IGNORECASE,
-)
+
+
+def _sql_write_re(table: str) -> re.Pattern[str]:
+    return re.compile(
+        r"\b(insert\s+(or\s+\w+\s+)?into|replace\s+into|delete\s+from|update)\s+\"?"
+        + re.escape(table)
+        + r"\b",
+        re.IGNORECASE,
+    )
+
+
+_SQL_WRITE = _sql_write_re("ticket_tz_links")
 
 
 _TZ_LINK = ("TicketTzLink", "ticket_tz_links")
 _WRITE_WORDS = ("insert", "update", "delete")
 
 
-def _mentions_tz_link(node: ast.AST) -> bool:
+def _mentions(node: ast.AST, words: tuple[str, str]) -> bool:
     text = ast.unparse(node)
-    return any(word in text for word in _TZ_LINK)
+    return any(word in text for word in words)
 
 
-def _tz_link_writes(tree: ast.AST) -> list[int]:
-    """Line numbers that write `ticket_tz_links`:
-    - a `TicketTzLink(...)` row;
+def _mentions_tz_link(node: ast.AST) -> bool:
+    return _mentions(node, _TZ_LINK)
+
+
+def _link_writes(tree: ast.AST, model: str, table: str) -> list[int]:
+    """Line numbers that write the link table `table` (model `model`):
+    - a `<model>(...)` row;
     - a call whose name has insert, update or delete in it (`insert`, an aliased
-      `sqlite_insert`, `bulk_insert_mappings`, ...) with `TicketTzLink` or its table in an
-      argument or in the receiver (`TicketTzLink.__table__.delete()`);
-    - in a module that names `TicketTzLink` at all, a session's `delete(obj)` (`await
+      `sqlite_insert`, `bulk_insert_mappings`, ...) with the model or its table in an argument or
+      in the receiver (`<model>.__table__.delete()`);
+    - in a module that names the model at all, a session's `delete(obj)` (`await
       db.delete(link)`), since the object's type is not visible here (R2 IN-04);
     - a SQL string that names the table after INSERT INTO, REPLACE INTO, DELETE FROM or UPDATE.
     """
-    lines = _constructs(tree, {"TicketTzLink"})
+    words = (model, table)
+    sql_write = _sql_write_re(table)
+    lines = _constructs(tree, {model})
     names_the_model = any(
-        (isinstance(node, ast.Name) and node.id == "TicketTzLink")
-        or (isinstance(node, ast.alias) and node.name == "TicketTzLink")
+        (isinstance(node, ast.Name) and node.id == model)
+        or (isinstance(node, ast.alias) and node.name == model)
         for node in ast.walk(tree)
     )
     for node in ast.walk(tree):
@@ -352,8 +366,8 @@ def _tz_link_writes(tree: ast.AST) -> list[int]:
                 continue
             receiver = f.value if isinstance(f, ast.Attribute) else None
             on_the_model = any(
-                _mentions_tz_link(a) for a in [*node.args, *(k.value for k in node.keywords)]
-            ) or (receiver is not None and _mentions_tz_link(receiver))
+                _mentions(a, words) for a in [*node.args, *(k.value for k in node.keywords)]
+            ) or (receiver is not None and _mentions(receiver, words))
             session_delete = (
                 names_the_model
                 and name == "delete"
@@ -366,10 +380,15 @@ def _tz_link_writes(tree: ast.AST) -> list[int]:
         elif (
             isinstance(node, ast.Constant)
             and isinstance(node.value, str)
-            and _SQL_WRITE.search(node.value)
+            and sql_write.search(node.value)
         ):
             lines.append(node.lineno)
     return sorted(set(lines))
+
+
+def _tz_link_writes(tree: ast.AST) -> list[int]:
+    """Line numbers that write `ticket_tz_links` (see `_link_writes`)."""
+    return _link_writes(tree, *_TZ_LINK)
 
 
 _TZ_LINK_WRITE_FORMS = {
@@ -427,3 +446,92 @@ def test_the_tz_link_rule_sees_the_writer():
     assert TZ_LINK_WRITER in APP_FILES
     lines = _tz_link_writes(ast.parse(TZ_LINK_WRITER.read_text(encoding="utf-8")))
     assert len(lines) >= 2, "ticket_service no longer builds or deletes TicketTzLink rows"
+
+
+# ── Dependency links: only `ticket_service` writes `ticket_links` (Phase 9, D-06) ──
+# The same rule as the ТЗ links, for `TicketLink` / `ticket_links`. The substring match cannot
+# confuse the table with its neighbours: `ticket_tz_links` and `ticket_git_links` do not contain
+# `ticket_links`, and `TicketTzLink` / `TicketGitLink` do not contain `TicketLink`.
+
+DEP_LINK_WRITER = SRC / "services" / "ticket_service.py"
+_DEP_LINK = ("TicketLink", "ticket_links")
+
+
+def _dep_link_writes(tree: ast.AST) -> list[int]:
+    """Line numbers that write `ticket_links` (see `_link_writes`)."""
+    return _link_writes(tree, *_DEP_LINK)
+
+
+_DEP_LINK_WRITE_FORMS = {
+    "row": "db.add(TicketLink(ticket_id=1, depends_on_id=2))",
+    "insert": "await db.execute(insert(TicketLink).values(ticket_id=1))",
+    "aliased-insert": (
+        "from sqlalchemy.dialects.sqlite import insert as sqlite_insert\n"
+        "await db.execute(sqlite_insert(TicketLink).values(ticket_id=1))"
+    ),
+    "update": "await db.execute(sa.update(TicketLink).values(depends_on_id=3))",
+    "delete": "await db.execute(delete(TicketLink).where(TicketLink.ticket_id == 1))",
+    "table-insert": "await db.execute(TicketLink.__table__.insert().values(ticket_id=1))",
+    "table-delete": "await db.execute(TicketLink.__table__.delete())",
+    "bulk": "db.bulk_insert_mappings(TicketLink, [{'ticket_id': 1}])",
+    "session-delete": (
+        "from ..models import TicketLink\n"
+        "link = await db.get(TicketLink, (1, 2))\n"
+        "await db.delete(link)"
+    ),
+    "sql": "await db.execute(text('DELETE FROM ticket_links WHERE ticket_id = 1'))",
+    "sql-insert": "await db.execute(text('INSERT OR IGNORE INTO ticket_links VALUES (1, 2)'))",
+}
+
+
+@pytest.mark.parametrize("source", _DEP_LINK_WRITE_FORMS.values(), ids=_DEP_LINK_WRITE_FORMS)
+def test_the_dependency_link_rule_catches_every_write_form(source: str):
+    """Each form of a `ticket_links` write the codebase uses elsewhere is caught."""
+    assert _dep_link_writes(ast.parse(source)), source
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "await db.execute(select(TicketLink.depends_on_id).where(TicketLink.ticket_id == 1))",
+        "await db.execute(select(Ticket).join(TicketLink, TicketLink.ticket_id == Ticket.id))",
+        "await db.delete(ticket)",  # a module that never names TicketLink
+        "await db.execute(delete(TicketTzLink).where(TicketTzLink.ticket_id == 1))",
+        "await db.execute(delete(TicketGitLink).where(TicketGitLink.ticket_id == 1))",
+        "await db.execute(text('DELETE FROM ticket_tz_links WHERE ticket_id = 1'))",
+        "await db.execute(text('DELETE FROM ticket_git_links WHERE ticket_id = 1'))",
+        "await ticket_service.update_ticket(db, actor=a, ticket=t, patch={'depends_on': refs})",
+        "await ticket_service.add_dependency(db, actor=a, ticket=t, depends_on_ref=ref)",
+    ],
+    ids=[
+        "read",
+        "join",
+        "other-delete",
+        "tz-link-delete",
+        "git-link-delete",
+        "tz-link-sql",
+        "git-link-sql",
+        "through-update-ticket",
+        "through-add-dependency",
+    ],
+)
+def test_the_dependency_link_rule_lets_reads_and_other_writes_pass(source: str):
+    assert not _dep_link_writes(ast.parse(source)), source
+
+
+@pytest.mark.parametrize("path", APP_FILES, ids=_rel)
+def test_only_ticket_service_writes_ticket_links(path: Path):
+    """CLAUDE.md invariant (dependencies, Phase 9 D-06): links change only through
+    `ticket_service` (`create_ticket` / `update_ticket` with `depends_on`, and the single-link
+    helpers that call `update_ticket`), which checks the rights and logs exactly one
+    `DEPENDENCY_CHANGE` per change; nothing else writes `ticket_links`."""
+    if path == DEP_LINK_WRITER:
+        return
+    bad = _dep_link_writes(ast.parse(path.read_text(encoding="utf-8")))
+    assert not bad, f"{_rel(path)} writes ticket_links at lines {bad}"
+
+
+def test_the_dependency_link_rule_sees_the_writer():
+    assert DEP_LINK_WRITER in APP_FILES
+    lines = _dep_link_writes(ast.parse(DEP_LINK_WRITER.read_text(encoding="utf-8")))
+    assert len(lines) >= 2, "ticket_service no longer builds or deletes TicketLink rows"
