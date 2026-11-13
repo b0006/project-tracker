@@ -104,9 +104,12 @@ export const ticketApi = rtkApi.injectEndpoints({
     // read that started after the answer arrived (that fresh read among them) is newer than the
     // answer and stays, so a teammate's change it read is not dropped (R2 WR-01), and no loop
     // follows: only an answer that arrives during a read starts another.
+    // A ticket answer embeds its neighbours' status and readiness (the Dependencies card, the
+    // readiness tag), so it also provides 'TicketDeps': a status edit or a delete of another
+    // ticket refetches an open ticket page, and drops a cached one so Back reads it fresh (WR-01).
     getTicket: b.query<Ticket, number>({
       query: (id) => `/tickets/${id}`,
-      providesTags: (_r, _e, id) => [{ type: 'Ticket', id }],
+      providesTags: (_r, _e, id) => [{ type: 'Ticket', id }, 'TicketDeps'],
       async onQueryStarted(id, { dispatch, getState, queryFulfilled }) {
         const writes = writesOf(dispatch, id)
         clock += 1
@@ -144,7 +147,7 @@ export const ticketApi = rtkApi.injectEndpoints({
     // IN_REVIEW changes the WIP counts, so every write also invalidates 'Wip' (the board
     // counters, D-05, UI-SPEC U44). A status change or a delete can change other tickets'
     // readiness, dependency trees and the phase graph, so every write also invalidates
-    // 'TicketDeps' (Phase 9).
+    // 'TicketDeps' (Phase 9), which every ticket page (getTicket), tree and phase graph provides.
     createTicket: b.mutation<Ticket, TicketCreateBody>({
       query: (body) => ({ url: '/tickets', method: 'POST', body }),
       invalidatesTags: [

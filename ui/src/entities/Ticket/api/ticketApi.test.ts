@@ -131,3 +131,32 @@ describe('dependency links (Phase 9 D-19)', () => {
     subs.forEach((s) => s.unsubscribe())
   })
 })
+
+// WR-01: a ticket answer embeds its neighbours' status and readiness, so a status edit or a
+// delete of UL-7 refetches UL-12's open page and drops its cached copy (Back reads it fresh).
+describe('a neighbour write refreshes the ticket page (WR-01)', () => {
+  it.each([
+    ['patchTicket', () => ticketApi.endpoints.patchTicket.initiate({ id: 7, patch: { status: 'DONE' } as never })],
+    ['deleteTicket', () => ticketApi.endpoints.deleteTicket.initiate(7)],
+  ])('%s of UL-7 refetches UL-12, open or cached', async (_n, write) => {
+    const store = configureStore({
+      reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
+      middleware: (gDM) => gDM().concat(rtkApi.middleware),
+    })
+    const open = store.dispatch(ticketApi.endpoints.getTicket.initiate(12))
+    const cached = store.dispatch(ticketApi.endpoints.getTicket.initiate(13))
+    await Promise.all([open, cached])
+    cached.unsubscribe() // UL-13 is the page the user left: cached, nobody watching
+    gets.length = 0
+    await store.dispatch(write() as never)
+    await vi.waitFor(() => expect(gets).toContain('/tickets/12'))
+    expect(ticketApi.endpoints.getTicket.select(13)(store.getState()).status).toBe('uninitialized')
+
+    gets.length = 0
+    const back = store.dispatch(ticketApi.endpoints.getTicket.initiate(13))
+    await back
+    expect(gets).toContain('/tickets/13')
+    back.unsubscribe()
+    open.unsubscribe()
+  })
+})
