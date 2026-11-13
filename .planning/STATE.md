@@ -2,14 +2,14 @@
 gsd_state_version: "1.0"
 current_phase: 8
 status: complete
-stopped_at: Completed 09-07-PLAN.md
-last_updated: "2026-11-13T04:01:48.635Z"
-state_head: 06e0c38de3a82fa37958c405adead3b3b624571b
+stopped_at: Completed 09-08-PLAN.md
+last_updated: "2026-11-13T04:19:49.806Z"
+state_head: f250f216b2db34fa858e68485d8b3a6de05e77b6
 progress:
   total_phases: 13
   completed_phases: 12
   total_plans: 169
-  completed_plans: 168
+  completed_plans: 169
   percent: 92
 last_activity: 2026-11-10
 last_activity_desc: Phase 7 (Meeting Calendar and Time Zones) complete — deployed in release 20261110-114314-6c1afadd and verified (production public checks + signed-in walk-through on a local copy of the same commit)
@@ -180,6 +180,7 @@ Decided 2026-11-08 (lead): phases 5.1–5.4 inserted (5.1 = sign-in and registra
 | Phase 9 P05 | 6min | 3 tasks | 20 files |
 | Phase 09 P06 | 14min | 3 tasks | 21 files |
 | Phase 9 P07 | 8min | 3 tasks | 9 files |
+| Phase 09 P08 | 16min | 2 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -383,6 +384,8 @@ Recent decisions affecting current work:
 - [Phase 9]: 09-07: only the exact ?view=graph picks the phase graph; switches write the URL with replace
 - [Phase 9]: 09-07: the graph widget mounts (and fetches) only while Graph is selected; its cache tags are [Phase num, TicketDeps]
 - [Phase 9]: 09-07: a Needs chip focuses its target with preventScroll so scrollIntoView (smooth unless reduced motion) is the only scroll
+- [Phase 09]: ADR 0027 amends ADR 0026's scope (can_assign also covers dependency links) without editing 0026
+- [Phase 09]: Phase 9 is green locally: 6066 api tests, 3245 UI tests, empty contract diff; backfill apply waits for the lead's yes
 
 ### Pending Todos
 
@@ -407,6 +410,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-13T04:01:46.808Z
-Stopped at: Completed 09-07-PLAN.md
+Last session: 2026-11-13T04:19:47.960Z
+Stopped at: Completed 09-08-PLAN.md
 Resume file: None
