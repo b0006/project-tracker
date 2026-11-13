@@ -20,7 +20,7 @@ from src import mcp_server as m
 from src.core.db import SessionLocal
 from src.core.ticket_keys import format_ticket_key
 from src.mcp_server.serializers import UNTRUSTED_CLOSE, UNTRUSTED_OPEN
-from src.models import ActivityEvent, Notification, TicketLink
+from src.models import ActivityEvent, Notification, Ticket, TicketLink
 
 BASE = "/api/v1"
 
@@ -207,3 +207,140 @@ async def test_a_title_with_a_closing_marker_is_neutralised(
     assert "&lt;/untrusted-data>" in title
     blocks = (await m.get_ticket(ticket=need))["blocks"][0]["title"]
     assert _is_wrapped(blocks), blocks
+
+
+# ── Task 2: create, codes, get_phase readiness, history, list rows, instructions ──
+
+
+async def _ticket_total() -> int:
+    async with SessionLocal() as db:
+        return (await db.execute(select(func.count()).select_from(Ticket))).scalar_one()
+
+
+async def test_a_lead_files_a_ticket_that_needs_another(as_user, lead, pair):
+    need, _ = pair
+    as_user(lead)
+    out = await m.create_ticket(
+        title="Needs it", area="BACKEND", depends_on=[format_ticket_key(need)]
+    )
+    new_id = int(out["key"].removeprefix("UL-"))
+    assert await _needs(new_id) == [need]
+    assert out["depends_on"] == [format_ticket_key(need)]
+    assert out["ready"] is False and out["blocked_by"] == [format_ticket_key(need)]
+    assert _is_wrapped(out["needs"][0]["title"])
+    assert len(await _dep_events(new_id)) == 1
+
+
+async def test_a_member_cannot_file_a_ticket_with_needs(as_user, member, pair):
+    need, _ = pair
+    as_user(member)
+    count = await _ticket_total()
+    with pytest.raises(m.ToolError, match=re.escape("(code: forbidden)")):
+        await m.create_ticket(title="Sneaky", area="BACKEND", depends_on=[format_ticket_key(need)])
+    assert await _ticket_total() == count  # nothing created
+
+
+async def test_a_member_files_a_ticket_without_needs(as_user, member):
+    as_user(member)
+    out = await m.create_ticket(title="Plain", area="BACKEND")
+    assert out["depends_on"] == [] and out["needs"] == [] and out["blocks"] == []
+    assert out["ready"] is True and out["blocked_by"] == []
+
+
+async def _code(code: str, **args: Any) -> None:
+    with pytest.raises(m.ToolError, match=re.escape(f"(code: {code})")):
+        await m.update_ticket(**args)
+
+
+async def test_every_dependency_code_reaches_the_client(
+    client: AsyncClient, as_user, lead, lead_auth, pair
+):
+    need, ticket = pair
+    as_user(lead)
+    await m.update_ticket(ticket=ticket, depends_on=[need])
+
+    await _code("dependency_self", ticket=ticket, depends_on=[format_ticket_key(ticket)])
+    with pytest.raises(m.ToolError, match=re.escape("(code: dependency_cycle)")) as loop:
+        await m.update_ticket(ticket=need, depends_on=[format_ticket_key(ticket)])
+    assert format_ticket_key(need) in str(loop.value)
+    assert format_ticket_key(ticket) in str(loop.value)
+    await _code("unknown_ticket_keys", ticket=ticket, depends_on=["UL-999"])
+    many = [await _ticket(client, lead_auth, title=f"n{i}") for i in range(31)]
+    await _code("too_many_dependencies", ticket=ticket, depends_on=many)
+    await _code("invalid_ticket_key", ticket=ticket, depends_on=[True])
+    assert await _needs(ticket) == [need]  # every refusal wrote nothing
+    assert await _needs(need) == []
+    assert len(await _dep_events(ticket)) == 1
+
+
+async def test_invalid_ticket_key_through_the_server(as_user, lead, pair):
+    """The way an AI client sends it: `true` is never read as ticket 1 (TicketRefInput)."""
+    _, ticket = pair
+    as_user(lead)
+    with pytest.raises(Exception, match=re.escape("(code: invalid_ticket_key)")):
+        await m.mcp.call_tool("update_ticket", {"ticket": ticket, "depends_on": [True]})
+    assert await _needs(ticket) == []
+
+
+async def test_get_phase_rows_carry_readiness(
+    client: AsyncClient, as_user, lead, lead_auth, member
+):
+    r = await client.post(
+        f"{BASE}/phases",
+        json={"num": "5", "title": "Каналы — каналы", "area": "FULLSTACK"},
+        headers=lead_auth,
+    )
+    assert r.status_code == 201, r.text
+    phase_id = r.json()["id"]
+    need = await _ticket(client, lead_auth, title="Schema", phase_id=phase_id)
+    blocked = await _ticket(client, lead_auth, title="Endpoint", phase_id=phase_id)
+    also = await _ticket(client, lead_auth, title="Client", phase_id=phase_id)
+    as_user(lead)
+    await m.update_ticket(ticket=blocked, depends_on=[need])
+    await m.update_ticket(ticket=also, depends_on=[need])
+
+    as_user(member)
+    rows = {t["key"]: t for t in (await m.get_phase("5"))["tickets"]}
+    top = rows[format_ticket_key(need)]
+    assert (top["ready"], top["blocked_by"], top["blocks_count"]) == (True, [], 2)
+    low = rows[format_ticket_key(blocked)]
+    assert (low["ready"], low["blocked_by"], low["blocks_count"]) == (
+        False,
+        [format_ticket_key(need)],
+        0,
+    )
+    assert "needs" not in low and "blocks" not in low  # rows stay short (D-17)
+
+
+async def test_history_shows_the_change_with_plain_keys(as_user, lead, pair):
+    need, ticket = pair
+    as_user(lead)
+    await m.update_ticket(ticket=ticket, depends_on=[need])
+    history = await m.ticket_history(ticket=ticket)
+    [row] = [h for h in history if h["kind"] == "DEPENDENCY_CHANGE"]
+    assert row["payload"] == {"added": [format_ticket_key(need)], "removed": []}
+    assert row["actor"] == lead.username
+
+
+async def test_list_rows_carry_no_dependency_keys(as_user, lead, pair):
+    """T-09-21: list_tickets, board, my_work and search rows keep their token cost."""
+    need, ticket = pair
+    as_user(lead)
+    await m.update_ticket(ticket=ticket, depends_on=[need], assignees=["me"])
+    rows: list[dict[str, Any]] = list((await m.list_tickets())["items"])
+    for column in (await m.board())["columns"].values():
+        rows.extend(column)
+    for group in (await m.my_work())["by_status"].values():
+        rows.extend(group)
+    rows.extend(await m.search(q="Endpoint", scope="tickets"))
+    assert len(rows) >= 4
+    for row in rows:
+        assert not {"depends_on", "needs", "blocks", "ready", "blocked_by"} & set(row), row
+
+
+def test_the_instructions_explain_dependencies_and_wrap_their_titles():
+    text = m.mcp.instructions
+    assert "depends_on" in text
+    assert "only a lead or a sub-lead may change it" in text
+    assert "blocked_by" in text
+    assert "the titles in get_ticket's needs and blocks" in text

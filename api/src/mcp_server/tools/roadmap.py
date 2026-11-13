@@ -7,7 +7,8 @@ numbers are strings like "5.2" and "999.4"). Every user-authored string the lead
 import brought in comes back wrapped by `untrusted()`: the title, theme and each scope item, the
 goal and each success criterion, the schedule, the notes and the title of every dependency and
 dependant (and, in `get_phase`, every ticket title). Numbers, statuses, areas, spec labels,
-counts and ticket keys stay plain. There is no write tool here: phases are created, edited,
+counts and ticket keys stay plain (`get_phase`'s ticket rows add the readiness of Phase 9:
+`ready`, `blocked_by` and `blocks_count`). There is no write tool here: phases are created, edited,
 renumbered, linked and imported by the lead in the web app.
 """
 
@@ -19,10 +20,16 @@ from mcp.types import ToolAnnotations
 
 from ...core.db import SessionLocal
 from ...schemas.phase import PhaseNumInput, phase_detail, phase_row, roadmap_response
-from ...services import cycle_service, github_service, roadmap_service
+from ...services import cycle_service, dependency_service, github_service, roadmap_service
 from ..auth import _actor
 from ..serializers import _ticket_brief, untrusted
 from ..server import mcp, mcp_adapter
+
+
+def _readiness(row: dependency_service.RowDeps | None) -> dict[str, Any]:
+    """A get_phase ticket row's readiness (Phase 9 D-17): keys are server-made, so plain."""
+    row = row or dependency_service.RowDeps()
+    return {"ready": row.ready, "blocked_by": row.blocked_by, "blocks_count": row.blocks_count}
 
 
 def _wrap_links(links: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -98,8 +105,10 @@ async def get_phase(phase: PhaseNumInput) -> dict[str, Any]:
     `created_at` and `updated_at`, and `tickets` (key-first rows in key order, as list_tickets
     returns them: key, id, title, status, area, type, priority, labels, assignees as usernames,
     updated_at, the cycle badges `cycle`, `added_mid_cycle` and `carry_count`, `pr` (the PR
-    summary `{count, state, review, ci}`, or null without a driving PR), url and `phase`). Open
-    a ticket with get_ticket(key).
+    summary `{count, state, review, ci}`, or null without a driving PR), url and `phase`, plus
+    the readiness of Phase 9 (D-17): `ready` (every ticket it needs is DONE or WONTFIX, or it
+    needs none), `blocked_by` (the keys of its open needs) and `blocks_count` (how many tickets
+    need it)). Open a ticket with get_ticket(key) to see what it needs and blocks.
 
     - phase: the phase number as a string, like "5", "5.2" or "999.4" (never a JSON number:
       5.2 is refused). A malformed number is `invalid_phase_num`, an unknown one `not_found`.
@@ -114,11 +123,13 @@ async def get_phase(phase: PhaseNumInput) -> dict[str, Any]:
         out = _wrap_phase(body)
         info = await cycle_service.ticket_cycle_info(db, view.tickets)
         prs = await github_service.pr_summaries(db, [t.id for t in view.tickets])
+        deps = await dependency_service.row_summaries(db, [t.id for t in view.tickets])
         await db.commit()  # persist any lazy close
         out["tickets"] = [
             {
                 **_ticket_brief(t, info.get(t.id), pr=prs.get(t.id), phase=view.phase.num),
                 "title": untrusted(t.title),
+                **_readiness(deps.get(t.id)),
             }
             for t in view.tickets
         ]
