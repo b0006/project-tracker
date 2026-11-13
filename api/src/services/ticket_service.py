@@ -30,6 +30,18 @@ its own, as for the phase. The codes are checked before any write
 lead-set status, and a links-only change leaves the ticket's `updated_at` as it was (like an
 assignee change). This module reads `TzItem` / `TicketTzLink` through the models and never imports
 the ТЗ service, which imports this one (the ТЗ importer).
+
+A ticket's dependencies (`depends_on`, Phase 9 D-01, D-04, D-06) are the whole list of tickets it
+needs; links live in `ticket_links` and change only here (`test_layering.py` locks it). Unlike
+every other field, only an actor who may assign others (SYSTEM, an active lead, a sub-lead) may
+change them: `authz.ensure_dependency_change_allowed` runs after the adapter loaded the ticket and
+before any write or `ensure_current`, comparing sets, so an equal list (any order or form) is never
+refused. Parsing comes first because the sets must be compared, so a malformed key is 422
+`invalid_ticket_key` even for a plain member. Every real change writes one `DEPENDENCY_CHANGE`
+event `{added, removed}` (ticket keys sorted by id) on the needing ticket only, always with
+`notify=False` (D-04: nothing notifies about links); an equal set writes nothing. A links-only
+change leaves the ticket's `updated_at` as it was. This module never imports the dependency read
+service.
 """
 
 from __future__ import annotations
@@ -45,8 +57,23 @@ from ..core.enums import CLOSED_STATUSES
 from ..core.errors import BadRequestError, NotFoundError, UnprocessableError
 from ..core.ticket_keys import format_ticket_key, parse_ticket_ref
 from ..core.tz_codes import MAX_TZ_REFS, code_key, normalise_code
-from ..models import Cycle, Phase, Ticket, TicketAssignee, TicketTzLink, TzItem, User, Watcher
-from .authz import Actor, SystemActor, ensure_assignment_allowed
+from ..models import (
+    Cycle,
+    Phase,
+    Ticket,
+    TicketAssignee,
+    TicketLink,
+    TicketTzLink,
+    TzItem,
+    User,
+    Watcher,
+)
+from .authz import (
+    Actor,
+    SystemActor,
+    ensure_assignment_allowed,
+    ensure_dependency_change_allowed,
+)
 from .event_logger import log_event
 
 
@@ -355,6 +382,72 @@ async def _set_tz_links(
     )
 
 
+def _parse_dependency_refs(raw: list[Any]) -> list[int]:
+    """The ticket ids a `depends_on` list names, deduplicated in order. Every element goes
+    through `parse_ticket_ref`, the only parser (422 `invalid_ticket_key`)."""
+    return list(dict.fromkeys(parse_ticket_ref(x) for x in raw))
+
+
+async def _dependency_ids(db: AsyncSession, ticket_id: int) -> set[int]:
+    """The ids of the tickets `ticket_id` needs, as stored."""
+    rows = await db.execute(
+        select(TicketLink.depends_on_id).where(TicketLink.ticket_id == ticket_id)
+    )
+    return set(rows.scalars())
+
+
+async def _check_dependencies(
+    db: AsyncSession, *, ticket_id: int | None, wanted: list[int], added: list[int]
+) -> None:
+    """Refuse a dependency list before any write (D-06, D-15): the ticket itself is 422
+    `dependency_self`; an added id no ticket has is 422 `unknown_ticket_keys` with `keys` sorted
+    by id. `ticket_id` is None for a ticket being created (it has no id yet)."""
+    if ticket_id is not None and ticket_id in wanted:
+        raise UnprocessableError("dependency_self", "A ticket can't need itself.")
+    if added:
+        found = set(
+            (await db.execute(select(Ticket.id).where(Ticket.id.in_(added)))).scalars().all()
+        )
+        missing = [format_ticket_key(i) for i in sorted(set(added) - found)]
+        if missing:
+            raise UnprocessableError(
+                "unknown_ticket_keys",
+                f"Some tickets do not exist: {', '.join(missing)}.",
+                extra={"keys": missing},
+            )
+
+
+async def _set_dependency_links(
+    db: AsyncSession, *, ticket: Ticket, wanted: list[int], actor_id: int | None
+) -> tuple[list[str], list[str]]:
+    """Replace the tickets `ticket` needs with `wanted`. Returns the added and removed keys, each
+    sorted by id; both empty when the set is unchanged (nothing written). The only code in the
+    app that writes `ticket_links`."""
+    current = await _dependency_ids(db, ticket.id)
+    desired = set(wanted)
+    removed_ids = current - desired
+    added_ids = desired - current
+    if removed_ids:
+        await db.execute(
+            delete(TicketLink).where(
+                TicketLink.ticket_id == ticket.id, TicketLink.depends_on_id.in_(removed_ids)
+            )
+        )
+    now = datetime.now(UTC)
+    for dep_id in sorted(added_ids):
+        db.add(
+            TicketLink(
+                ticket_id=ticket.id, depends_on_id=dep_id, created_at=now, created_by=actor_id
+            )
+        )
+    if added_ids:
+        await db.flush()
+    return (
+        [format_ticket_key(i) for i in sorted(added_ids)],
+        [format_ticket_key(i) for i in sorted(removed_ids)],
+    )
+
+
 async def update_ticket(
     db: AsyncSession,
     *,
@@ -380,6 +473,11 @@ async def update_ticket(
       one TZ_CHANGE event `{added, removed}` (codes sorted by `code_key`), notifying like any
       edit. Bad codes (`invalid_tz_code`, `invalid_tz_refs`, `unknown_tz_items`) are 422 before
       any write; the same set writes nothing. The ticket's `updated_at` is not touched by it.
+    - A `depends_on` key replaces the tickets this one needs (Phase 9 D-06) and writes one
+      DEPENDENCY_CHANGE event `{added, removed}` (keys sorted by id), never notifying (D-04, even
+      when `notify` is true). A real change needs SYSTEM, a lead or a sub-lead (403 `forbidden`,
+      D-01); bad lists (`invalid_ticket_key`, `dependency_self`, `unknown_ticket_keys`) are 422
+      before any write; the same set writes nothing and is never refused. `updated_at` is kept.
     - A status change into IN_PROGRESS (from any other status) adds the ticket to the active
       cycle (`cycle_service.auto_add`, D-22). No other transition does.
     - Unknown fields are ignored (caller should have validated via Pydantic).
@@ -410,6 +508,24 @@ async def update_ticket(
     if "tz_refs" in patch:  # likewise
         tz_items = await _resolve_tz_refs(db, patch["tz_refs"])
         patch = {k: v for k, v in patch.items() if k != "tz_refs"}
+    # Phase 9 D-01: like the assignment rule, after the adapter loaded the ticket and before any
+    # write or ensure_current. Parsed first, since the sets must be compared; an equal set (or a
+    # null, which callers never send) changes nothing and is never refused.
+    dependency_ids: list[int] | None = None
+    if "depends_on" in patch:
+        if patch["depends_on"] is not None:
+            wanted = _parse_dependency_refs(patch["depends_on"])
+            current_deps = await _dependency_ids(db, ticket.id)
+            if set(wanted) != current_deps:
+                ensure_dependency_change_allowed(actor, current_deps, wanted)
+                await _check_dependencies(
+                    db,
+                    ticket_id=ticket.id,
+                    wanted=wanted,
+                    added=[i for i in wanted if i not in current_deps],
+                )
+                dependency_ids = wanted
+        patch = {k: v for k, v in patch.items() if k != "depends_on"}
     actor_id = None if isinstance(actor, SystemActor) else actor.id
     changed: dict[str, tuple[Any, Any]] = {}
 
@@ -536,6 +652,20 @@ async def update_ticket(
                 kind="TZ_CHANGE",
                 payload={"added": added, "removed": removed},
                 notify=notify,
+            )
+
+    if dependency_ids is not None:
+        added, removed = await _set_dependency_links(
+            db, ticket=ticket, wanted=dependency_ids, actor_id=actor_id
+        )
+        if added or removed:
+            await log_event(
+                db,
+                ticket=ticket,
+                actor_id=actor_id,
+                kind="DEPENDENCY_CHANGE",
+                payload={"added": added, "removed": removed},
+                notify=False,  # D-04: nothing notifies about links, whatever `notify` says
             )
 
     if cycle_change is not None:

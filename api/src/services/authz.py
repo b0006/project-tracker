@@ -6,6 +6,10 @@ always pass the authenticated `User`.
 The ticket assignment rule (Phase 8) is the one row-dependent check here: it needs the ticket's
 current assignees, so `ticket_service` runs it after the adapter loaded the ticket and before any
 write (D-13).
+
+Ticket dependency links (Phase 9 D-01) follow the same capability: only an actor who may assign
+others (SYSTEM, an active lead, a sub-lead) changes them, and `ticket_service` runs the check at
+the same point.
 """
 
 from __future__ import annotations
@@ -19,6 +23,7 @@ ASSIGN_OTHERS_DETAIL = (
     "Only a lead or a sub-lead can assign or unassign other people. "
     "You can add or remove only yourself."
 )
+DEPENDENCY_DETAIL = "Only a lead or a sub-lead can change dependencies."
 
 
 class SystemActor:
@@ -66,3 +71,17 @@ def ensure_assignment_allowed(actor: Actor, before: Iterable[int], after: Iterab
     changed.discard(actor.id)
     if changed:
         raise ForbiddenError("forbidden", ASSIGN_OTHERS_DETAIL)
+
+
+def ensure_dependency_change_allowed(
+    actor: Actor, before: Iterable[int], after: Iterable[int]
+) -> None:
+    """Phase 9 D-01: only SYSTEM, an active lead or a sub-lead may change a ticket's dependency
+    links (403 `forbidden`). Links are the first ticket field a plain member cannot change.
+
+    Sets are compared, so an equal list in another order or with duplicates is never refused: a
+    plain member's ordinary edit that sends the unchanged list back passes.
+    """
+    if set(before) == set(after) or can_assign_others(actor):
+        return
+    raise ForbiddenError("forbidden", DEPENDENCY_DETAIL)

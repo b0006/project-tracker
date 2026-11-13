@@ -215,6 +215,7 @@ async def _truncate(_init_db):
             # first; tz_items goes after phases and before users (status_set_by, created_by).
             "tz_link_imports",
             "ticket_tz_links",
+            "ticket_links",  # Phase 9: the dependency links reference tickets and users
             "ticket_imports",  # Phase 5.2: before tickets (FK ON DELETE SET NULL)
             "tickets",
             # Phase 5.2: after tickets (tickets.phase_id references phases), edges and the

@@ -42,6 +42,20 @@ _TZ_REFS_DESCRIPTION = (
     "`unknown_tz_items` (with `codes`) for codes no item has, `invalid_tz_refs` for too many."
 )
 
+# The tickets a ticket needs (Phase 9 D-06), each a `TicketRefInput` passed raw to
+# `parse_ticket_ref` in `ticket_service`. A loose hard cap against oversized requests (422
+# `too_many_dependencies`, see `main.py`); the real limit, 30 distinct tickets, is in
+# `ticket_service` (`core/dep_graph.MAX_DEPENDENCIES`).
+DEPENDS_ON_HARD_MAX = 200
+_DEPENDS_ON_DESCRIPTION = (
+    "The tickets this one needs, as UL-n keys or ids (duplicates merged), at most 30. The whole "
+    "list replaces the ticket's dependencies; [] clears them. 422 `invalid_ticket_key` for a value "
+    "that is not a ticket key, `unknown_ticket_keys` (with `keys`) for tickets that do not exist, "
+    "`dependency_self` for the ticket itself, `dependency_cycle` (with `path`) for a link that "
+    "closes a loop, `too_many_dependencies` for more than 30. Only a lead or a sub-lead may change "
+    "it (403 `forbidden`); sending the stored set back is never refused."
+)
+
 
 def _clean_labels(v: list[str]) -> list[str]:
     """Trim, drop blanks, dedupe (keeping order), then enforce the hard cap."""
@@ -120,6 +134,11 @@ class TicketCreate(TicketBase):
     tz_refs: list[TzCodeInput] = Field(
         default_factory=list, max_length=TZ_REFS_HARD_MAX, description=_TZ_REFS_DESCRIPTION
     )
+    # The tickets it needs (Phase 9 D-06); one DEPENDENCY_CHANGE after the CREATE. A non-empty
+    # list from a plain member is 403 before an id is taken (D-01).
+    depends_on: list[TicketRefInput] = Field(
+        default_factory=list, max_length=DEPENDS_ON_HARD_MAX, description=_DEPENDS_ON_DESCRIPTION
+    )
 
 
 class TicketPatch(BaseModel):
@@ -147,6 +166,12 @@ class TicketPatch(BaseModel):
     # leaves them; optional but not nullable, like the fields above. One TZ_CHANGE per change.
     tz_refs: list[TzCodeInput] = Field(
         default=None, max_length=TZ_REFS_HARD_MAX, description=_TZ_REFS_DESCRIPTION
+    )
+    # The tickets it needs (Phase 9 D-06): the whole list replaces the links, [] clears them,
+    # absent leaves them; optional but not nullable, like `tz_refs`. One DEPENDENCY_CHANGE per
+    # change, never notifying (D-04).
+    depends_on: list[TicketRefInput] = Field(
+        default=None, max_length=DEPENDS_ON_HARD_MAX, description=_DEPENDS_ON_DESCRIPTION
     )
 
     @field_validator("area")
