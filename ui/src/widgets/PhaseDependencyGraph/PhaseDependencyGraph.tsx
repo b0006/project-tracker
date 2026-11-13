@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { Button, Flex, Grid, Tag, theme, Tooltip, Typography } from 'antd'
+import { Alert, Button, Flex, Grid, Skeleton, Tag, theme, Tooltip, Typography } from 'antd'
 import { ExportOutlined } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
 import {
@@ -298,14 +298,28 @@ interface Props {
  */
 export const PhaseDependencyGraph = ({ num }: Props) => {
   // The phase query's refetch flags: ticket statuses and links change over MCP all day (D-18).
-  const { currentData } = useGetPhaseGraphQuery(
+  const { currentData, isError, isFetching, refetch } = useGetPhaseGraphQuery(
     { num },
     { refetchOnFocus: true, refetchOnReconnect: true, refetchOnMountOrArgChange: true },
   )
   const { token } = theme.useToken()
   const wide = !!Grid.useBreakpoint().md
   const { highlighted, jump } = useJump()
-  if (!currentData) return null
+  // A failure with nothing to show: the Alert, inside the graph only, so the page and the Table
+  // view are untouched (UI-SPEC "Graph load failed"). A refetch in flight after Reload graph
+  // shows the skeleton again.
+  if (!currentData && isError && !isFetching) {
+    return (
+      <Alert
+        type="error"
+        showIcon
+        title="Couldn't load the graph."
+        description="Check your connection and try again."
+        action={<Button onClick={() => void refetch()}>Reload graph</Button>}
+      />
+    )
+  }
+  if (!currentData) return <Skeleton active paragraph={{ rows: 4 }} />
 
   const tickets = currentData.tickets ?? []
   const outside = currentData.outside ?? []
