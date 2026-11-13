@@ -1,4 +1,4 @@
-import { PRIORITIES, STATUSES } from '@/entities/Ticket'
+import { PRIORITIES, STATUSES, type TicketReadiness } from '@/entities/Ticket'
 
 // The fields the table reads. Both the generated `TicketResponse` (cycle detail) and the
 // hand-written `Ticket` (ticket lists) satisfy it, so neither needs a cast.
@@ -15,6 +15,8 @@ export interface CycleTableTicket {
   cycle_key?: string | null
   added_mid_cycle?: boolean
   carry_count?: number
+  // Phase 9 (D-17): every server row carries it; optional so older cached rows still render.
+  readiness?: TicketReadiness
 }
 
 const rank = (list: readonly string[], value: string) => {

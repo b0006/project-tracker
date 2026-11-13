@@ -95,18 +95,49 @@ describe('CycleTicketTable', () => {
     expect(cells[headers.indexOf('Difficulty')]).toHaveTextContent('—')
   })
 
-  it('reserves 260px for Title: the table is 912px wide and scrolls on narrow screens', () => {
+  it('shows Readiness after Status and before Priority, from each row readiness', () => {
+    renderTable({
+      tickets: [
+        row(1, { title: 'Blocked one', readiness: { ready: false, blocked_by: ['UL-8'], blocks_count: 0 } }),
+        row(2, { title: 'Ready one', readiness: { ready: true, blocked_by: [], blocks_count: 0 } }),
+        row(3, { title: 'Done one', status: 'DONE', readiness: { ready: true, blocked_by: [], blocks_count: 2 } }),
+        row(4, { title: 'Started one', status: 'IN_PROGRESS', readiness: { ready: true, blocked_by: [], blocks_count: 3 } }),
+        row(5, { title: 'Old cached row' }),
+      ],
+    })
+    expect(screen.getByRole('columnheader', { name: 'Readiness' })).toBeInTheDocument()
+    const headers = screen.getAllByRole('columnheader').map((h) => h.textContent)
+    expect(headers.indexOf('Readiness')).toBe(headers.indexOf('Status') + 1)
+    expect(headers.indexOf('Priority')).toBe(headers.indexOf('Readiness') + 1)
+    expect(headers.indexOf('Difficulty')).toBe(headers.indexOf('Priority') + 1)
+    const cellOf = (title: string) => {
+      const tr = screen.getByRole('link', { name: title }).closest('tr') as HTMLElement
+      return within(tr).getAllByRole('cell')[headers.indexOf('Readiness')]
+    }
+    expect(cellOf('Blocked one')).toHaveTextContent(/^Blocked by UL-8$/)
+    expect(within(cellOf('Blocked one')).getByRole('link', { name: 'UL-8' })).toHaveAttribute(
+      'href',
+      '/tickets/UL-8',
+    )
+    expect(within(cellOf('Ready one')).getByText('Ready')).toBeInTheDocument()
+    expect(cellOf('Done one')).toHaveTextContent(/^—$/)
+    expect(cellOf('Started one')).toHaveTextContent(/^Blocks 3$/)
+    expect(cellOf('Old cached row')).toHaveTextContent(/^—$/)
+  })
+
+  it('reserves 260px for Title: the table is 1112px wide and scrolls on narrow screens', () => {
     renderTable()
     const { table, cols, remainder } = geometry()
-    expect(table).toHaveStyle({ tableLayout: 'fixed', width: '912px' })
+    // 260 Title + Key 96, Status 128, Readiness 200, Priority 104, Difficulty 104, Assignees 220.
+    expect(table).toHaveStyle({ tableLayout: 'fixed', width: '1112px' })
     expect(remainder).toBe(260)
     expect(cols[1].style.width).toBe('')
   })
 
-  it('in Plan mode the Remove column widens the table to 1024px and Title still keeps 260px', () => {
+  it('in Plan mode the Remove column widens the table to 1224px and Title still keeps 260px', () => {
     renderTable({ onToggleRemove: vi.fn() })
     const { table, cols, remainder } = geometry()
-    expect(table).toHaveStyle({ tableLayout: 'fixed', width: '1024px' })
+    expect(table).toHaveStyle({ tableLayout: 'fixed', width: '1224px' })
     expect(remainder).toBe(260)
     expect(cols[1].style.width).toBe('')
   })

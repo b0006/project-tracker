@@ -73,7 +73,13 @@ const phase = (over: Partial<PhaseDetail> = {}): PhaseDetail => ({
   revision: 4,
   tickets: [
     ticket(),
-    ticket({ id: 43, key: 'UL-43', title: 'Scroll the history', status: 'TODO' }),
+    ticket({
+      id: 43,
+      key: 'UL-43',
+      title: 'Scroll the history',
+      status: 'TODO',
+      readiness: { ready: false, blocked_by: ['UL-42'], blocks_count: 0 },
+    }),
     ticket({ id: 44, key: 'UL-44', title: 'Channel list', status: 'DONE' }),
   ],
   ...over,
@@ -185,9 +191,12 @@ describe('PhasePage', () => {
       'href',
       '/tickets/UL-42',
     )
-    for (const col of ['Key', 'Title', 'Status', 'Priority', 'Difficulty', 'Assignees']) {
+    for (const col of ['Key', 'Title', 'Status', 'Readiness', 'Priority', 'Difficulty', 'Assignees']) {
       expect(within(table).getByRole('columnheader', { name: col })).toBeInTheDocument()
     }
+    const scrollRow = within(table).getByRole('link', { name: 'Scroll the history' }).closest('tr') as HTMLElement
+    expect(within(scrollRow).getByText(/Blocked by/)).toBeInTheDocument()
+    expect(within(scrollRow).getByRole('link', { name: 'UL-42' })).toHaveAttribute('href', '/tickets/UL-42')
     expect(screen.getByText('1 / 3 done · 2 open tickets')).toBeInTheDocument()
     expect(document.title).toBe(`Phase 5 · Roadmap · ${APP_NAME}`)
   })

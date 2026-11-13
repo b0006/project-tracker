@@ -42,6 +42,65 @@ export interface Ticket {
   // The same items with their text and status, in spec order, for the ticket page ТЗ card
   // (D-14). Mirrors the generated `TicketResponse.tz_items` (`TicketTzItem`).
   tz_items?: TicketTzItem[]
+  // The keys this ticket needs (Phase 9 D-08), in key order. Mirrors the generated
+  // `TicketResponse.depends_on`.
+  depends_on?: string[]
+  // Whether it can start: its open needs and how many tickets need it (D-17). Every row carries
+  // it; optional so older cached rows and fixtures still type-check.
+  readiness?: TicketReadiness
+  // Single-ticket answers only: the Needs and Blocks rows for the ticket card (D-17); null or
+  // absent on list rows.
+  dependencies?: TicketDependencies | null
+}
+
+// A row's readiness (Phase 9 D-17). Mirrors the generated `TicketReadiness` (server
+// `api/src/schemas/ticket.py`); the server always sends every field, the generated type marks
+// them optional because they have defaults, so they are optional here too.
+export interface TicketReadiness {
+  ready?: boolean          // no open need
+  blocked_by?: string[]    // the open needs' keys, in key order
+  blocks_count?: number    // how many open tickets need this one
+}
+
+// One linked ticket in the Needs or Blocks list (D-17). Mirrors the generated `DependencyRef`.
+export interface DependencyRef {
+  id: number
+  key: string
+  title: string     // people-written; render as React text
+  status: string
+  closed: boolean   // DONE or WONTFIX
+}
+
+// The ticket card's block (D-17). Mirrors the generated `TicketDependencies`.
+export interface TicketDependencies {
+  needs?: DependencyRef[]
+  blocks?: DependencyRef[]
+  ready?: boolean
+  blocked_by?: string[]
+}
+
+// A node of `GET /tickets/{ref}/dependencies/tree` (D-03, D-18). Mirrors the server's
+// `DependencyTreeNode` (in `api/openapi.json`; the tickets tag is not generated). `repeat`
+// marks a ticket already shown elsewhere in the tree: a leaf, never expanded again.
+export interface DependencyTreeNode {
+  id: number
+  key: string
+  title: string
+  status: string
+  closed: boolean
+  repeat?: boolean
+  children?: DependencyTreeNode[]
+}
+
+// The tree answer: breadth-first from the root, cut at `max_depth` levels and `max_nodes`
+// nodes (`truncated` when anything was cut). Mirrors the server's `DependencyTree`.
+export interface DependencyTree {
+  root: DependencyRef
+  direction: 'needs' | 'blocks'
+  nodes: DependencyTreeNode[]
+  truncated: boolean
+  max_depth: number
+  max_nodes: number
 }
 
 // A ТЗ item as a ticket carries it (D-10). Mirrors the generated `TicketTzItem`.

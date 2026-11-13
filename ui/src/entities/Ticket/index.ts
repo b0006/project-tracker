@@ -3,6 +3,11 @@ export type {
   TicketDocLink,
   TicketPhaseRef,
   TicketTzItem,
+  TicketReadiness,
+  DependencyRef,
+  TicketDependencies,
+  DependencyTreeNode,
+  DependencyTree,
   TicketArea,
   TicketStatus,
   TicketPriority,
@@ -43,4 +48,6 @@ export {
 } from './lib/assignees'
 export { TicketKey, TicketKeyLinks } from './ui/TicketKey'
 export { TicketBadges } from './ui/TicketBadges'
+export { READY_STATUSES, readinessView, isReadinessEmpty, type ReadinessView } from './lib/readiness'
+export { ReadinessTag } from './ui/ReadinessTag'
 export { TICKET_KEY_PREFIX, formatTicketKey, parseTicketRef } from '@/shared/lib/tickets/ticketKey'
