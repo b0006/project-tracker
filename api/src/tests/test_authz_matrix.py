@@ -4,6 +4,9 @@ REST, MCP and the CLI recovery command (D-04), and the no-session-bump rule for 
 Phase 8: a sub-lead is refused every lead-only operation too, the sub-lead flag itself included
 (D-06a), and the assignment rule holds the same on REST create, patch, bulk and MCP create_ticket /
 update_ticket for a member, a sub-lead, a lead and SYSTEM (D-01, D-05, D-08).
+Phase 9: the dependency rule (D-01) holds the same way on REST create, patch, bulk, the single-link
+PUT / DELETE and MCP create_ticket / update_ticket: only a lead, a sub-lead or SYSTEM changes what a
+ticket needs, and a request that leaves the set as it is is never refused.
 """
 
 from __future__ import annotations
@@ -18,7 +21,7 @@ from sqlalchemy import func, select
 from src import mcp_server as m
 from src.core.config import settings
 from src.core.db import SessionLocal
-from src.models import Ticket, User
+from src.models import ActivityEvent, Ticket, TicketLink, User
 from src.services import ticket_service
 from src.services.authz import SYSTEM
 
@@ -916,3 +919,242 @@ async def test_a_member_may_still_take_an_unassigned_ticket(
         assert r.status_code == 200, r.text
         assert r.json()["assignees"] == [member.id]
     assert await _assignees_of(free) == {member.id}
+
+
+# ── Dependency rule (Phase 9, D-01) ──────────────────────────────────────────
+#
+# The same rule as assignment, for the tickets a ticket needs: only a lead, a sub-lead or SYSTEM
+# changes the set; a request that leaves it as it is (an equal set in another order, a PUT of a
+# link that exists, a DELETE of one that does not, an edit of another field) is never refused.
+# The lead files two needs ("N1", "N2") and the ticket with the starting needs, then the actor
+# sends the shape. REST bodies and paths use keys like `UL-7`, MCP arguments the same.
+
+DEP_UPDATE_SURFACES = ("rest_patch", "rest_bulk", "rest_put", "rest_delete", "mcp_update")
+DEP_CREATE_SURFACES = ("rest_create", "mcp_create")
+
+# shape: (starting needs, needs after the shape or None for a non-dependency edit, member
+# refused?). For rest_put / rest_delete the shape is one PUT / DELETE of N1.
+DEP_UPDATE_SHAPES: dict[str, tuple[list[str], list[str] | None, bool]] = {
+    "add_need": ([], ["N1"], True),
+    "remove_need": (["N1"], [], True),
+    "equal_set_reordered": (["N1", "N2"], ["N2", "N1"], False),
+    "noop_add_existing": (["N1"], ["N1"], False),
+    "noop_remove_missing": ([], [], False),
+    "non_dependency_edit": (["N1"], None, False),
+}
+# Which shapes each update surface can express.
+DEP_APPLIES: dict[str, tuple[str, ...]] = {
+    "rest_patch": ("add_need", "remove_need", "equal_set_reordered", "non_dependency_edit"),
+    "rest_bulk": ("add_need", "remove_need", "equal_set_reordered"),
+    "mcp_update": ("add_need", "remove_need", "equal_set_reordered", "non_dependency_edit"),
+    "rest_put": ("add_need", "noop_add_existing"),
+    "rest_delete": ("remove_need", "noop_remove_missing"),
+}
+# create shapes: (sent needs, member refused?)
+DEP_CREATE_SHAPES: dict[str, tuple[list[str], bool]] = {
+    "with_needs": (["N1"], True),
+    "none": ([], False),
+}
+
+DEPENDENCY_CASES = [
+    (surface, actor, shape)
+    for surface in DEP_UPDATE_SURFACES
+    for actor in ACTORS
+    for shape in DEP_APPLIES[surface]
+] + [
+    (surface, actor, shape)
+    for surface in DEP_CREATE_SURFACES
+    for actor in ACTORS
+    for shape in DEP_CREATE_SHAPES
+]
+
+
+def _key(ticket_id: int) -> str:
+    return f"UL-{ticket_id}"
+
+
+def _dep_keys(marks: list[str], needs: dict[str, int]) -> list[str]:
+    return [_key(needs[x]) for x in marks]
+
+
+async def _start_with_needs(client: AsyncClient, lead_auth: dict, needs: list[str]) -> int:
+    body = {"title": "Dependency rule", "area": "BACKEND", "depends_on": needs}
+    r = await client.post("/api/v1/tickets", json=body, headers=lead_auth)
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+async def _needs_of(ticket_id: int) -> set[int]:
+    async with SessionLocal() as db:
+        return set(
+            (
+                await db.execute(
+                    select(TicketLink.depends_on_id).where(TicketLink.ticket_id == ticket_id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+
+
+async def _dep_event_count(ticket_id: int) -> int:
+    async with SessionLocal() as db:
+        return int(
+            await db.scalar(
+                select(func.count())
+                .select_from(ActivityEvent)
+                .where(
+                    ActivityEvent.ticket_id == ticket_id,
+                    ActivityEvent.kind == "DEPENDENCY_CHANGE",
+                )
+            )
+            or 0
+        )
+
+
+async def _send_dep_shape(
+    client: AsyncClient,
+    as_user,
+    surface: str,
+    actor: User,
+    auth: dict,
+    tid: int,
+    sent: list[str] | None,
+) -> bool:
+    """Send the shape through the surface; True when it was allowed, False when refused with
+    `forbidden` (any other failure fails the test). `sent` is the whole list of keys, or None
+    for a title edit. The single-link surfaces go through `_send_single_link`."""
+    if surface == "mcp_update":
+        as_user(actor)
+        args: dict = {"ticket": _key(tid)}
+        if sent is None:
+            args["title"] = "Edited"
+        else:
+            args["depends_on"] = sent
+        try:
+            await m.update_ticket(**args)
+        except m.ToolError as e:
+            assert "(code: forbidden)" in str(e), str(e)
+            return False
+        return True
+    patch: dict = {"title": "Edited"} if sent is None else {"depends_on": sent}
+    if surface == "rest_patch":
+        r = await client.patch(f"/api/v1/tickets/{_key(tid)}", json=patch, headers=auth)
+    else:
+        body = {"items": [{"id": tid, **patch}]}
+        r = await client.patch("/api/v1/tickets/bulk", json=body, headers=auth)
+    if r.status_code == 403:
+        assert r.json()["code"] == "forbidden", r.text
+        return False
+    assert r.status_code < 400, r.text
+    if surface == "rest_bulk":
+        assert r.json() == {"updated": 1, "not_found": []}
+    return True
+
+
+async def _send_single_link(client: AsyncClient, surface: str, auth: dict, tid: int, dep: int):
+    path = f"/api/v1/tickets/{_key(tid)}/dependencies/{_key(dep)}"
+    if surface == "rest_put":
+        r = await client.put(path, headers=auth)
+        expected = 200
+    else:
+        r = await client.delete(path, headers=auth)
+        expected = 204
+    if r.status_code == 403:
+        assert r.json()["code"] == "forbidden", r.text
+        return False
+    assert r.status_code == expected, r.text
+    return True
+
+
+@pytest.mark.parametrize(("surface", "actor_name", "shape"), DEPENDENCY_CASES, ids=lambda v: str(v))
+async def test_dependency_rule(
+    client: AsyncClient, as_user, actors, lead_auth, surface, actor_name, shape
+):
+    actor, auth = actors[actor_name]
+    needs = {
+        "N1": await _start_with_needs(client, lead_auth, []),
+        "N2": await _start_with_needs(client, lead_auth, []),
+    }
+    if surface in DEP_CREATE_SURFACES:
+        sent, member_refused = DEP_CREATE_SHAPES[shape]
+        refused_expected = member_refused and actor_name == "member"
+        count = await _ticket_total()
+        keys = _dep_keys(sent, needs)
+        if surface == "rest_create":
+            body = {"title": "Rule", "area": "BACKEND", "depends_on": keys}
+            r = await client.post("/api/v1/tickets", json=body, headers=auth)
+            if refused_expected:
+                assert r.status_code == 403, r.text
+                assert r.json()["code"] == "forbidden"
+            else:
+                assert r.status_code == 201, r.text
+                tid = r.json()["id"]
+        else:
+            as_user(actor)
+            args = {"title": "Rule", "area": "BACKEND", "depends_on": keys}
+            if refused_expected:
+                with pytest.raises(m.ToolError, match=re.escape("(code: forbidden)")):
+                    await m.create_ticket(**args)
+            else:
+                tid = int((await m.create_ticket(**args))["key"].removeprefix("UL-"))
+        if refused_expected:
+            assert await _ticket_total() == count  # nothing created
+        else:
+            assert await _needs_of(tid) == {needs[x] for x in sent}
+            assert await _dep_event_count(tid) == (1 if sent else 0)
+        return
+
+    start, after, member_refused = DEP_UPDATE_SHAPES[shape]
+    refused_expected = member_refused and actor_name == "member"
+    tid = await _start_with_needs(client, lead_auth, _dep_keys(start, needs))
+    events = await _dep_event_count(tid)
+    if surface in ("rest_put", "rest_delete"):
+        allowed = await _send_single_link(client, surface, auth, tid, needs["N1"])
+    else:
+        sent = None if after is None else _dep_keys(after, needs)
+        allowed = await _send_dep_shape(client, as_user, surface, actor, auth, tid, sent)
+    assert allowed is not refused_expected
+    expected = start if refused_expected or after is None else after
+    assert await _needs_of(tid) == {needs[x] for x in expected}
+    changed = not refused_expected and after is not None and set(after) != set(start)
+    assert await _dep_event_count(tid) == events + (1 if changed else 0)
+
+
+async def test_system_may_change_dependencies(client: AsyncClient, lead_auth):
+    need = await _start_with_needs(client, lead_auth, [])
+    tid = await _start_with_needs(client, lead_auth, [])
+    async with SessionLocal() as db:
+        t = await db.get(Ticket, tid)
+        assert t is not None
+        await ticket_service.update_ticket(
+            db, actor=SYSTEM, ticket=t, patch={"depends_on": [_key(need)]}
+        )
+        await db.commit()
+    assert await _needs_of(tid) == {need}
+    assert await _dep_event_count(tid) == 1
+
+
+async def test_dependency_bulk_is_all_or_nothing_for_a_member(
+    client: AsyncClient, lead_auth, member_auth
+):
+    """D-01, D-07: the first item alone (a title edit) is allowed, the second (a new need) is
+    not, so nothing is written."""
+    need = await _start_with_needs(client, lead_auth, [])
+    a = await _start_with_needs(client, lead_auth, [])
+    b = await _start_with_needs(client, lead_auth, [])
+    body = {
+        "items": [
+            {"id": a, "title": "Edited by the member"},
+            {"id": b, "depends_on": [_key(need)]},
+        ]
+    }
+    r = await client.patch("/api/v1/tickets/bulk", json=body, headers=member_auth)
+    assert r.status_code == 403, r.text
+    assert r.json()["code"] == "forbidden"
+    async with SessionLocal() as db:
+        first = await db.get(Ticket, a)
+        assert first is not None
+        assert first.title == "Dependency rule"
+    assert await _needs_of(b) == set()
+    assert await _dep_event_count(b) == 0
