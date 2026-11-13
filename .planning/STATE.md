@@ -2,14 +2,14 @@
 gsd_state_version: "1.0"
 current_phase: 8
 status: complete
-stopped_at: Completed 09-02-PLAN.md
-last_updated: "2026-11-13T02:47:00.881Z"
-state_head: 0fdcd476c0e9a01c8c2a1d7706200f112bc9bc63
+stopped_at: Completed 09-03-PLAN.md
+last_updated: "2026-11-13T03:08:23.329Z"
+state_head: 866be9754ade9b8f37ede40a0f8be5a6e3edebd8
 progress:
   total_phases: 13
   completed_phases: 12
   total_plans: 169
-  completed_plans: 163
+  completed_plans: 164
   percent: 92
 last_activity: 2026-11-10
 last_activity_desc: Phase 7 (Meeting Calendar and Time Zones) complete — deployed in release 20261110-114314-6c1afadd and verified (production public checks + signed-in walk-through on a local copy of the same commit)
@@ -175,6 +175,7 @@ Decided 2026-11-08 (lead): phases 5.1–5.4 inserted (5.1 = sign-in and registra
 | Phase 08 P05 | 12min | 2 tasks | 8 files |
 | Phase 09 P01 | 18min | 3 tasks | 18 files |
 | Phase 9 P02 | 18min | 3 tasks | 13 files |
+| Phase 09 P03 | 17min | 3 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -366,6 +367,8 @@ Recent decisions affecting current work:
 - [Phase 9]: 09-02: dependency_service is the read-only model (row_summaries, ticket_block, tree, phase_graph); ticket_service never imports it; two ticket_links statements per list response
 - [Phase 9]: 09-02: dependency tree caps 30 levels / 200 nodes (repeats count), expand-once BFS with a truncated flag
 - [Phase 9]: 09-02: DependencyTree types are only in openapi.json (tickets tag not generated); 09-05 hand-writes them
+- [Phase 09]: Backfill links only plain UL-n items of the Нужны clause; every other shape is reported with suggested keys (dry run: 423 links on 163 tickets, 16 ambiguous findings)
+- [Phase 09]: backfill-dependencies --from-json is preview only and opens no database; --apply goes through update_ticket(notify=False) per ticket in a savepoint, one commit
 
 ### Pending Todos
 
@@ -390,6 +393,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-13T02:46:59.065Z
-Stopped at: Completed 09-02-PLAN.md
+Last session: 2026-11-13T03:08:21.479Z
+Stopped at: Completed 09-03-PLAN.md
 Resume file: None

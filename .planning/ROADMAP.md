@@ -774,12 +774,12 @@ Phases 1 → 5 executed in order. After Phase 5, lanes: Lane A 5.1 → 6 (its ow
   3. The roadmap phase page shows each ticket as Ready / Blocked by … / Blocks N and offers a Graph view by dependency depth.
   4. `backfill-dependencies` produces a dry-run report over the live tickets that lists what it would link and every ambiguous line; `--apply` is idempotent and silent.
   5. OpenAPI + codegen committed; full api and ui suites green locally; docs updated.
-**Plans:** 2/8 plans executed in 5 waves
+**Plans:** 3/8 plans executed in 5 waves
 
 Plans:
 - [x] 09-01-PLAN.md — Wave 1: migration 0022 `ticket_links`, the write rule in `ticket_service` (`depends_on`, rights via `authz.ensure_dependency_change_allowed`, self / cap / unknown / loop codes, one silent `DEPENDENCY_CHANGE`), `core/dep_graph.find_cycle` lifted from the roadmap, the layering lock (tracer: a lead links over REST PATCH, a member is 403)
 - [x] 09-02-PLAN.md — Wave 2: `dependency_service` read model; `depends_on` + `readiness` on every row, `dependencies` on single answers; `PUT`/`DELETE /tickets/{ref}/dependencies/{dep_ref}`, the capped tree, `GET /phases/{num}/graph`; OpenAPI + codegen
-- [ ] 09-03-PLAN.md — Wave 2: `backfill-dependencies` CLI (pure parser and planner, `--from-json`, silent idempotent `--apply`) and the dry-run report `09-BACKFILL-DRYRUN.md` over the live copy
+- [x] 09-03-PLAN.md — Wave 2: `backfill-dependencies` CLI (pure parser and planner, `--from-json`, silent idempotent `--apply`) and the dry-run report `09-BACKFILL-DRYRUN.md` over the live copy
 - [ ] 09-04-PLAN.md — Wave 3: MCP `depends_on` on `create_ticket` / `update_ticket`, needs / blocks on `get_ticket`, readiness on `get_phase`, the Russian guide, the seven-surface authz matrix
 - [ ] 09-05-PLAN.md — Wave 3: UI readiness pieces (`ReadinessTag`, ✓/✗, won't fix, `TicketDeps` tag), the Readiness column on the phase and Cycles tables, the `DEPENDENCY_CHANGE` history line
 - [ ] 09-06-PLAN.md — Wave 4: the ticket page Dependencies card (needs, blocks, + Needs / + Blocks pickers, ×, rights, errors) and the dependency tree
