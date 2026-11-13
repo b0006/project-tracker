@@ -59,6 +59,7 @@ from ..core.errors import BadRequestError, NotFoundError, UnprocessableError
 from ..core.ticket_keys import format_ticket_key, parse_ticket_ref
 from ..core.tz_codes import MAX_TZ_REFS, code_key, normalise_code
 from ..models import (
+    ActivityEvent,
     Cycle,
     Phase,
     Ticket,
@@ -430,6 +431,29 @@ async def dependency_edges(db: AsyncSession) -> dict[int, list[int]]:
     ).all():
         edges.setdefault(ticket_id, []).append(depends_on_id)
     return edges
+
+
+async def dependency_removals(db: AsyncSession) -> dict[int, set[int]]:
+    """Every link someone ever removed, as `ticket_id → {depends_on_id, …}`: each key a
+    `DEPENDENCY_CHANGE` event on that ticket listed in `removed`. The backfill skips these pairs,
+    so a re-run never brings back a link a lead took away (WR-03). One SELECT; a malformed key in
+    an old payload is ignored."""
+    removed: dict[int, set[int]] = {}
+    for ticket_id, payload in (
+        await db.execute(
+            select(ActivityEvent.ticket_id, ActivityEvent.payload_json).where(
+                ActivityEvent.kind == "DEPENDENCY_CHANGE"
+            )
+        )
+    ).all():
+        keys = (payload or {}).get("removed") if isinstance(payload, dict) else None
+        for ref in keys if isinstance(keys, list) else ():
+            try:
+                dep = parse_ticket_ref(ref)
+            except UnprocessableError:
+                continue
+            removed.setdefault(ticket_id, set()).add(dep)
+    return removed
 
 
 async def _check_dependencies(

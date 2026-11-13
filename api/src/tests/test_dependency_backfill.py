@@ -221,7 +221,9 @@ def test_the_report_has_every_section_and_no_path():
     ):
         assert section in md
     assert "- links: 1 to add on 1 ticket" in md
-    assert "0 self_link, 0 missing_target, 0 already_linked, 0 would_loop" in md
+    assert (
+        "0 self_link, 0 missing_target, 0 already_linked, 0 previously_removed, 0 would_loop" in md
+    )
     assert "| UL-1 | TODO | UL-2 | UL-2 |" in md
     assert "контракт из UL-3 \\| x" in md  # a pipe in an excerpt never breaks the table
     data = to_json(plan, source="tickets.json", applied=False, actor="nobody")
@@ -366,6 +368,43 @@ async def test_apply_keeps_a_link_added_by_hand(client, lead_auth, three):
     await cli._backfill_dependencies("lead", apply=True)
 
     assert await _edges() == {b: [a], c: sorted([a, b, extra])}
+
+
+async def test_a_rerun_never_brings_back_a_link_someone_removed(client, lead_auth, three):
+    """WR-03: a pair a DEPENDENCY_CHANGE on the ticket ever listed as removed is skipped as
+    `previously_removed`, in the preview and on --apply; the other links are untouched."""
+    a, b, c = three
+    await cli._backfill_dependencies("lead", apply=True)
+    r = await client.delete(f"{BASE}/tickets/{c}/dependencies/{a}", headers=lead_auth)
+    assert r.status_code == 204, r.text
+    assert await _edges() == {b: [a], c: [b]}
+
+    preview, _ = await cli._backfill_dependencies("lead", apply=False)
+    assert preview.links == {}
+    assert ("previously_removed", c, a) in [(s.reason, s.ticket, s.target) for s in preview.skipped]
+    events_before = await _counts()
+
+    again, _ = await cli._backfill_dependencies("lead", apply=True)
+    assert again.links == {}
+    assert sorted(s.reason for s in again.skipped) == [
+        "already_linked",
+        "already_linked",
+        "previously_removed",
+    ]
+    assert await _edges() == {b: [a], c: [b]}
+    assert await _counts() == events_before
+
+
+def test_the_plan_skips_a_removed_pair_but_keeps_a_stored_one():
+    rows = [_row(1, "Нужны: UL-2, UL-3."), _row(2, ""), _row(3, "")]
+    plan = plan_backfill(rows, {1: [3]}, {1: {2, 3}})
+    assert plan.links == {}
+    assert sorted((s.reason, s.target) for s in plan.skipped) == [
+        ("already_linked", 3),
+        ("previously_removed", 2),
+    ]
+    md = render_markdown(plan, source="tickets.json", applied=False, actor="nobody")
+    assert "1 already_linked, 1 previously_removed" in md
 
 
 async def test_apply_without_as_is_credited_to_system(three):

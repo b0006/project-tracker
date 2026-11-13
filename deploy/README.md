@@ -96,9 +96,9 @@ Phase 9 turns the dependency lines written in the ticket bodies (`**Зависи
 
 3. **Apply**, only after the lead's yes: the same command with `--apply` after `--as <lead>` (keep `--report -` to print what was written). Each ticket is written in its own savepoint through `ticket_service.update_ticket(..., notify=False)`, and everything is committed once. It notifies nobody (no bell, no Telegram), never edits a body and never removes a link; a need that would close a loop or go over 30 is skipped and reported.
 
-4. **Preview again:** every link should now read `already_linked` and `0` to add. Running it again is always safe: a second `--apply` adds nothing.
+4. **Preview again:** every link should now read `already_linked` and `0` to add. A second `--apply` adds nothing, and a re-run never brings back a link someone removed: a pair whose ticket's Activity has a `DEPENDENCY_CHANGE` that listed the key as removed is skipped as `previously_removed`, whoever removed it and whenever.
 
-Each written ticket gets one `DEPENDENCY_CHANGE` line in its Activity. To undo the whole backfill, restore the snapshot from step 1 (`_docs/MIGRATIONS.md`, "Backup + restore"); to undo one link, a lead or a sub-lead removes it on the ticket page.
+Each written ticket gets one `DEPENDENCY_CHANGE` line in its Activity. To undo the whole backfill, restore the snapshot from step 1 (`_docs/MIGRATIONS.md`, "Backup + restore"); to undo one link, a lead or a sub-lead removes it on the ticket page, and later runs leave it removed. To bring such a link back, add it on the ticket page by hand; the backfill never will.
 
 ## Worker and migrations
 

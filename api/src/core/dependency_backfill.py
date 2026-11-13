@@ -7,6 +7,8 @@ add. Each need the body names is checked in ticket-id order, and dropped (never 
 - `self_link`: the ticket names itself;
 - `missing_target`: no ticket has that id (deleted, or never existed);
 - `already_linked`: the link is stored already, so a second run adds nothing (idempotence);
+- `previously_removed`: a person removed that link once (a `DEPENDENCY_CHANGE` on the ticket
+  listed the key in `removed`), so a re-run never brings it back (WR-03);
 - `too_many`: the ticket would need more than `MAX_DEPENDENCIES` tickets;
 - `would_loop`: the link would close a loop through the stored links and the ones accepted so
   far (`find_cycle`), reported with the loop's path.
@@ -33,7 +35,14 @@ from .dependency_lines import KEY, Finding, parse_body
 
 PREVIEW_LINE = "Preview only: nothing was written. Run again with --apply to write the links."
 
-SKIP_REASONS = ("self_link", "missing_target", "already_linked", "would_loop", "too_many")
+SKIP_REASONS = (
+    "self_link",
+    "missing_target",
+    "already_linked",
+    "previously_removed",
+    "would_loop",
+    "too_many",
+)
 CROSS_REASONS = (
     "unblocks_not_mirrored",
     "need_not_claimed",
@@ -120,9 +129,15 @@ def _range_bounds(text: str) -> tuple[int, int]:
     return min(a, b), max(a, b)
 
 
-def plan_backfill(rows: list[BackfillRow], existing: dict[int, list[int]]) -> BackfillPlan:
+def plan_backfill(
+    rows: list[BackfillRow],
+    existing: dict[int, list[int]],
+    removed: dict[int, set[int]] | None = None,
+) -> BackfillPlan:
     """The plan over `rows` (every ticket), given the stored links `existing` (ticket id → the
-    ids it needs). A row's own `depends_on` counts as stored too."""
+    ids it needs) and the links people removed once, `removed` (ticket id → ids; never added
+    again). A row's own `depends_on` counts as stored too."""
+    removed = removed or {}
     ordered = sorted(rows, key=lambda r: r.id)
     ids = {r.id for r in ordered}
     plan = BackfillPlan(tickets_read=len(ordered), statuses={r.id: r.status for r in ordered})
@@ -156,6 +171,9 @@ def plan_backfill(rows: list[BackfillRow], existing: dict[int, list[int]]) -> Ba
             stated.setdefault(row.id, []).append(dep)
             if dep in stored:
                 plan.skipped.append(Skip(row.id, "already_linked", dep))
+                continue
+            if dep in removed.get(row.id, ()):
+                plan.skipped.append(Skip(row.id, "previously_removed", dep))
                 continue
             mine = working.setdefault(row.id, [])
             if len(mine) >= MAX_DEPENDENCIES:
@@ -260,7 +278,8 @@ HOW_TO_APPLY = (
     "Only after the lead's yes (D-11): run the same command against the production database "
     "inside the api container with `--as <lead>` to preview it there, then add `--apply`. It "
     "writes through the ticket service with notifications off (no bell, no Telegram), never "
-    "removes a link and never edits a body, and a second run adds nothing."
+    "removes a link and never edits a body. A second run adds nothing, and it never brings back "
+    "a link someone removed (`previously_removed`)."
 )
 
 

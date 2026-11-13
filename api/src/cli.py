@@ -57,8 +57,9 @@ refused with a plain sentence and nothing written. `seed` creates both pages for
 `backfill-dependencies [--apply] [--as <lead>] [--report <path>] [--from-json <file>]` (Phase 9
 D-11, D-13, D-14) turns the `**Зависимости.**` lines of the ticket bodies into ticket links. It
 previews by default: only the plain `UL-n` items of the Нужны clause become links, and every
-other shape is reported, never guessed. It never edits a body and never removes a link.
-`--from-json` reads a JSON export of the tickets instead of the database: preview only, it opens
+other shape is reported, never guessed. It never edits a body and never removes a link, and a
+link a person removed once (a `DEPENDENCY_CHANGE` listed it in `removed`) is skipped as
+`previously_removed`, so a re-run never brings it back. `--from-json` reads a JSON export of the tickets instead of the database: preview only, it opens
 no database session and refuses `--apply` and `--as`.
 """
 
@@ -797,7 +798,9 @@ async def _backfill_dependencies(
             ).all()
         ]
         stored = await ticket_service.dependency_edges(db)
-        plan = dependency_backfill.plan_backfill(rows, stored)
+        # WR-03: a link a person removed once is never brought back by a re-run.
+        removed = await ticket_service.dependency_removals(db)
+        plan = dependency_backfill.plan_backfill(rows, stored, removed)
         if apply and plan.links:
             tickets = {
                 t.id: t
@@ -862,7 +865,8 @@ def backfill_dependencies(
     """Preview (default) or write the ticket links the bodies' **Зависимости.** lines name
     (Phase 9 D-11). Only the plain UL-n items of the Нужны clause become links; everything else
     is reported, never guessed. It never edits a body and never removes a link, notifies nobody,
-    and a second run adds nothing. Without --as the links are credited to SYSTEM. --from-json
+    and a second run adds nothing; a link someone removed is never added again
+    (previously_removed). Without --as the links are credited to SYSTEM. --from-json
     reads a JSON export instead of the database: it is preview only and opens no database."""
     try:
         if from_json is not None:
