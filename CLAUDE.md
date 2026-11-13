@@ -4,6 +4,8 @@ Lean, anti-Jira task tracker for team **ulbi-project-group-12** (the lead plus 8
 
 **Source of truth for the design:** [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) (components, data model, request flows, deploy topology, rules, known gaps) and the ADR index [`docs/adr/README.md`](./docs/adr/README.md). Conventions: `docs/pattern-library/`; every deviation is an ADR. Planning state: `.planning/` (GSD).
 
+**Workflow: solo repo, no PRs.** Only the lead works here. Commit straight to `main` and push; don't open branches, worktrees or pull requests. Before a deploy run the affected checks locally (`npx tsc -b`, `npx eslint .`, `npx vitest run` in `ui/`; the api suite for `api/` changes), then `deploy/scripts/deploy.sh`.
+
 ## Architecture summary
 
 ```
