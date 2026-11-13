@@ -5,9 +5,17 @@ import { describe, expect, it } from 'vitest'
 import {
   DependencyTree,
   treeKeys,
-  type DependencyTree as Tree,
+  type DependencyTreeAnswer as Tree,
   type DependencyTreeNode,
 } from '@/entities/Ticket'
+
+// AntD's Tree measures itself; jsdom has no ResizeObserver.
+class NoopResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+globalThis.ResizeObserver ??= NoopResizeObserver as unknown as typeof ResizeObserver
 
 const node = (id: number, children: DependencyTreeNode[] = [], over: Partial<DependencyTreeNode> = {}) => ({
   id,

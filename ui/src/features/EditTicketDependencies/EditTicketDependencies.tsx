@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { App, Button, Card, Flex, Grid, Space, Tag, Typography, theme } from 'antd'
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type Key, type ReactNode } from 'react'
+import { Alert, App, Button, Card, Flex, Grid, Segmented, Space, Spin, Tag, Typography, theme } from 'antd'
 import { ApartmentOutlined, CloseOutlined, PlusOutlined } from '@ant-design/icons'
 import { useSelector } from 'react-redux'
 import { Link } from 'react-router-dom'
 import {
+  DependencyTree,
   MAX_NEEDS,
   NEEDS_CAP_LINE,
   NeedStateIcon,
@@ -11,10 +12,13 @@ import {
   TicketKey,
   WontFixTag,
   dependencyErrorParts,
+  treeKeys,
   useAddDependencyMutation,
+  useGetDependencyTreeQuery,
   useRemoveDependencyMutation,
   type DependencyLinkArgs,
   type DependencyRef,
+  type DependencyTreeAnswer,
   type SearchHit,
   type Ticket,
   type TicketReadiness,
@@ -110,6 +114,86 @@ const DependencyRow = ({ row, group, remove }: RowProps) => (
   </li>
 )
 
+interface TreeSectionProps {
+  id: string
+  ticket: { id: number; key: string }
+  initialGroup: Group
+}
+
+/**
+ * The tree section under the lists (D-03, UI-SPEC P13, Contract 3), mounted by Show tree: a
+ * Needs | Blocks switch, Expand all / Collapse all and the tree itself, fetched only while the
+ * section is open. Level 1 is expanded on each load and on a direction change.
+ */
+const TreeSection = ({ id, ticket, initialGroup }: TreeSectionProps) => {
+  const { token } = theme.useToken()
+  const [direction, setGroup] = useState<Group>(initialGroup)
+  const { currentData, isError, refetch } = useGetDependencyTreeQuery({ ...ticket, direction })
+  const keys = useMemo(() => (currentData ? treeKeys(currentData) : { level1: [], all: [] }), [currentData])
+
+  // Controlled expansion, reset to level 1 whenever a new answer arrives (a load, a direction
+  // change, a refetch after a link change), adjusted during render as DocsTree does.
+  const [expanded, setExpanded] = useState<Key[]>([])
+  const [seen, setSeen] = useState<DependencyTreeAnswer | undefined>(undefined)
+  if (seen !== currentData) {
+    setSeen(currentData)
+    setExpanded(keys.level1)
+  }
+  const allExpanded = keys.all.length > 0 && keys.all.every((k) => expanded.includes(k))
+
+  let body: ReactNode
+  if (currentData) {
+    body = (
+      <DependencyTree tree={currentData} direction={direction} expandedKeys={expanded} onExpand={setExpanded} />
+    )
+  } else if (isError) {
+    body = (
+      <Alert
+        type="error"
+        showIcon
+        title="Couldn't load the tree."
+        action={
+          <Button type="link" size="small" onClick={() => void refetch()}>
+            Try again
+          </Button>
+        }
+      />
+    )
+  } else {
+    body = (
+      <Flex gap={8} align="center">
+        <Spin size="small" />
+        <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
+          Loading the tree…
+        </Text>
+      </Flex>
+    )
+  }
+
+  return (
+    <Flex id={id} vertical gap={8}>
+      <Flex wrap gap={8} align="center" justify="space-between">
+        <Segmented<Group>
+          size="small"
+          aria-label="Tree direction"
+          options={[
+            { label: 'Needs', value: 'needs' },
+            { label: 'Blocks', value: 'blocks' },
+          ]}
+          value={direction}
+          onChange={setGroup}
+        />
+        {keys.all.length > 0 && (
+          <Button type="link" size="small" onClick={() => setExpanded(allExpanded ? [] : keys.all)}>
+            {allExpanded ? 'Collapse all' : 'Expand all'}
+          </Button>
+        )}
+      </Flex>
+      {body}
+    </Flex>
+  )
+}
+
 interface Props {
   ticket: Ticket
 }
@@ -132,6 +216,8 @@ export const EditTicketDependencies = ({ ticket }: Props) => {
   const [addDependency] = useAddDependencyMutation()
   const [removeDependency] = useRemoveDependencyMutation()
   const [picking, setPicking] = useState<Group | null>(null)
+  const [treeOpen, setTreeOpen] = useState(false)
+  const treeId = useId()
   // The control whose request is running (`plus:needs`, `remove:blocks:UL-57`, …), null when idle.
   const [pending, setPending] = useState<string | null>(null)
 
@@ -309,6 +395,29 @@ export const EditTicketDependencies = ({ ticket }: Props) => {
           <ReadinessTag status={ticket.status} readiness={readiness} full titles={titles} />
           {group('needs', needs)}
           {group('blocks', blocks)}
+          {(needs.length > 0 || blocks.length > 0) && (
+            <Flex vertical gap={8} align="flex-start">
+              <Button
+                type="link"
+                size="small"
+                aria-expanded={treeOpen}
+                aria-controls={treeId}
+                onClick={() => setTreeOpen((o) => !o)}
+                style={{ paddingInline: 0 }}
+              >
+                {treeOpen ? 'Hide tree' : 'Show tree'}
+              </Button>
+              {treeOpen && (
+                <div style={{ width: '100%', minWidth: 0 }}>
+                  <TreeSection
+                    id={treeId}
+                    ticket={{ id: ticket.id, key: ticket.key }}
+                    initialGroup={needs.length > 0 ? 'needs' : 'blocks'}
+                  />
+                </div>
+              )}
+            </Flex>
+          )}
         </Flex>
       </div>
     </Card>

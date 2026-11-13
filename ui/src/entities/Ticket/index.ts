@@ -7,7 +7,8 @@ export type {
   DependencyRef,
   TicketDependencies,
   DependencyTreeNode,
-  DependencyTree,
+  // The server's tree answer; the name `DependencyTree` is the component's (below).
+  DependencyTree as DependencyTreeAnswer,
   TicketArea,
   TicketStatus,
   TicketPriority,
@@ -39,6 +40,7 @@ export {
   useSearchTicketsQuery,
   useAddDependencyMutation,
   useRemoveDependencyMutation,
+  useGetDependencyTreeQuery,
   useReadFreshTickets,
   type DependencyLinkArgs,
 } from './api/ticketApi'
@@ -62,4 +64,5 @@ export { TicketBadges } from './ui/TicketBadges'
 export { READY_STATUSES, readinessView, isReadinessEmpty, type ReadinessView } from './lib/readiness'
 export { ReadinessTag } from './ui/ReadinessTag'
 export { NeedStateIcon, WontFixTag } from './ui/DependencyMarks'
+export { DependencyTree, treeKeys } from './ui/DependencyTree'
 export { TICKET_KEY_PREFIX, formatTicketKey, parseTicketRef } from '@/shared/lib/tickets/ticketKey'

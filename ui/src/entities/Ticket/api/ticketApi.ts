@@ -5,6 +5,7 @@ import type { Attachment } from '@/entities/Attachment'
 import type { ActivityEvent } from '@/entities/Notification'
 import type {
   BulkPatchItem,
+  DependencyTree,
   BulkPatchResponse,
   SearchResponse,
   Ticket,
@@ -292,6 +293,12 @@ export const ticketApi = rtkApi.injectEndpoints({
       }),
       invalidatesTags: (_r, _e, args) => dependencyLinkTags(args),
     }),
+    // The transitive tree (D-03, D-18), fetched only while the card's tree is open. Every ticket
+    // write and every link change invalidates 'TicketDeps', so an open tree stays current.
+    getDependencyTree: b.query<DependencyTree, { id: number; key: string; direction: 'needs' | 'blocks' }>({
+      query: ({ key, direction }) => ({ url: `/tickets/${key}/dependencies/tree`, params: { direction } }),
+      providesTags: (_r, _e, { id }) => ['TicketDeps', { type: 'Ticket', id }],
+    }),
     // Quick open (D-04). Results are short-lived, so they are cached per query string only.
     searchTickets: b.query<SearchResponse, { q: string; limit?: number }>({
       query: ({ q, limit }) => ({ url: '/search', params: limit ? { q, limit } : { q } }),
@@ -316,6 +323,7 @@ export const {
   useSearchTicketsQuery,
   useAddDependencyMutation,
   useRemoveDependencyMutation,
+  useGetDependencyTreeQuery,
 } = ticketApi
 
 /**
