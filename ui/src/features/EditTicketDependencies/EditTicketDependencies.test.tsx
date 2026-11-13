@@ -139,6 +139,10 @@ describe('EditTicketDependencies (Phase 9 D-02, D-07, D-12, UI-SPEC Contract 3)'
   // While true, every link write waits until its release is called.
   let holdWrites: boolean
   let releases: (() => void)[]
+  // The tree answers per direction; `treeFail` answers 500, `holdTree` waits for a release.
+  let trees: Record<string, unknown>
+  let treeFail: boolean
+  let holdTree: boolean
 
   const titleOf = (id: number) => searchHits.find((h) => h.ticket_id === id)?.title
 
@@ -151,6 +155,9 @@ describe('EditTicketDependencies (Phase 9 D-02, D-07, D-12, UI-SPEC Contract 3)'
     nextError = null
     holdWrites = false
     releases = []
+    trees = {}
+    treeFail = false
+    holdTree = false
     fetchMock.mockReset()
     fetchMock.mockImplementation(async (input: unknown) => {
       const req = input as Request
@@ -158,6 +165,11 @@ describe('EditTicketDependencies (Phase 9 D-02, D-07, D-12, UI-SPEC Contract 3)'
       const path = url.pathname.replace(/^\/api\/v1/, '')
       calls.push({ method: req.method, path, search: url.search })
       if (path === '/tickets/42') return json(200, ticketWith(server, status))
+      if (path === '/tickets/UL-42/dependencies/tree') {
+        if (holdTree) await new Promise<void>((r) => releases.push(r))
+        if (treeFail) return json(500, { detail: 'boom', code: 'internal' })
+        return json(200, trees[url.searchParams.get('direction') ?? ''])
+      }
       if (path === '/auth/me') return json(200, { is_active: true, must_change_password: false, ...USERS.member })
       const link = path.match(/^\/tickets\/(UL-\d+)\/dependencies\/(UL-\d+)$/)
       if (link) {
@@ -488,5 +500,90 @@ describe('EditTicketDependencies (Phase 9 D-02, D-07, D-12, UI-SPEC Contract 3)'
     expect(await screen.findByRole('button', { name: 'Needs: add a ticket UL-42 needs' })).toBeDisabled()
     expect(screen.getByText('A ticket can need up to 30 other tickets.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Blocks: add a ticket that needs UL-42' })).not.toBeDisabled()
+  })
+  const treeNode = (id: number, children: unknown[] = [], over: Record<string, unknown> = {}) => ({
+    id,
+    key: `UL-${id}`,
+    title: `Ticket ${id}`,
+    status: 'TODO',
+    closed: false,
+    repeat: false,
+    children,
+    ...over,
+  })
+  const treeOf = (direction: string, nodes: unknown[]) => ({
+    root: { id: 42, key: 'UL-42', title: 'Chat', status: 'TODO', closed: false },
+    direction,
+    nodes,
+    truncated: false,
+    max_depth: 30,
+    max_nodes: 200,
+  })
+  const treeCalls = () => calls.filter((c) => c.path === '/tickets/UL-42/dependencies/tree')
+
+  it('no Show tree when both lists are empty', async () => {
+    renderCard('member')
+    await screen.findByText('No ticket needs this one.')
+    expect(screen.queryByRole('button', { name: 'Show tree' })).not.toBeInTheDocument()
+  })
+
+  it('Show tree fetches the Needs tree, expanded on level 1; Blocks refetches and resets; Expand all / Collapse all', async () => {
+    server = { needs: [ref(9)], blocks: [ref(57)] }
+    trees = {
+      needs: treeOf('needs', [treeNode(9, [treeNode(4, [treeNode(2)])])]),
+      blocks: treeOf('blocks', [treeNode(57, [treeNode(60)])]),
+    }
+    renderCard('member')
+    const toggle = await screen.findByRole('button', { name: 'Show tree' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(treeCalls()).toHaveLength(0)
+    fireEvent.click(toggle)
+    const hide = screen.getByRole('button', { name: 'Hide tree' })
+    expect(hide).toHaveAttribute('aria-expanded', 'true')
+    const region = await screen.findByRole('region', { name: 'Dependency tree' })
+    expect(document.getElementById(hide.getAttribute('aria-controls') ?? '')).toContainElement(region)
+    expect(treeCalls()[0].search).toBe('?direction=needs')
+    expect(within(region).getByText('UL-4')).toBeInTheDocument()
+    expect(within(region).queryByText('UL-2')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Expand all' }))
+    expect(within(region).getByText('UL-2')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse all' }))
+    await waitFor(() => expect(within(region).queryByText('UL-4')).not.toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Blocks' }))
+    await waitFor(() => expect(treeCalls().some((c) => c.search === '?direction=blocks')).toBe(true))
+    const blocks = await screen.findByRole('region', { name: 'Dependency tree' })
+    // Level 1 expanded again for the new direction.
+    expect(await within(blocks).findByText('UL-60')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Hide tree' }))
+    expect(screen.queryByRole('region', { name: 'Dependency tree' })).not.toBeInTheDocument()
+  })
+
+  it('starts on Blocks when the ticket needs nothing', async () => {
+    server = { needs: [], blocks: [ref(57)] }
+    trees = { blocks: treeOf('blocks', [treeNode(57)]) }
+    renderCard('member')
+    fireEvent.click(await screen.findByRole('button', { name: 'Show tree' }))
+    await waitFor(() => expect(treeCalls()[0]?.search).toBe('?direction=blocks'))
+    expect(screen.getByRole('radio', { name: 'Blocks' })).toBeChecked()
+  })
+
+  it('shows Loading the tree… while it loads, and a failed load offers Try again', async () => {
+    server = { needs: [ref(9)], blocks: [] }
+    trees = { needs: treeOf('needs', [treeNode(9)]) }
+    holdTree = true
+    treeFail = true
+    renderCard('member')
+    fireEvent.click(await screen.findByRole('button', { name: 'Show tree' }))
+    expect(await screen.findByText('Loading the tree…')).toBeInTheDocument()
+    releases.forEach((r) => r())
+    holdTree = false
+    expect(await screen.findByText("Couldn't load the tree.")).toBeInTheDocument()
+    treeFail = false
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    const region = await screen.findByRole('region', { name: 'Dependency tree' })
+    expect(within(region).getByText('UL-9')).toBeInTheDocument()
   })
 })
