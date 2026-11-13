@@ -14,6 +14,9 @@ export type {
   ImportPhaseRow,
   ImportTicketRow,
   RoadmapImportRequest,
+  PhaseGraph,
+  PhaseGraphTicket,
+  PhaseGraphOutside,
 } from './model/types'
 // Roadmap endpoints are generated from the OpenAPI schema (tag `roadmap`); the rest of the UI
 // reaches them only through this barrel. Run `npm run codegen` after changing a roadmap route.
@@ -21,6 +24,7 @@ export {
   useGetRoadmapQuery,
   useListPhasesQuery,
   useGetPhaseQuery,
+  useGetPhaseGraphQuery,
   useCreatePhaseMutation,
   useUpdatePhaseMutation,
   useDeletePhaseMutation,

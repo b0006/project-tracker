@@ -13,4 +13,7 @@ export type {
   ImportPhaseRow,
   ImportTicketRow,
   RoadmapImportRequest,
+  PhaseGraph,
+  PhaseGraphTicket,
+  PhaseGraphOutside,
 } from '@/shared/api'

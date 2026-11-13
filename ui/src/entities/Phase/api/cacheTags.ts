@@ -7,6 +7,8 @@ import { trackerApi } from '@/shared/api'
 // - the overview (`Roadmap`) is one payload: counts, open, recently closed and the backlog;
 // - the phase lists (`PhaseList`) back Show all done phases and the ticket Phase field options;
 // - one phase caches per number (`Phase`, id = the number it was asked with);
+// - the dependency graph caches under the same `Phase` id, plus `TicketDeps`, so any ticket or
+//   link write (status, phase, a need added or removed) refetches it, as does any phase write;
 // - a create changes the overview and the lists, and every `Phase`: the phases it depends on gain
 //   a Blocks line, and a 404 cached for its number must refetch;
 // - an update or a delete can renumber or drop a phase, and dependency lines on other phases name
@@ -30,6 +32,9 @@ trackerApi.enhanceEndpoints({
     },
     getPhase: {
       providesTags: (_r, _e, { num }) => [{ type: 'Phase', id: num }],
+    },
+    getPhaseGraph: {
+      providesTags: (_r, _e, { num }) => [{ type: 'Phase', id: num }, 'TicketDeps'],
     },
     createPhase: {
       invalidatesTags: [...PHASE_TAGS],

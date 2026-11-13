@@ -1,14 +1,16 @@
 import { useState } from 'react'
-import { Alert, Button, Flex, Result } from 'antd'
+import { Alert, Button, Flex, Result, Segmented } from 'antd'
+import { ApartmentOutlined, TableOutlined } from '@ant-design/icons'
 import { useSelector } from 'react-redux'
-import { useNavigate, useParams } from 'react-router-dom'
-import { isBacklogNum, isValidPhaseNum, useGetPhaseQuery } from '@/entities/Phase'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { isBacklogNum, isValidPhaseNum, useGetPhaseQuery, type PhaseDetail as PhaseData } from '@/entities/Phase'
 import { selectIsLead } from '@/entities/User'
 import { getErrorCode } from '@/shared/api'
 import { APP_NAME } from '@/shared/const/app'
 import { getRouteRoadmap } from '@/shared/const/router'
 import { useDocumentTitle } from '@/shared/lib/hooks'
 import { CycleTicketTable } from '@/widgets/CycleTicketTable'
+import { PhaseDependencyGraph } from '@/widgets/PhaseDependencyGraph'
 import { PhaseBreadcrumb, PhaseDetail, PhaseDetailSkeleton } from '@/widgets/PhaseDetail'
 
 // UI-SPEC "Phase detail" 404: an unknown number, or one that fails the number rule. The number in
@@ -36,6 +38,53 @@ const isMissingPhase = (error: unknown) => {
   if (code === 'not_found' || code === 'invalid_phase_num') return true
   const status = (error as { status?: unknown } | undefined)?.status
   return status === 404 || status === 422
+}
+
+type TicketsView = 'table' | 'graph'
+
+const VIEW_OPTIONS = [
+  { value: 'table' as const, label: 'Table', icon: <TableOutlined aria-hidden /> },
+  { value: 'graph' as const, label: 'Graph', icon: <ApartmentOutlined aria-hidden /> },
+]
+
+/**
+ * The Tickets card body (UI-SPEC Contract 5, P16): a Table | Graph switch over the table or the
+ * dependency graph. The page composes both widgets (a widget never imports a widget). The choice
+ * lives in the URL as `?view=graph`; only that exact value picks the graph, anything else is the
+ * table (T-09-32). A switch replaces the history entry, so it piles up nothing. The graph is
+ * mounted, and so fetched, only while it is chosen.
+ */
+const TicketsSlot = ({ phase }: { phase: PhaseData }) => {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const view: TicketsView = searchParams.get('view') === 'graph' ? 'graph' : 'table'
+  // No tickets: PhaseDetail shows its empty line instead of the slot, so no switch either.
+  if (phase.tickets.length === 0) return <CycleTicketTable tickets={phase.tickets} />
+  const setView = (next: TicketsView) =>
+    setSearchParams(
+      (prev) => {
+        const params = new URLSearchParams(prev)
+        if (next === 'graph') params.set('view', 'graph')
+        else params.delete('view')
+        return params
+      },
+      { replace: true },
+    )
+  return (
+    <Flex vertical gap={16}>
+      <Segmented<TicketsView>
+        aria-label="Show tickets as"
+        options={VIEW_OPTIONS}
+        value={view}
+        onChange={setView}
+        style={{ alignSelf: 'flex-start' }}
+      />
+      {view === 'graph' ? (
+        <PhaseDependencyGraph num={phase.num} />
+      ) : (
+        <CycleTicketTable tickets={phase.tickets} />
+      )}
+    </Flex>
+  )
 }
 
 const titleOf = (num: string) =>
@@ -107,7 +156,7 @@ const PhaseView = ({ num }: { num: string }) => {
     <PhaseDetail
       phase={currentData}
       isLead={isLead}
-      ticketsSlot={<CycleTicketTable tickets={currentData.tickets} />}
+      ticketsSlot={<TicketsSlot phase={currentData} />}
     />
   )
   if (!isError) return detail
