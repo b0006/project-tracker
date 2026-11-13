@@ -1,6 +1,6 @@
 """Admin CLI: `python -m src.cli create-user | reset-password | login-link | set-role |
 create-api-token | revoke-api-token | github-reconcile | docs-sync | import-roadmap | import-tz |
-telegram-test | meetings-doc-note | seed`.
+telegram-test | meetings-doc-note | backfill-dependencies | seed`.
 
 The operator (shell access on the box) acts as `SYSTEM`, which passes the lead checks in
 `user_service`. Passwords are never taken on the command line, where they would land in shell
@@ -53,6 +53,13 @@ at the top of the Docs page `meetings` («Созвоны») as a new version by 
 `meetings/template` when it is missing, so Create notes works after the deploy. It is idempotent
 (a note already there and an existing template are left alone), and a missing `meetings` page is
 refused with a plain sentence and nothing written. `seed` creates both pages for local work.
+
+`backfill-dependencies [--apply] [--as <lead>] [--report <path>] [--from-json <file>]` (Phase 9
+D-11, D-13, D-14) turns the `**Зависимости.**` lines of the ticket bodies into ticket links. It
+previews by default: only the plain `UL-n` items of the Нужны clause become links, and every
+other shape is reported, never guessed. It never edits a body and never removes a link.
+`--from-json` reads a JSON export of the tickets instead of the database: preview only, it opens
+no database session and refuses `--apply` and `--as`.
 """
 
 from __future__ import annotations
@@ -68,6 +75,7 @@ from zoneinfo import ZoneInfo
 import typer
 from sqlalchemy import func, select
 
+from .core import dependency_backfill
 from .core.config import docs_source_dir, settings
 from .core.db import SessionLocal
 from .core.errors import (
@@ -79,6 +87,7 @@ from .core.errors import (
     UnprocessableError,
 )
 from .core.security import generate_api_token, hash_password
+from .core.ticket_keys import parse_ticket_ref
 from .integrations.github_client import GitHubClient, GitHubError
 from .models import ApiToken, Ticket, User
 from .services import (
@@ -696,6 +705,101 @@ def meetings_doc_note(
     except AppError as e:
         raise _fail(e) from None
     for line in lines:
+        typer.echo(line)
+
+
+def _export_ref(value: object) -> int | None:
+    """A ticket id from an export row's `id`, `key` or a `depends_on` element (an int, `UL-n`,
+    or an object with `id` or `key`); None when it names none."""
+    if isinstance(value, dict):
+        value = value.get("id", value.get("key"))
+    if isinstance(value, (int, str)) and not isinstance(value, bool):
+        try:
+            return parse_ticket_ref(value)
+        except AppError:
+            return None
+    return None
+
+
+def _read_export(path: Path) -> list[dependency_backfill.BackfillRow]:
+    """The rows of a JSON export of the tickets (`--from-json`): a list of ticket objects, or an
+    object with `items`. Each needs an id (`id`, or the number in `key`); `status` and `body_md`
+    are read as given, and an optional `depends_on` list counts as links already stored."""
+    try:
+        document = json.loads(path.read_bytes().decode("utf-8"))
+    except OSError:
+        raise CommandRefusedError(f"Can't read the file {path.name!r}.") from None
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
+        raise CommandRefusedError(f"The file {path.name!r} is not a JSON document.") from None
+    items = document.get("items") if isinstance(document, dict) else document
+    if not isinstance(items, list):
+        raise CommandRefusedError(
+            f"The file {path.name!r} is not a list of tickets (nor an object with 'items')."
+        )
+    rows: list[dependency_backfill.BackfillRow] = []
+    for n, item in enumerate(items, start=1):
+        ticket_id = (
+            _export_ref(item.get("id") or item.get("key")) if isinstance(item, dict) else None
+        )
+        if ticket_id is None:
+            raise CommandRefusedError(f"Ticket {n} of {path.name!r} has no ticket id or key.")
+        body = item.get("body_md")
+        deps = item.get("depends_on") or []
+        rows.append(
+            dependency_backfill.BackfillRow(
+                id=ticket_id,
+                status=str(item.get("status") or ""),
+                body_md=body if isinstance(body, str) else None,
+                depends_on=tuple(
+                    i
+                    for i in (_export_ref(d) for d in (deps if isinstance(deps, list) else []))
+                    if i is not None
+                ),
+            )
+        )
+    return rows
+
+
+def _backfill_from_json(path: Path) -> tuple[dependency_backfill.BackfillPlan, str]:
+    """The plan over a JSON export. Opens no database session (D-14)."""
+    rows = _read_export(path)
+    return dependency_backfill.plan_backfill(rows, {}), path.name
+
+
+@app.command("backfill-dependencies")
+def backfill_dependencies(
+    apply: bool = typer.Option(False, "--apply", help="write the links (default: preview)"),
+    as_username: str | None = typer.Option(
+        None, "--as", help="the active lead the links are credited to (default: SYSTEM)"
+    ),
+    report: str | None = typer.Option(
+        None, "--report", help="write the full report: a .md or .json path, or - for stdout"
+    ),
+    from_json: Path | None = typer.Option(
+        None, "--from-json", help="preview a JSON export of the tickets instead of the database"
+    ),
+) -> None:
+    """Preview (default) or write the ticket links the bodies' **Зависимости.** lines name
+    (Phase 9 D-11). Only the plain UL-n items of the Нужны clause become links; everything else
+    is reported, never guessed. It never edits a body and never removes a link, and a second run
+    adds nothing. --from-json reads a JSON export instead of the database: it is preview only and
+    opens no database."""
+    try:
+        if from_json is not None:
+            if apply or as_username is not None:
+                raise CommandRefusedError(
+                    "--from-json is preview only: it reads a file, not the database."
+                )
+            plan, source = _backfill_from_json(from_json)
+            actor, applied = "nobody (a file preview)", False
+        else:
+            raise CommandRefusedError("Only --from-json is supported for now.")
+    except CommandRefusedError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(1) from None
+    for line in dependency_backfill.summary_lines(
+        plan, source=source, applied=applied, actor=actor
+    ):
         typer.echo(line)
 
 
