@@ -14,7 +14,8 @@ guesses: only the plain `UL-n` items of the needs clause become links, everythin
    not `Нужн` + `ен`.
 3. The clause's head runs up to its first `;` outside parentheses; its items are split at the
    commas outside parentheses. An item is plain when, with its parentheticals removed, it is one
-   or more `UL-n` keys joined by ` и ` or `/`. Only plain items' keys are needs.
+   or more `UL-n` keys joined by ` и ` or `/`, and the whole item, its parentheticals included,
+   has no hedge word and no range. Only plain items' keys are needs.
 4. `Разблокирует` (colon optional) starts the unblocks sentence. Its keys are claims the backfill
    cross-checks against the needs, never links; ranges (`UL-6…UL-12`, an en or em dash between two keys,
    `UL-6-UL-12`) are kept as text and never expanded.
@@ -29,9 +30,12 @@ Reasons (a stable vocabulary; the report groups by them):
 - ambiguous (never linked; the keys are suggestions for a person): `several_dependency_lines`
   (two or more anchors: nothing is read), `no_needs_clause` (an anchor line with no capitalised
   needs word that is not an explicit none), `keys_after_semicolon` (keys in the needs clause after
-  its first `;`), `hedged_item` (an item with `или`, `если`, `желател…`, `лучше`, `по роадмапу`,
-  `опционально`, a negation `не`, `без` or `кроме`, or a range), `no_key_item` (an item with no
-  key), `prose_item` (keys with words around them).
+  its first `;`), `hedged_item` (an item with `или`, `либо`, `если`, `желател…`, `лучше`,
+  `по роадмапу`, `опционал…`, `необязательн…`, `по/при возможности`, `вместо`, `взамен`,
+  `альтернатив…`, a negation `не`, `без` or `кроме`, or a range, anywhere in the item, its
+  parentheses included, but not inside «» or backticks, which quote a name; the suggestion names
+  every key of the item), `no_key_item` (an item with
+  no key), `prose_item` (keys with words around them).
 """
 
 from __future__ import annotations
@@ -49,10 +53,17 @@ EXPLICIT_NONE = re.compile(r"^(?:Ничего не ждёт|Ничего не н
 KEY = re.compile(r"(?<![A-Za-z0-9])UL-([0-9]{1,9})(?![0-9])")
 _PLAIN_PART = re.compile(r"UL-[0-9]{1,9}")
 RANGE = re.compile(r"UL-[0-9]{1,9}\s*(?:\u2026|\u2013|\u2014|-|\.\.\.?)\s*UL-[0-9]{1,9}(?![0-9])")
-# Words that make an item a judgement call (D-13: never guess).
+# Words that make an item a judgement call (D-13: never guess). They are looked for in the whole
+# item, its parentheses included: `UL-7 (опционально)`, `UL-7 (или UL-9)` and
+# `UL-7 (не обязательно)` are hedged, never plain. `или`, `либо`, `вместо`, `взамен` and
+# `альтернатив…` also catch a key in the parentheses named as an alternative.
 HEDGES = re.compile(
-    r"\b(?:или|если|желател\w*|лучше|по роадмапу|опционально|не|без|кроме)\b", re.IGNORECASE
+    r"\b(?:или|либо|если|желател\w*|лучше|по роадмапу|опционал\w*|необязательн\w*|"
+    r"по возможности|при возможности|вместо|взамен|альтернатив\w*|не|без|кроме)\b",
+    re.IGNORECASE,
 )
+# A quoted name (in «» or backticks) is a name, not a hedge: the hedge check skips it.
+_QUOTED = re.compile(r"«[^»]*»|`[^`]*`")
 _JOINERS = re.compile(r"\s+и\s+|\s*/\s*")
 
 # A finding's excerpt is at most this many characters.
@@ -75,9 +86,12 @@ class Finding:
 @dataclass(frozen=True)
 class ParsedLine:
     """What one body says. `needs` are the ids of the plain items (in order, deduplicated);
-    `ambiguous` findings are never linked and want a person's look; `info` findings are notes."""
+    `need_items` maps each need to the item that named it, as written (its note in parentheses
+    included), so the report shows a reviewer what each link rests on; `ambiguous` findings are
+    never linked and want a person's look; `info` findings are notes."""
 
     needs: list[int] = field(default_factory=list)
+    need_items: dict[int, str] = field(default_factory=dict)
     ambiguous: list[Finding] = field(default_factory=list)
     info: list[Finding] = field(default_factory=list)
     unblocks: list[int] = field(default_factory=list)
@@ -170,19 +184,29 @@ def _blank(text: str, start: int, end: int) -> str:
 
 
 def _classify_item(
-    item: str, needs: list[int], ambiguous: list[Finding], info: list[Finding]
+    item: str,
+    needs: list[int],
+    ambiguous: list[Finding],
+    info: list[Finding],
+    need_items: dict[int, str],
 ) -> None:
     """Put one item of the needs head where it belongs: a plain item's keys into `needs`, any
-    other item into `ambiguous` with its keys (outside parentheses) as suggestions. Keys inside
-    an item's parentheses are never needs (`key_in_parentheses`)."""
+    other item into `ambiguous` with its keys as suggestions. The hedge check reads the whole item,
+    parentheses included, before an item counts as plain (CR-01): a hedged item's suggestion names
+    every key of the item, the ones in its parentheses too (`UL-7 (или UL-9)` suggests both).
+    Otherwise keys inside an item's parentheses are never needs (`key_in_parentheses`)."""
     bare, removed = strip_parentheticals(item)
     keys = keys_in(bare)
-    if is_plain(item):
+    hedged = bool(HEDGES.search(_QUOTED.sub(" ", item)) or RANGE.search(item))
+    if is_plain(item) and not hedged:
         needs.extend(keys)
+        for k in keys:
+            need_items.setdefault(k, excerpt(item))
+    elif hedged and keys_in(item):
+        keys = keys_in(bare + " " + removed)
+        ambiguous.append(Finding("hedged_item", keys, excerpt(item)))
     elif not keys:
         ambiguous.append(Finding("no_key_item", [], excerpt(item)))
-    elif HEDGES.search(item) or RANGE.search(item):
-        ambiguous.append(Finding("hedged_item", keys, excerpt(item)))
     else:
         ambiguous.append(Finding("prose_item", keys, excerpt(item)))
     in_parens = [k for k in keys_in(removed) if k not in keys]
@@ -216,6 +240,7 @@ def parse_body(body_md: str | None) -> ParsedLine:
     if EXPLICIT_NONE.match(rest):
         info.append(Finding("explicit_none", [], excerpt(rest)))
     needs: list[int] = []
+    need_items: dict[int, str] = {}
     clause: str | None = None
     masked = rest  # the line with the needs clause and the unblocks sentence blanked out
     u = UNBLOCKS.search(rest)
@@ -230,7 +255,7 @@ def parse_body(body_md: str | None) -> ParsedLine:
         for raw in split_top(head, ","):
             item = raw.strip()
             if item:
-                _classify_item(item, needs, ambiguous, info)
+                _classify_item(item, needs, ambiguous, info, need_items)
         tail = ";".join(tails).strip()
         if keys_in(tail):
             ambiguous.append(Finding("keys_after_semicolon", keys_in(tail), excerpt(tail)))
@@ -249,6 +274,7 @@ def parse_body(body_md: str | None) -> ParsedLine:
         info.append(Finding("mentioned_elsewhere", elsewhere, excerpt(masked)))
     return ParsedLine(
         needs=list(dict.fromkeys(needs)),
+        need_items=need_items,
         ambiguous=ambiguous,
         info=info,
         unblocks=unblocks,

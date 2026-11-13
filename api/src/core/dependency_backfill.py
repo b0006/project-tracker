@@ -89,6 +89,8 @@ class BackfillPlan:
     with_line: int = 0
     statuses: dict[int, str] = field(default_factory=dict)
     links: dict[int, list[int]] = field(default_factory=dict)
+    # ticket id → need id → the body's item that named it, as written (the report's evidence)
+    link_items: dict[int, dict[int, str]] = field(default_factory=dict)
     skipped: list[Skip] = field(default_factory=list)
     ambiguous: dict[int, list[Finding]] = field(default_factory=dict)
     info: dict[int, list[Finding]] = field(default_factory=dict)
@@ -168,6 +170,7 @@ def plan_backfill(rows: list[BackfillRow], existing: dict[int, list[int]]) -> Ba
             adds.append(dep)
         if adds:
             plan.links[row.id] = adds
+            plan.link_items[row.id] = {d: parsed.need_items.get(d, key(d)) for d in adds}
     plan.cross_check = _cross_check(ordered, ids, stated, claims, ranges)
     return plan
 
@@ -278,9 +281,15 @@ def render_markdown(plan: BackfillPlan, *, source: str, applied: bool, actor: st
         "",
     ]
     if plan.links:
-        out += ["| Ticket | Status | Needs (links to add) |", "|---|---|---|"]
+        out += [
+            "| Ticket | Status | Needs (links to add) | As written (each item, its note included) |",
+            "|---|---|---|---|",
+        ]
         for t in sorted(plan.links):
-            out.append(f"| {key(t)} | {plan.statuses.get(t, '')} | {keys(plan.links[t])} |")
+            out.append(
+                f"| {key(t)} | {plan.statuses.get(t, '')} | {keys(plan.links[t])} | "
+                f"{_cell(' · '.join(_items(plan, t)))} |"
+            )
     else:
         out.append("Nothing to link.")
     out += ["", "## Skipped", ""]
@@ -320,6 +329,13 @@ def render_markdown(plan: BackfillPlan, *, source: str, applied: bool, actor: st
     return "\n".join(out)
 
 
+def _items(plan: BackfillPlan, ticket: int) -> list[str]:
+    """The distinct body items behind `ticket`'s links, in link order (`UL-4 и UL-5 (готовы)`
+    stands once for both of its keys)."""
+    found = plan.link_items.get(ticket, {})
+    return list(dict.fromkeys(found.get(d, key(d)) for d in plan.links.get(ticket, ())))
+
+
 def _findings_section(title: str, findings: dict[int, list[Finding]], keys_label: str) -> list[str]:
     out = ["", f"## {title}", ""]
     rows = [(f.reason, t, f) for t, fs in findings.items() for f in fs]
@@ -357,7 +373,12 @@ def to_json(plan: BackfillPlan, *, source: str, applied: bool, actor: str) -> di
             "cross_check": dict(plan.cross_counts()),
         },
         "will_link": [
-            {"ticket": key(t), "status": plan.statuses.get(t, ""), "needs": [key(k) for k in v]}
+            {
+                "ticket": key(t),
+                "status": plan.statuses.get(t, ""),
+                "needs": [key(k) for k in v],
+                "as_written": _items(plan, t),
+            }
             for t, v in sorted(plan.links.items())
         ],
         "skipped": [

@@ -91,6 +91,35 @@ def test_negations_hedges_and_ranges_are_hedged_items(item: str):
     assert [f.reason for f in parsed.ambiguous] == ["hedged_item"]
 
 
+@pytest.mark.parametrize(
+    ("body", "needs", "ambiguous"),
+    [
+        ("**Зависимости.** Нужны: UL-7 (опционально), UL-8.", [8], [("hedged_item", [7])]),
+        ("**Зависимости.** Нужны: UL-7 (или UL-9), UL-8.", [8], [("hedged_item", [7, 9])]),
+        ("**Зависимости.** Нужен UL-7 (не обязательно).", [], [("hedged_item", [7])]),
+        ("**Зависимости.** Нужен UL-7 (необязательно).", [], [("hedged_item", [7])]),
+        ("**Зависимости.** Нужен UL-7 (либо UL-9).", [], [("hedged_item", [7, 9])]),
+        ("**Зависимости.** Нужен UL-7 (по возможности).", [], [("hedged_item", [7])]),
+        ("**Зависимости.** Нужен UL-7 (вместо UL-9).", [], [("hedged_item", [7, 9])]),
+        ("**Зависимости.** Нужен UL-7 (желательно, если успеем).", [], [("hedged_item", [7])]),
+    ],
+)
+def test_a_hedge_in_a_plain_items_parentheses_makes_it_ambiguous(body, needs, ambiguous):
+    """CR-01: the hedge check reads the whole item, parentheses included, before an item counts
+    as plain; an alternative key named in the parentheses is a suggestion too, never a link."""
+    parsed = parse_body(body)
+    assert parsed.needs == needs
+    assert _reasons(parsed.ambiguous) == ambiguous
+    assert parsed.info == []
+
+
+def test_a_quoted_name_in_the_parentheses_is_not_a_hedge():
+    parsed = parse_body("**Зависимости.** Нужны: UL-87 («Не беспокоить» и рабочие часы).")  # noqa: RUF001
+    assert parsed.needs == [87]
+    assert parsed.ambiguous == []
+    assert parsed.need_items == {87: "UL-87 («Не беспокоить» и рабочие часы)"}  # noqa: RUF001
+
+
 def test_a_key_less_item_and_a_prose_item_are_ambiguous():
     assert _reasons(
         parse_body("**Зависимости.** Нужны: основные тикеты фазы 13 на проде.").ambiguous

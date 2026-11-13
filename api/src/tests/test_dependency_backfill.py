@@ -222,12 +222,29 @@ def test_the_report_has_every_section_and_no_path():
         assert section in md
     assert "- links: 1 to add on 1 ticket" in md
     assert "0 self_link, 0 missing_target, 0 already_linked, 0 would_loop" in md
-    assert "| UL-1 | TODO | UL-2 |" in md
+    assert "| UL-1 | TODO | UL-2 | UL-2 |" in md
     assert "контракт из UL-3 \\| x" in md  # a pipe in an excerpt never breaks the table
     data = to_json(plan, source="tickets.json", applied=False, actor="nobody")
-    assert data["will_link"] == [{"ticket": "UL-1", "status": "TODO", "needs": ["UL-2"]}]
+    assert data["will_link"] == [
+        {"ticket": "UL-1", "status": "TODO", "needs": ["UL-2"], "as_written": ["UL-2"]}
+    ]
     assert data["ambiguous"][0]["keys"] == ["UL-3"]
     assert json.dumps(data, ensure_ascii=False)
+
+
+def test_will_link_shows_each_item_as_written_with_its_note():
+    """CR-01: the lead reviews what each link rests on, the note in parentheses included."""
+    rows = [
+        _row(1, "Нужны: UL-2 (лента), UL-3 и UL-4 (готовы), UL-5 (опционально)."),
+        *(_row(i, "") for i in (2, 3, 4, 5)),
+    ]
+    plan = plan_backfill(rows, {})
+    assert plan.links[1] == [2, 3, 4]
+    md = render_markdown(plan, source="tickets.json", applied=False, actor="nobody")
+    assert "| UL-1 | TODO | UL-2, UL-3, UL-4 | UL-2 (лента) · UL-3 и UL-4 (готовы) |" in md
+    data = to_json(plan, source="tickets.json", applied=False, actor="nobody")
+    assert data["will_link"][0]["as_written"] == ["UL-2 (лента)", "UL-3 и UL-4 (готовы)"]
+    assert [(f["reason"], f["keys"]) for f in data["ambiguous"]] == [("hedged_item", ["UL-5"])]
 
 
 def test_a_refused_ticket_moves_to_skipped_under_the_code():
@@ -451,7 +468,9 @@ def test_from_json_writes_markdown_json_and_stdout_reports(tmp_path: Path):
         str(tmp_path / "r.json"),
     )
     data = json.loads((tmp_path / "r.json").read_text(encoding="utf-8"))
-    assert data["will_link"] == [{"ticket": "UL-12", "status": "TODO", "needs": ["UL-8"]}]
+    assert data["will_link"] == [
+        {"ticket": "UL-12", "status": "TODO", "needs": ["UL-8"], "as_written": ["UL-8 (база)"]}
+    ]
     assert data["skipped"] == [
         {"reason": "already_linked", "ticket": "UL-12", "key": "UL-7", "path": []}
     ]
