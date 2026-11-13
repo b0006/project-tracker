@@ -2,14 +2,14 @@
 gsd_state_version: "1.0"
 current_phase: 8
 status: complete
-stopped_at: Completed 09-05-PLAN.md
-last_updated: "2026-11-13T03:34:25.944Z"
-state_head: 512dc8dbad71f0c0b12facee54c055f73107bf82
+stopped_at: Completed 09-06-PLAN.md
+last_updated: "2026-11-13T03:51:27.703Z"
+state_head: 73e822127bf9a5690a755fbd2dc146bcf27d79fc
 progress:
   total_phases: 13
   completed_phases: 12
   total_plans: 169
-  completed_plans: 166
+  completed_plans: 167
   percent: 92
 last_activity: 2026-11-10
 last_activity_desc: Phase 7 (Meeting Calendar and Time Zones) complete — deployed in release 20261110-114314-6c1afadd and verified (production public checks + signed-in walk-through on a local copy of the same commit)
@@ -178,6 +178,7 @@ Decided 2026-11-08 (lead): phases 5.1–5.4 inserted (5.1 = sign-in and registra
 | Phase 09 P03 | 17min | 3 tasks | 7 files |
 | Phase 09 P04 | 16min | 3 tasks | 7 files |
 | Phase 9 P05 | 6min | 3 tasks | 20 files |
+| Phase 09 P06 | 14min | 3 tasks | 21 files |
 
 ## Accumulated Context
 
@@ -375,6 +376,9 @@ Recent decisions affecting current work:
 - [Phase 9]: 09-05: the hand-written TicketReadiness keeps the generated optional fields; readinessView treats missing fields as nothing open
 - [Phase 9]: 09-05: Ready derives from an empty blocked_by plus IDEA/BACKLOG/TODO, not from readiness.ready, so tag and keys cannot disagree
 - [Phase 9]: 09-05: describeEvent's 3-shown helper is renamed shortList and shared by the ТЗ and dependency lines
+- [Phase 09]: 09-06: the barrel exports the tree answer type as DependencyTreeAnswer; the component takes the name DependencyTree
+- [Phase 09]: 09-06: the dependency tree is max-content wide and scrolls in its region; titles ellipsize at 240px (no DocsTree shrink rules)
+- [Phase 09]: 09-06: codes with a global line keep it on the Dependencies card; only unknown codes read the generic dependency line
 
 ### Pending Todos
 
@@ -399,6 +403,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-13T03:34:24.123Z
-Stopped at: Completed 09-05-PLAN.md
+Last session: 2026-11-13T03:51:25.878Z
+Stopped at: Completed 09-06-PLAN.md
 Resume file: None
