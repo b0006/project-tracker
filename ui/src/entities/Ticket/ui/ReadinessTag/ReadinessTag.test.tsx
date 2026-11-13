@@ -3,6 +3,14 @@ import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
 import { ReadinessTag } from '@/entities/Ticket'
 
+// AntD's Tooltip measures itself; jsdom has no ResizeObserver.
+class NoopResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+globalThis.ResizeObserver ??= NoopResizeObserver as unknown as typeof ResizeObserver
+
 const FIVE = ['UL-7', 'UL-8', 'UL-9', 'UL-10', 'UL-11']
 
 const renderTag = (props: Parameters<typeof ReadinessTag>[0]) =>

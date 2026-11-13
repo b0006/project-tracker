@@ -81,7 +81,11 @@ const TICKETS = [
   ticket(3, { status: 'DONE', assignees: [1] }),
   ticket(5, { status: 'TODO', priority: 'LOW', assignees: [1] }),
   ticket(7, { status: 'IN_PROGRESS', assignees: [1] }),
-  ticket(9, { status: 'TODO', priority: 'URGENT' }),
+  ticket(9, {
+    status: 'TODO',
+    priority: 'URGENT',
+    readiness: { ready: true, blocked_by: [], blocks_count: 2 },
+  }),
 ]
 
 const detail = (c: unknown, tickets: unknown[], counts = { tickets: 0, done: 0, unassigned: 0 }) => ({
@@ -199,6 +203,9 @@ describe('CyclesPage: this week, next week, unknown keys', () => {
     const headers = screen.getAllByRole('columnheader').map((h) => h.textContent)
     const cells = within(unassignedRow).getAllByRole('cell')
     expect(cells[headers.indexOf('Assignees')]).toHaveTextContent(/^—$/)
+    // Phase 9: the Readiness column after Status, from the row's readiness.
+    expect(headers.indexOf('Readiness')).toBe(headers.indexOf('Status') + 1)
+    expect(cells[headers.indexOf('Readiness')]).toHaveTextContent(/^ReadyBlocks 2$/)
     expect(within(unassignedRow).getByRole('link', { name: 'Ticket 9' })).toHaveAttribute(
       'href',
       '/tickets/UL-9',

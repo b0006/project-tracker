@@ -1,5 +1,5 @@
 import { Fragment, type CSSProperties } from 'react'
-import { Flex, Tag, theme } from 'antd'
+import { Flex, Tag, theme, Tooltip } from 'antd'
 import { CheckOutlined, HourglassOutlined, NodeIndexOutlined } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
 import { getRouteTicket } from '@/shared/const/router'
@@ -22,6 +22,9 @@ const TAG_STYLE: CSSProperties = { whiteSpace: 'normal', maxWidth: '100%', margi
 // A key never breaks mid-token; its neighbours wrap instead (G-02-13).
 const KEY_STYLE: CSSProperties = { whiteSpace: 'nowrap' }
 
+// Tables and graph cards show this many keys, then `+n` (UI-SPEC zero-one-many).
+const SHOWN_KEYS = 3
+
 const KeyLink = ({ ticketKey, title }: { ticketKey: string; title?: string }) => (
   <Link
     to={getRouteTicket(ticketKey)}
@@ -33,15 +36,32 @@ const KeyLink = ({ ticketKey, title }: { ticketKey: string; title?: string }) =>
 )
 
 /**
+ * `+2`: focusable, its Tooltip opens on hover and on focus, and its label lists the hidden keys,
+ * so nothing is hover-only (UI-SPEC Contract 8).
+ */
+const MoreKeys = ({ keys }: { keys: string[] }) => {
+  const list = keys.join(', ')
+  return (
+    <Tooltip title={list} trigger={['hover', 'focus']}>
+      <span tabIndex={0} aria-label={`${keys.length} more: ${list}`} style={KEY_STYLE}>
+        +{keys.length}
+      </span>
+    </Tooltip>
+  )
+}
+
+/**
  * The readiness tags (Phase 9 D-10, D-16): `Ready`, `Blocked by UL-7, UL-8` and `Blocks 3`.
  * Outlined, with an icon and sentence-case words, so `Blocked by` never reads as the filled red
  * BLOCKED status tag and color is never the only cue. `readinessView` decides which apply; this
  * only draws them. Keys and titles are React text and `Link` children, never HTML.
  */
-export const ReadinessTag = ({ status, readiness, titles }: Props) => {
+export const ReadinessTag = ({ status, readiness, full = false, titles }: Props) => {
   const { token } = theme.useToken()
   const view = readinessView(status, readiness)
   if (isReadinessEmpty(view)) return null
+  const shown = full ? view.blockedBy : view.blockedBy.slice(0, SHOWN_KEYS)
+  const hidden = full ? [] : view.blockedBy.slice(SHOWN_KEYS)
   return (
     <Flex wrap gap={4} align="center">
       {view.ready && (
@@ -56,12 +76,18 @@ export const ReadinessTag = ({ status, readiness, titles }: Props) => {
           style={TAG_STYLE}
         >
           Blocked by{' '}
-          {view.blockedBy.map((key, i) => (
+          {shown.map((key, i) => (
             <Fragment key={key}>
               {i > 0 && ', '}
               <KeyLink ticketKey={key} title={titles?.[key]} />
             </Fragment>
           ))}
+          {hidden.length > 0 && (
+            <>
+              {' '}
+              <MoreKeys keys={hidden} />
+            </>
+          )}
         </Tag>
       )}
       {view.blocksCount > 0 && (

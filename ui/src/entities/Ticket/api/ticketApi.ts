@@ -124,7 +124,9 @@ export const ticketApi = rtkApi.injectEndpoints({
     // ТЗ links) builds on the first instead of the ticket the page had before it (Contract 6).
     // A ticket created in, moved through, assigned in or deleted from IN_PROGRESS / BLOCKED /
     // IN_REVIEW changes the WIP counts, so every write also invalidates 'Wip' (the board
-    // counters, D-05, UI-SPEC U44).
+    // counters, D-05, UI-SPEC U44). A status change or a delete can change other tickets'
+    // readiness, dependency trees and the phase graph, so every write also invalidates
+    // 'TicketDeps' (Phase 9).
     createTicket: b.mutation<Ticket, TicketCreateBody>({
       query: (body) => ({ url: '/tickets', method: 'POST', body }),
       invalidatesTags: [
@@ -138,6 +140,7 @@ export const ticketApi = rtkApi.injectEndpoints({
         'TzOverview',
         'TzItems',
         'Wip',
+        'TicketDeps',
       ],
     }),
     // The answer goes into the cached ticket unless the answer of a PATCH started later (the
@@ -185,6 +188,7 @@ export const ticketApi = rtkApi.injectEndpoints({
         'TzOverview',
         'TzItems',
         'Wip',
+        'TicketDeps',
       ],
     }),
     // A deleted ticket also leaves its cycle, the Unassigned card and the dashboard (WR-UI-06).
@@ -202,6 +206,7 @@ export const ticketApi = rtkApi.injectEndpoints({
         'TzOverview',
         'TzItems',
         'Wip',
+        'TicketDeps',
       ],
     }),
     // Bulk edits refresh the counters but show no WIP warnings (D-06).
@@ -218,6 +223,7 @@ export const ticketApi = rtkApi.injectEndpoints({
         'TzOverview',
         'TzItems',
         'Wip',
+        'TicketDeps',
       ],
     }),
     watchTicket: b.mutation<void, number>({
