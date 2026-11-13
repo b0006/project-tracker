@@ -57,6 +57,7 @@ from ...services import (
 )
 from ...services.authz import can_assign_others
 from ...services.ticket_service import create_ticket as svc_create_ticket
+from ...services.ticket_service import ensure_dependency_patch_allowed
 from ...services.ticket_service import update_ticket as svc_update_ticket
 from ...services.user_service import get_user_by_username_ci
 from ..auth import _actor
@@ -693,6 +694,10 @@ async def update_ticket(
         if assignees is not None:
             current = frozenset(a.id for a in t.assignees)
             raw["assignees"] = await _resolve_usernames(db, assignees, me, current, unknown)
+        if depends_on is not None:
+            # WR-02: the dependency right before the phase lookup below, so a plain member's
+            # changed list is 403 whatever `phase` says (the service checks it again, same rule).
+            await ensure_dependency_patch_allowed(db, actor=me, ticket=t, depends_on=depends_on)
         # null is "unchanged", like every other argument and the published `default: null`; only
         # the string 'none' clears (REST differs: there `phase_id: null` clears).
         if phase is not None:

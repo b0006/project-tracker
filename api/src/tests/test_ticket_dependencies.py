@@ -253,6 +253,30 @@ async def test_the_order_of_checks(client: AsyncClient, lead, lead_auth, member,
     assert await _links() == []
 
 
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"phase_id": 999_999},
+        {"labels": ["x" * 200]},
+        {"tz_refs": ["TZ-NOPE-01"]},
+    ],
+)
+async def test_a_members_dependency_refusal_comes_before_other_fields_checks(
+    client: AsyncClient, lead_auth, member_auth, extra
+):
+    """WR-02: on update, as on create, the dependency right runs right after the assignment rule,
+    before the label, phase and ТЗ checks, so a plain member's changed list is 403 whatever else
+    the patch says."""
+    need = await _ticket(client, lead_auth, "Needed")
+    t = await _ticket(client, lead_auth, "Needs")
+    r = await _patch(client, member_auth, t, [f"UL-{need}"], **extra)
+    assert r.status_code == 403 and r.json()["code"] == "forbidden", r.text
+    assert await _links() == []
+    # The same fields with an unchanged list are the field's own error, never the right.
+    r = await _patch(client, member_auth, t, [], **extra)
+    assert r.status_code in (400, 422) and r.json()["code"] != "forbidden", r.text
+
+
 async def test_create_with_dependencies(client: AsyncClient, lead, lead_auth, member, member_auth):
     a = await _ticket(client, lead_auth, "Needed")
     mark = await _watermark()

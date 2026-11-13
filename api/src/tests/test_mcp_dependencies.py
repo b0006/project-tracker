@@ -160,6 +160,20 @@ async def test_a_member_is_refused_adding_a_need_and_nothing_is_written(as_user,
     assert _inner(got["title"]) == "Endpoint after"  # the title edit was not saved either
 
 
+async def test_a_members_refusal_comes_before_the_phase_lookup(as_user, member, pair):
+    """WR-02: the tool checks the dependency right before it resolves `phase`, so an unknown or
+    malformed phase never hides a plain member's 403."""
+    need, ticket = pair
+    as_user(member)
+    for phase in ("999.99", "not-a-phase"):
+        with pytest.raises(m.ToolError, match=re.escape("(code: forbidden)")):
+            await m.update_ticket(ticket=ticket, depends_on=[need], phase=phase)
+    assert await _needs(ticket) == []
+    # An unchanged list leaves the phase's own error in front.
+    with pytest.raises(m.ToolError, match=re.escape("(code: unknown_phases)")):
+        await m.update_ticket(ticket=ticket, depends_on=[], phase="999.99")
+
+
 async def test_null_depends_on_alone_is_nothing_to_change(as_user, lead, pair):
     _, ticket = pair
     as_user(lead)

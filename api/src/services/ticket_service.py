@@ -417,6 +417,25 @@ async def _dependency_ids(db: AsyncSession, ticket_id: int) -> set[int]:
     return set(rows.scalars())
 
 
+async def ensure_dependency_patch_allowed(
+    db: AsyncSession, *, actor: User | SystemActor, ticket: Ticket, depends_on: list[Any]
+) -> tuple[list[int] | None, set[int]]:
+    """The rights part of a `depends_on` patch (Phase 9 D-01): parse the list (422
+    `invalid_ticket_key`; the sets must be compared), compare it with the stored set and refuse a
+    real change by anyone but SYSTEM, a lead or a sub-lead (403 `forbidden`). An equal set is
+    never refused. Answers the wanted ids (None for an equal set) and the stored ones.
+
+    `update_ticket` runs it right after the assignment rule, before any other field's check
+    (WR-02). MCP `update_ticket` calls it before it resolves its `phase` argument, so a plain
+    member's refusal never depends on another argument there either."""
+    wanted = _parse_dependency_refs(depends_on)
+    current = await _dependency_ids(db, ticket.id)
+    if set(wanted) == current:
+        return None, current
+    ensure_dependency_change_allowed(actor, current, wanted)
+    return wanted, current
+
+
 async def dependency_edges(db: AsyncSession) -> dict[int, list[int]]:
     """Every stored link as adjacency `ticket_id → [depends_on_id, …]`, each list sorted by id,
     in one SELECT. The loop check uses it; readers outside this module (the backfill) get the
@@ -580,12 +599,24 @@ async def update_ticket(
       rule, every id the patch adds must name an active, non-system user (400
       `invalid_assignees`); ids already on the ticket are kept even when deactivated (WR-01).
     """
-    # D-01/D-13: after the adapter loaded the ticket, before any write or ensure_current. Then
-    # only the ids being added must name an active person (WR-01).
+    # D-01/D-13: after the adapter loaded the ticket, before any write or ensure_current, and in
+    # create_ticket's order (WR-02): both rights checks first, so a refusal never depends on
+    # another field of the patch. Then only the ids being added must name an active person
+    # (WR-01), then the other fields' checks, and the dependency list's own checks last.
+    current_assignees: set[int] = set()
     if "assignees" in patch:
-        current = {a.id for a in (ticket.assignees or [])}
-        ensure_assignment_allowed(actor, current, patch["assignees"] or [])
-        await _check_assignable(db, set(patch["assignees"] or []) - current)
+        current_assignees = {a.id for a in (ticket.assignees or [])}
+        ensure_assignment_allowed(actor, current_assignees, patch["assignees"] or [])
+    dependency_ids: list[int] | None = None
+    current_deps: set[int] = set()
+    if "depends_on" in patch:
+        if patch["depends_on"] is not None:
+            dependency_ids, current_deps = await ensure_dependency_patch_allowed(
+                db, actor=actor, ticket=ticket, depends_on=patch["depends_on"]
+            )
+        patch = {k: v for k, v in patch.items() if k != "depends_on"}
+    if "assignees" in patch:
+        await _check_assignable(db, set(patch["assignees"] or []) - current_assignees)
     if "labels" in patch:  # before any write, so a rejected patch leaves nothing behind
         check_labels(patch["labels"], ticket.labels)
     if "phase_id" in patch:  # likewise
@@ -594,24 +625,13 @@ async def update_ticket(
     if "tz_refs" in patch:  # likewise
         tz_items = await _resolve_tz_refs(db, patch["tz_refs"])
         patch = {k: v for k, v in patch.items() if k != "tz_refs"}
-    # Phase 9 D-01: like the assignment rule, after the adapter loaded the ticket and before any
-    # write or ensure_current. Parsed first, since the sets must be compared; an equal set (or a
-    # null, which callers never send) changes nothing and is never refused.
-    dependency_ids: list[int] | None = None
-    if "depends_on" in patch:
-        if patch["depends_on"] is not None:
-            wanted = _parse_dependency_refs(patch["depends_on"])
-            current_deps = await _dependency_ids(db, ticket.id)
-            if set(wanted) != current_deps:
-                ensure_dependency_change_allowed(actor, current_deps, wanted)
-                await _check_dependencies(
-                    db,
-                    ticket_id=ticket.id,
-                    wanted=wanted,
-                    added=[i for i in wanted if i not in current_deps],
-                )
-                dependency_ids = wanted
-        patch = {k: v for k, v in patch.items() if k != "depends_on"}
+    if dependency_ids is not None:  # self, cap, targets, then the loop check last
+        await _check_dependencies(
+            db,
+            ticket_id=ticket.id,
+            wanted=dependency_ids,
+            added=[i for i in dependency_ids if i not in current_deps],
+        )
     actor_id = None if isinstance(actor, SystemActor) else actor.id
     changed: dict[str, tuple[Any, Any]] = {}
 
