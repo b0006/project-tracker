@@ -25,7 +25,8 @@ interface Props {
   self: string
   /** Every key already in Needs or Blocks: never offered (UI-SPEC P10). */
   excluded: readonly string[]
-  /** A request of the card is running: show loading (the card ignores picks meanwhile). */
+  /** A request of the card is running: show loading and ignore picks, keeping the search text
+   *  and the popup, so the user picks again once it is done instead of losing the choice. */
   busy: boolean
   onPick: (hit: SearchHit) => void
   /** Fold back into the + button: blur with an empty search, or Esc. */
@@ -94,6 +95,9 @@ export const DependencyPicker = ({ ariaLabel, self, excluded, busy, onPick, onCl
         const hit = hits.find((h) => h.ticket_key === key)
         if (!hit) return
         keepOpen.current = true
+        // IN-02: the card runs one request at a time and would drop this pick; leave the text
+        // and the options as they are, so the same pick works once `busy` clears.
+        if (busy) return
         setText('')
         onPick(hit)
       }}

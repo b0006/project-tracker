@@ -445,6 +445,23 @@ describe('EditTicketDependencies (Phase 9 D-02, D-07, D-12, UI-SPEC Contract 3)'
     expect(sent('DELETE', '/tickets/UL-42/dependencies/UL-7')).toBe(1)
   })
 
+  it('a pick while a request runs is ignored and keeps the search text (IN-02)', async () => {
+    searchHits = [hit(57, 'Message search')]
+    holdWrites = true
+    renderCard('lead')
+    const picker = await openPicker('Needs: add a ticket UL-42 needs')
+    fireEvent.change(picker, { target: { value: '57' } })
+    await pickOption('UL-57')
+    await waitFor(() => expect(sent('PUT', '/tickets/UL-42/dependencies/UL-57')).toBe(1))
+    // The PUT is still running: a second pick must not vanish into the card's one-at-a-time guard.
+    fireEvent.change(picker, { target: { value: '57' } })
+    await pickOption('UL-57')
+    expect(picker).toHaveValue('57')
+    expect(sent('PUT', '/tickets/UL-42/dependencies/UL-57')).toBe(1)
+    releases.forEach((r) => r())
+    holdWrites = false
+  })
+
   it('a forbidden answer toasts the dependency line, reads /auth/me once and drops to the read-only card', async () => {
     server = { needs: [ref(7)], blocks: [] }
     renderCard('sublead')
