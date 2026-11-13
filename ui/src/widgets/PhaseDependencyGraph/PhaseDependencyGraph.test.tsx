@@ -273,4 +273,37 @@ describe('PhaseDependencyGraph', () => {
     expect(screen.queryByText(/Each ticket sits one level after/)).toBeNull()
     expect(screen.getByRole('list', { name: 'Level 0' })).toBeInTheDocument()
   })
+
+  describe('loading and failure', () => {
+    it('shows a 4-row skeleton while the graph loads', async () => {
+      renderGraph('pending')
+      await new Promise((r) => setTimeout(r, 20))
+      const skeleton = document.querySelector('.ant-skeleton') as HTMLElement
+      expect(skeleton).not.toBeNull()
+      expect(skeleton.querySelectorAll('.ant-skeleton-paragraph > li')).toHaveLength(4)
+      expect(screen.queryByRole('list', { name: /^Level/ })).toBeNull()
+    })
+
+    it('shows the error Alert and Reload graph fetches it again', async () => {
+      renderGraph([500, graph()])
+      expect(await screen.findByText("Couldn't load the graph.")).toBeInTheDocument()
+      expect(screen.getByText('Check your connection and try again.')).toBeInTheDocument()
+      expect(requests).toEqual(['/phases/3/graph'])
+      fireEvent.click(screen.getByRole('button', { name: 'Reload graph' }))
+      expect(await screen.findAllByRole('list', { name: /^Level/ })).toHaveLength(3)
+      expect(screen.queryByText("Couldn't load the graph.")).toBeNull()
+      expect(requests).toEqual(['/phases/3/graph', '/phases/3/graph'])
+    })
+
+    it('renders a partial answer: tickets with no readiness or needs, no outside list', async () => {
+      const bare = { id: 10, key: 'UL-10', title: 'Ticket UL-10', status: 'TODO', depth: 0 }
+      renderGraph({ num: '3', levels: [['UL-10']], tickets: [bare] } as unknown as PhaseGraph)
+      const level = await screen.findByRole('list', { name: 'Level 0' })
+      const ul10 = within(level).getByRole('listitem')
+      expect(within(ul10).getByRole('link', { name: 'Ticket UL-10' })).toBeInTheDocument()
+      expect(within(ul10).queryByText(/Ready|Blocked by|Blocks/)).toBeNull()
+      expect(within(ul10).queryByText('Needs')).toBeNull()
+      expect(screen.queryByRole('heading', { name: 'Outside this phase' })).toBeNull()
+    })
+  })
 })

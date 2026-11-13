@@ -470,5 +470,17 @@ describe('PhasePage', () => {
       await new Promise((r) => setTimeout(r, 20))
       expect(graphRequests()).toEqual([])
     })
+
+    it('a failed graph leaves the table untouched when switching back', async () => {
+      renderPage('/roadmap/5?view=graph', phase(), 500)
+      expect(await screen.findByText("Couldn't load the graph.")).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Reload graph' })).toBeInTheDocument()
+      expect(screen.queryByText("Couldn't refresh this phase.")).toBeNull()
+      const group = screen.getByRole('radiogroup', { name: 'Show tickets as' })
+      fireEvent.click(within(group).getByRole('radio', { name: /Table/ }))
+      const table = await screen.findByRole('table')
+      expect(within(table).getByRole('link', { name: 'Send a message with a status' })).toBeInTheDocument()
+      expect(screen.queryByText("Couldn't load the graph.")).toBeNull()
+    })
   })
 })
