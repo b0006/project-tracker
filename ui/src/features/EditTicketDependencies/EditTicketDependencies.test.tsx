@@ -130,29 +130,63 @@ interface Call {
 describe('EditTicketDependencies (Phase 9 D-02, D-07, D-12, UI-SPEC Contract 3)', () => {
   const fetchMock = vi.fn()
   let server: Deps
+  let status: string
   let calls: Call[]
   let searchHits: ReturnType<typeof hit>[]
+  let failSearch: boolean
+  // The next link write answers this error instead (the server keeps its state).
+  let nextError: { status: number; body: Record<string, unknown> } | null
+  // While true, every link write waits until its release is called.
+  let holdWrites: boolean
+  let releases: (() => void)[]
+
+  const titleOf = (id: number) => searchHits.find((h) => h.ticket_id === id)?.title
 
   beforeEach(() => {
     server = { needs: [], blocks: [] }
+    status = 'TODO'
     calls = []
     searchHits = []
+    failSearch = false
+    nextError = null
+    holdWrites = false
+    releases = []
     fetchMock.mockReset()
     fetchMock.mockImplementation(async (input: unknown) => {
       const req = input as Request
       const url = new URL(urlOf(input))
       const path = url.pathname.replace(/^\/api\/v1/, '')
       calls.push({ method: req.method, path, search: url.search })
-      if (path === '/tickets/42') return json(200, ticketWith(server))
+      if (path === '/tickets/42') return json(200, ticketWith(server, status))
+      if (path === '/auth/me') return json(200, { is_active: true, must_change_password: false, ...USERS.member })
       const link = path.match(/^\/tickets\/(UL-\d+)\/dependencies\/(UL-\d+)$/)
-      if (link && req.method === 'PUT') {
+      if (link) {
+        if (holdWrites) await new Promise<void>((r) => releases.push(r))
+        if (nextError) {
+          const { status: code, body } = nextError
+          nextError = null
+          return json(code, body)
+        }
         const [, from, to] = link
-        const id = Number(to.slice(3))
-        const known = searchHits.find((h) => h.ticket_id === id)
-        if (from === 'UL-42') server = { ...server, needs: [...server.needs, ref(id, 'TODO', known?.title)] }
-        return json(200, { needs: server.needs, blocks: server.blocks, ready: true, blocked_by: [] })
+        const other = Number((from === 'UL-42' ? to : from).slice(3))
+        if (req.method === 'PUT') {
+          const row = ref(other, 'TODO', titleOf(other))
+          server = from === 'UL-42'
+            ? { ...server, needs: [...server.needs, row] }
+            : { ...server, blocks: [...server.blocks, row] }
+          return json(200, { needs: server.needs, blocks: server.blocks, ready: true, blocked_by: [] })
+        }
+        if (req.method === 'DELETE') {
+          server = from === 'UL-42'
+            ? { ...server, needs: server.needs.filter((n) => n.id !== other) }
+            : { ...server, blocks: server.blocks.filter((b) => b.id !== other) }
+          return new Response(null, { status: 204 })
+        }
       }
-      if (path === '/search') return json(200, { items: searchHits, total: searchHits.length, limit: 20 })
+      if (path === '/search') {
+        if (failSearch) return json(500, { detail: 'boom', code: 'internal' })
+        return json(200, { items: searchHits, total: searchHits.length, limit: 20 })
+      }
       return json(200, [])
     })
     vi.stubGlobal('fetch', fetchMock)
@@ -160,9 +194,14 @@ describe('EditTicketDependencies (Phase 9 D-02, D-07, D-12, UI-SPEC Contract 3)'
   })
 
   afterEach(() => {
+    releases.forEach((r) => r())
     vi.unstubAllGlobals()
     clearAccessToken()
   })
+
+  const ticketGets = () => calls.filter((c) => c.method === 'GET' && c.path === '/tickets/42').length
+  const sent = (method: string, path: string) =>
+    calls.filter((c) => c.method === method && c.path === path).length
 
   const options = () => Array.from(document.querySelectorAll('.ant-select-item-option'))
 
@@ -210,5 +249,244 @@ describe('EditTicketDependencies (Phase 9 D-02, D-07, D-12, UI-SPEC Contract 3)'
     const after = screen.getByRole('combobox', { name: 'Find a ticket UL-42 needs' })
     expect(after).toHaveValue('')
     await waitFor(() => expect(after).toHaveAttribute('aria-expanded', 'true'))
+  })
+  const openPicker = async (name: RegExp | string) => {
+    fireEvent.click(await screen.findByRole('button', { name }))
+    return screen.getByRole('combobox', { name: /^Find a ticket/ })
+  }
+
+  const popupText = () => document.querySelector('.ant-select-dropdown')?.textContent ?? ''
+
+  it('the first line reads Blocked by with every open need as a link (no +n)', async () => {
+    server = { needs: [ref(7), ref(8), ref(9, 'DONE')], blocks: [] }
+    renderCard('member')
+    const tag = (await screen.findByText(/^Blocked by/)).closest('.ant-tag') as HTMLElement
+    expect(tag.textContent).toBe('Blocked by UL-7, UL-8')
+    expect(within(tag).getByRole('link', { name: 'UL-7: Ticket 7' })).toHaveAttribute('href', '/tickets/UL-7')
+    expect(within(tag).getByRole('link', { name: 'UL-8: Ticket 8' })).toHaveAttribute('href', '/tickets/UL-8')
+    // The readiness line comes before the lists.
+    const needs = screen.getByRole('list', { name: 'Needs' })
+    expect(tag.compareDocumentPosition(needs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('a closed ticket shows no readiness line, but its lists still show', async () => {
+    server = { needs: [ref(7)], blocks: [ref(57)] }
+    status = 'DONE'
+    renderCard('lead')
+    expect(await screen.findByRole('list', { name: 'Needs' })).toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'Blocks' })).toBeInTheDocument()
+    expect(screen.queryByText(/^Blocked by/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/^Blocks \d/)).not.toBeInTheDocument()
+    expect(screen.queryByText('Ready')).not.toBeInTheDocument()
+  })
+
+  it('orders needs open first, then closed, each by key number', async () => {
+    server = { needs: [ref(9, 'DONE'), ref(12), ref(3, 'WONTFIX'), ref(8, 'IN_PROGRESS')], blocks: [] }
+    renderCard('member')
+    const list = await screen.findByRole('list', { name: 'Needs' })
+    const keys = within(list).getAllByRole('listitem').map((li) => li.querySelector('code')?.textContent)
+    expect(keys).toEqual(['UL-8', 'UL-12', 'UL-3', 'UL-9'])
+    expect(within(list).getAllByRole('img', { name: 'Open' })).toHaveLength(2)
+    expect(within(list).getByRole('img', { name: 'Closed' })).toBeInTheDocument()
+  })
+
+  it("a WONTFIX need shows the won't fix mark and tag, and no WONTFIX status tag", async () => {
+    server = { needs: [ref(3, 'WONTFIX')], blocks: [] }
+    renderCard('member')
+    const list = await screen.findByRole('list', { name: 'Needs' })
+    expect(within(list).getByRole('img', { name: "Closed, won't fix" })).toBeInTheDocument()
+    expect(within(list).getByText("won't fix")).toBeInTheDocument()
+    expect(within(list).queryByText('WONTFIX')).not.toBeInTheDocument()
+  })
+
+  it('Blocks rows list each ticket with its status; empty groups read their lines', async () => {
+    server = { needs: [], blocks: [ref(57, 'IN_PROGRESS', 'Search UI')] }
+    renderCard('member')
+    const blocks = await screen.findByRole('list', { name: 'Blocks' })
+    expect(within(blocks).getByText('UL-57')).toBeInTheDocument()
+    expect(within(blocks).getByText('IN_PROGRESS')).toBeInTheDocument()
+    expect(within(blocks).queryByRole('img')).not.toBeInTheDocument()
+    expect(within(blocks).getByRole('link', { name: 'Search UI' })).toHaveAttribute('href', '/tickets/UL-57')
+    expect(screen.getByText('Needs nothing. This ticket can start any time.')).toBeInTheDocument()
+  })
+
+  it('an empty Blocks group reads its line', async () => {
+    renderCard('member')
+    expect(await screen.findByText('No ticket needs this one.')).toBeInTheDocument()
+  })
+
+  it('+ Blocks picking UL-60 sends PUT /tickets/UL-60/dependencies/UL-42', async () => {
+    searchHits = [hit(60, 'Deploy')]
+    renderCard('lead')
+    const picker = await openPicker('Blocks: add a ticket that needs UL-42')
+    expect(picker).toHaveAccessibleName('Find a ticket that needs UL-42')
+    fireEvent.change(picker, { target: { value: 'deploy' } })
+    await pickOption('UL-60')
+    await waitFor(() => expect(sent('PUT', '/tickets/UL-60/dependencies/UL-42')).toBe(1))
+    const blocks = await screen.findByRole('list', { name: 'Blocks' })
+    expect(within(blocks).getByText('UL-60')).toBeInTheDocument()
+  })
+
+  it('both pickers leave out the ticket itself and every key in Needs or Blocks', async () => {
+    server = { needs: [ref(7)], blocks: [ref(57)] }
+    searchHits = [hit(42), hit(7), hit(57), hit(61)]
+    renderCard('lead')
+    for (const name of ['Needs: add a ticket UL-42 needs', 'Blocks: add a ticket that needs UL-42']) {
+      const picker = await openPicker(name)
+      fireEvent.change(picker, { target: { value: 'ticket' } })
+      await waitFor(() => expect(options().map((o) => o.textContent)).toEqual(['UL-61 · Ticket 61']))
+      fireEvent.keyDown(picker, { key: 'Escape' })
+      await waitFor(() => expect(screen.queryByRole('combobox')).not.toBeInTheDocument())
+    }
+  })
+
+  it('Esc folds the picker back and focus returns to its + button', async () => {
+    renderCard('lead')
+    const picker = await openPicker('Needs: add a ticket UL-42 needs')
+    fireEvent.keyDown(picker, { key: 'Escape' })
+    const button = await screen.findByRole('button', { name: 'Needs: add a ticket UL-42 needs' })
+    await waitFor(() => expect(button).toHaveFocus())
+  })
+
+  it('blur with an empty search folds the picker back', async () => {
+    renderCard('lead')
+    const picker = await openPicker('Needs: add a ticket UL-42 needs')
+    fireEvent.blur(picker)
+    expect(await screen.findByRole('button', { name: 'Needs: add a ticket UL-42 needs' })).toBeInTheDocument()
+  })
+
+  it('picker states: a hint before typing, No ticket matches, and a failed search', async () => {
+    renderCard('lead')
+    const picker = await openPicker('Needs: add a ticket UL-42 needs')
+    await waitFor(() => expect(popupText()).toContain('Type a key like UL-42 or words from the title.'))
+    fireEvent.change(picker, { target: { value: 'nothing' } })
+    await waitFor(() => expect(popupText()).toContain('No ticket matches.'))
+    failSearch = true
+    fireEvent.change(picker, { target: { value: 'boom' } })
+    await waitFor(() => expect(popupText()).toContain("Couldn't search. Try again."))
+  })
+
+  it('× on a Needs row sends DELETE /tickets/UL-42/dependencies/UL-7 and focus moves to the next ×', async () => {
+    server = { needs: [ref(7), ref(8)], blocks: [] }
+    renderCard('lead')
+    const remove = await screen.findByRole('button', { name: 'Remove UL-7 from what UL-42 needs' })
+    expect(remove).toHaveAttribute('title', 'Remove from Needs')
+    fireEvent.click(remove)
+    await waitFor(() => expect(sent('DELETE', '/tickets/UL-42/dependencies/UL-7')).toBe(1))
+    const next = screen.getByRole('button', { name: 'Remove UL-8 from what UL-42 needs' })
+    await waitFor(() => expect(next).toHaveFocus())
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Remove UL-7 from what UL-42 needs' })).not.toBeInTheDocument(),
+    )
+    // The last row: focus moves to the group's + button.
+    fireEvent.click(screen.getByRole('button', { name: 'Remove UL-8 from what UL-42 needs' }))
+    await waitFor(() => expect(sent('DELETE', '/tickets/UL-42/dependencies/UL-8')).toBe(1))
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Needs: add a ticket UL-42 needs' })).toHaveFocus(),
+    )
+  })
+
+  it('× on a Blocks row sends DELETE /tickets/UL-57/dependencies/UL-42', async () => {
+    server = { needs: [], blocks: [ref(57)] }
+    renderCard('lead')
+    const remove = await screen.findByRole('button', { name: 'Remove UL-42 from what UL-57 needs' })
+    expect(remove).toHaveAttribute('title', 'Remove from Blocks')
+    fireEvent.click(remove)
+    await waitFor(() => expect(sent('DELETE', '/tickets/UL-57/dependencies/UL-42')).toBe(1))
+    expect(await screen.findByText('No ticket needs this one.')).toBeInTheDocument()
+  })
+
+  it('a sub-lead sees the controls; a plain member sees the rows but no controls', async () => {
+    server = { needs: [ref(7)], blocks: [ref(57)] }
+    const sub = renderCard('sublead')
+    expect(await screen.findByRole('button', { name: 'Needs: add a ticket UL-42 needs' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Blocks: add a ticket that needs UL-42' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Remove UL-7 from what UL-42 needs' })).toBeInTheDocument()
+    sub.unmount()
+
+    renderCard('member')
+    expect(await screen.findByRole('list', { name: 'Needs' })).toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'Blocks' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Needs: add/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Blocks: add/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Remove/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+    expect(screen.queryByText(/lead or a sub-lead/)).not.toBeInTheDocument()
+  })
+
+  it('a double click on × sends one DELETE; while it runs the body is busy and the rest disabled', async () => {
+    server = { needs: [ref(7), ref(8)], blocks: [ref(57)] }
+    holdWrites = true
+    const { container } = renderCard('lead')
+    const remove = await screen.findByRole('button', { name: 'Remove UL-7 from what UL-42 needs' })
+    fireEvent.click(remove)
+    fireEvent.click(remove)
+    await waitFor(() => expect(container.querySelector('[aria-busy="true"]')).not.toBeNull())
+    expect(remove).toHaveClass('ant-btn-loading')
+    expect(screen.getByRole('button', { name: 'Remove UL-8 from what UL-42 needs' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Remove UL-42 from what UL-57 needs' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Needs: add a ticket UL-42 needs' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Blocks: add a ticket that needs UL-42' })).toBeDisabled()
+    releases.forEach((r) => r())
+    holdWrites = false
+    await waitFor(() => expect(container.querySelector('[aria-busy="true"]')).toBeNull())
+    expect(sent('DELETE', '/tickets/UL-42/dependencies/UL-7')).toBe(1)
+  })
+
+  it('a forbidden answer toasts the dependency line, reads /auth/me once and drops to the read-only card', async () => {
+    server = { needs: [ref(7)], blocks: [] }
+    renderCard('sublead')
+    const before = await screen.findByRole('button', { name: 'Remove UL-7 from what UL-42 needs' })
+    const gets = ticketGets()
+    nextError = { status: 403, body: { detail: 'raw detail', code: 'forbidden' } }
+    fireEvent.click(before)
+    expect(await screen.findByText('Only a lead or a sub-lead can change dependencies.')).toBeInTheDocument()
+    expect(screen.queryByText('raw detail')).not.toBeInTheDocument()
+    await waitFor(() => expect(sent('GET', '/auth/me')).toBe(1))
+    await waitFor(() => expect(ticketGets()).toBeGreaterThan(gets))
+    // /auth/me answered a plain member: the controls disappear.
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: /^Remove/ })).not.toBeInTheDocument(),
+    )
+    expect(sent('GET', '/auth/me')).toBe(1)
+  })
+
+  it('a dependency_cycle answer toasts the loop line with the path, and the ticket refetches', async () => {
+    searchHits = [hit(12)]
+    renderCard('lead')
+    await screen.findByText('Needs nothing. This ticket can start any time.')
+    const gets = ticketGets()
+    const picker = await openPicker('Needs: add a ticket UL-42 needs')
+    fireEvent.change(picker, { target: { value: '12' } })
+    nextError = {
+      status: 422,
+      body: { detail: 'raw detail', code: 'dependency_cycle', path: ['UL-12', 'UL-9', 'UL-12'] },
+    }
+    await pickOption('UL-12')
+    expect(
+      await screen.findByText('That would make tickets wait on each other in a loop: UL-12 → UL-9 → UL-12'),
+    ).toBeInTheDocument()
+    await waitFor(() => expect(ticketGets()).toBeGreaterThan(gets))
+    expect(sent('GET', '/auth/me')).toBe(0)
+  })
+
+  it('unknown_ticket_keys toasts the card-local line plus the keys', async () => {
+    server = { needs: [ref(99)], blocks: [] }
+    renderCard('lead')
+    nextError = { status: 422, body: { detail: 'x', code: 'unknown_ticket_keys', keys: ['UL-99'] } }
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove UL-99 from what UL-42 needs' }))
+    expect(
+      await screen.findByText(
+        "Some of these tickets don't exist anymore. Reload the page and try again. UL-99",
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('with 30 needs, + Needs is disabled with the cap line under it', async () => {
+    server = { needs: Array.from({ length: 30 }, (_, i) => ref(100 + i)), blocks: [] }
+    renderCard('lead')
+    expect(await screen.findByRole('button', { name: 'Needs: add a ticket UL-42 needs' })).toBeDisabled()
+    expect(screen.getByText('A ticket can need up to 30 other tickets.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Blocks: add a ticket that needs UL-42' })).not.toBeDisabled()
   })
 })

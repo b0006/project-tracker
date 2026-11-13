@@ -390,3 +390,24 @@ describe('meeting codes (Phase 7, D-35, U52)', () => {
   })
 })
 
+
+describe('dependency codes (Phase 9, UI-SPEC "Error code → copy")', () => {
+  it.each([
+    ['dependency_self', "A ticket can't need itself."],
+    ['dependency_cycle', 'That would make tickets wait on each other in a loop:'],
+    ['too_many_dependencies', 'A ticket can need up to 30 other tickets.'],
+  ])('reads %s from a {detail, code} body and gives its line', (code, copy) => {
+    const body = { status: 422, data: { detail: 'raw detail', code, path: ['UL-1', 'UL-2'] } }
+    expect(getErrorCode(body)).toBe(code)
+    expect(errorMessage(code)).toBe(copy)
+    expect(errorMessage(code)).not.toContain('raw detail')
+    expect(errorMessage(code)).not.toContain('UL-1')
+  })
+
+  it('keeps the global forbidden and unknown_ticket_keys lines (the card overrides them)', () => {
+    expect(errorMessage('forbidden')).toBe('Only a lead can do that.')
+    expect(errorMessage('unknown_ticket_keys')).toBe(
+      "Some ticket keys in your report don't exist. Fix or remove them, then submit again.",
+    )
+  })
+})
