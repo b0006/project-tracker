@@ -75,3 +75,14 @@ The team's product tickets (planktonic monorepo, UL-123…UL-207 and later) were
 - A bell/Telegram notice "UL-123 is ready to start" when its last dependency closes.
 - Blocked markers on board cards and ticket list rows; `?ready=` filter; a whole-project graph.
 - Dependency types beyond "needs" (relates-to, duplicates).
+
+## Decisions after research (orchestrator, 2026-11-12, yolo — the lead said "do yolo")
+
+- **D-13: Backfill policy.** Link only plain `UL-n` items of the Нужны clause (up to its first `;` or sentence end); keys after `;`, keys inside prose items or parentheses, either/or items, free text and keys elsewhere in the body are listed in the report with the suggested keys, never linked. `Разблокирует` is informational in the report only (it disagrees with Нужны often). Regex note: `Нужн[ыао]|Нужен`.
+- **D-14: Dry run over live data** uses a preview-only `--from-json <file>` input (a JSON list of `{id, key, status, body_md}` exported via REST by the lead's token); `--from-json` never writes. `--apply` reads the DB only.
+- **D-15: Error codes.** Reuse 422 `unknown_ticket_keys` (`keys`) for unknown targets; new 422 `dependency_self`, `dependency_cycle` (`path`), `too_many_dependencies` (cap 30).
+- **D-16: Wording.** The readiness tag reads `Ready` / `Blocked by UL-x, UL-y` / `Blocks N`; it is visually distinct from the BLOCKED status tag (different colour/icon); a closed ticket shows no readiness tag.
+- **D-17: Rows.** `depends_on` and readiness (`ready`, `blocked_by`, `blocks_count`) on every REST ticket row (batched, no N+1), so the phase and cycle tables share the Readiness column; MCP `get_ticket` full block and `get_phase` rows get readiness; MCP list rows do not.
+- **D-18: Graph endpoint.** `GET /phases/{num}/graph` (tickets with depth, edges inside the phase, references outside); tree endpoint `GET /tickets/{ref}/dependencies/tree?direction=needs|blocks`, BFS, each ticket expanded once (repeats as leaves), capped at depth 30 / 200 nodes with `truncated`.
+- **D-19: Single-link REST pair** for the UI: `PUT`/`DELETE /tickets/{ref}/dependencies/{dep_ref}` (idempotent), same rule/event; invalidates both tickets and a `TicketDeps` tag.
+- **D-20: ADR 0027** records: ticket links are the first ticket field a plain member cannot change, the `can_assign` flag now covers links, links are lost with a deleted ticket (cascade, documented, unchanged delete rule). ARCHITECTURE flow 30, rule 35.
