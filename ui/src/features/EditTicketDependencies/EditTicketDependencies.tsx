@@ -21,7 +21,6 @@ import {
   type DependencyTreeAnswer,
   type SearchHit,
   type Ticket,
-  type TicketReadiness,
   type TicketStatus,
 } from '@/entities/Ticket'
 import { selectCanAssignOthers, useLazyMeQuery } from '@/entities/User'
@@ -226,12 +225,6 @@ export const EditTicketDependencies = ({ ticket }: Props) => {
   const blocks = useMemo(() => ordered(deps?.blocks), [deps])
   const excluded = useMemo(() => [...needs, ...blocks].map((r) => r.key), [needs, blocks])
   const titles = useMemo(() => Object.fromEntries(needs.map((r) => [r.key, r.title])), [needs])
-  // Single answers carry `readiness`; an older cached copy is read from the lists the same way.
-  const readiness: TicketReadiness = ticket.readiness ?? {
-    ready: deps?.ready,
-    blocked_by: deps?.blocked_by ?? needs.filter((r) => !r.closed).map((r) => r.key),
-    blocks_count: blocks.filter((r) => !r.closed).length,
-  }
   const atCap = needs.length >= MAX_NEEDS
   const busy = pending !== null
 
@@ -391,8 +384,10 @@ export const EditTicketDependencies = ({ ticket }: Props) => {
     >
       <div ref={body} aria-busy={busy}>
         <Flex vertical gap={16}>
-          {/* The full Blocked by list (no +n); nothing for a closed ticket (D-02, D-16). */}
-          <ReadinessTag status={ticket.status} readiness={readiness} full titles={titles} />
+          {/* The full Blocked by list (no +n); nothing for a closed ticket (D-02, D-16). Every
+              ticket answer carries `readiness` (the cache only holds server answers), and the
+              tag renders nothing without it (IN-03). */}
+          <ReadinessTag status={ticket.status} readiness={ticket.readiness} full titles={titles} />
           {group('needs', needs)}
           {group('blocks', blocks)}
           {(needs.length > 0 || blocks.length > 0) && (
