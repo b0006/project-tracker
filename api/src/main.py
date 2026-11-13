@@ -178,6 +178,10 @@ def _validation_code(errs: list[dict]) -> str:
         # stays `invalid_input` (optional, not nullable).
         if "tz_refs" in loc[1:] and err.get("type") == "too_long":
             return "invalid_tz_refs"
+        # A ticket's `depends_on` over the schema's hard cap (Phase 9 D-15). Only ticket bodies
+        # cap `depends_on` (the phase fields have no `max_length`); a null stays `invalid_input`.
+        if "depends_on" in loc[1:] and err.get("type") == "too_long":
+            return "too_many_dependencies"
     return "invalid_input"
 
 

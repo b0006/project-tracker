@@ -42,8 +42,13 @@ Do not rename them. Codes in use:
 - 422: invalid_ticket_key, invalid_cycle_key, invalid_plan, invalid_labels (more than 20 labels
   or a new label over 50 characters, see `ticket_service.check_labels`), invalid_input (any other value that
   is not valid; also every schema-level validation failure that has no more specific code, see
-  `validation_error_handler` in `main.py`); unknown_ticket_keys (a report names `UL-n` keys that
-  do not exist; the REST body adds `keys`, the list in first-appearance order), problems_required
+  `validation_error_handler` in `main.py`); unknown_ticket_keys (a report, a daily or a ticket's
+  `depends_on` names keys no ticket has; the REST body adds `keys`, the list in first-appearance
+  order, sorted by id for `depends_on`), dependency_self (a ticket's `depends_on` names the
+  ticket itself), dependency_cycle (a `depends_on` link that would make tickets wait on each
+  other in a loop; the REST body adds `path`, the keys of the loop in dependency order, e.g.
+  ["UL-12", "UL-7", "UL-12"]), too_many_dependencies (a ticket's `depends_on` with more than 30
+  distinct tickets, or a list over the schema's hard cap of 200), problems_required
   (a report submitted with an empty «Сложности»), report_too_long (a report section over 4000
   characters, all three over 10000, or a field over the schema cap), invalid_doc_path (a docs
   path that is not 1-4 lowercase `[a-z0-9-]` segments joined by `/`, or a team page under a

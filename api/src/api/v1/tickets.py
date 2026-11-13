@@ -159,7 +159,8 @@ async def create_ticket_endpoint(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> TicketResponse:
-    # `ticket_service.create_ticket` checks the assignment rule first, then the assignees (IN-01).
+    # `ticket_service.create_ticket` checks the assignment rule first, then the dependency rule
+    # (Phase 9 D-01), then the assignees (IN-01).
     ticket = await create_ticket(
         db,
         actor=current_user,
@@ -174,6 +175,7 @@ async def create_ticket_endpoint(
         due_date=data.due_date,
         phase_id=data.phase_id,
         tz_refs=data.tz_refs,
+        depends_on=data.depends_on,
     )
     await db.commit()
     await db.refresh(ticket, attribute_names=["assignees"])

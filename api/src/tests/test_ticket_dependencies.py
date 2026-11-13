@@ -9,11 +9,15 @@ codes, and nothing is written. Every real change writes one silent `DEPENDENCY_C
 
 from __future__ import annotations
 
+import pytest
 from httpx import AsyncClient
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 
 from src.core.db import SessionLocal
-from src.models import ActivityEvent, Cycle, Notification, Ticket, TicketLink
+from src.core.errors import ForbiddenError, UnprocessableError
+from src.models import ActivityEvent, Cycle, Notification, Ticket, TicketLink, User
+from src.services import ticket_service
+from src.services.authz import SYSTEM
 
 BASE = "/api/v1"
 
@@ -180,3 +184,200 @@ async def test_deleting_a_ticket_drops_its_links_both_ways(client: AsyncClient, 
     assert r.status_code == 204
     assert await _links() == []
     assert len(await _events(c)) == 1
+
+
+# ── Task 2: the cap, loops, creation, bulk and the single-link helpers ───────
+
+
+async def _watermark() -> int | None:
+    async with SessionLocal() as db:
+        return (
+            await db.execute(text("SELECT high_water FROM ticket_key_watermark WHERE id = 1"))
+        ).scalar_one_or_none()
+
+
+async def _many(client: AsyncClient, auth: dict, n: int) -> list[int]:
+    return [await _ticket(client, auth, f"Needed {i}") for i in range(n)]
+
+
+async def test_a_loop_is_refused_with_its_path(client: AsyncClient, lead, lead_auth):
+    t = await _ticket(client, lead_auth, "Needs")
+    a = await _ticket(client, lead_auth, "Needed")
+    assert (await _patch(client, lead_auth, a, [t])).status_code == 200
+
+    r = await _patch(client, lead_auth, t, [f"UL-{a}"])
+    assert r.status_code == 422, r.text
+    body = r.json()
+    assert body["code"] == "dependency_cycle"
+    assert body["path"] == [f"UL-{t}", f"UL-{a}", f"UL-{t}"]
+    assert f"UL-{t} → UL-{a} → UL-{t}" in body["detail"]
+    assert await _links() == [(a, t)]
+    assert await _events(t) == []
+
+
+async def test_a_longer_loop_names_every_ticket(client: AsyncClient, lead, lead_auth):
+    a, b, c = await _many(client, lead_auth, 3)
+    assert (await _patch(client, lead_auth, a, [b])).status_code == 200
+    assert (await _patch(client, lead_auth, b, [c])).status_code == 200
+    r = await _patch(client, lead_auth, c, [a])
+    assert r.status_code == 422 and r.json()["code"] == "dependency_cycle", r.text
+    assert r.json()["path"] == [f"UL-{c}", f"UL-{a}", f"UL-{b}", f"UL-{c}"]
+
+
+async def test_the_cap_is_thirty_distinct_tickets(client: AsyncClient, lead, lead_auth):
+    t = await _ticket(client, lead_auth, "Needs many")
+    # 31 distinct refs of tickets that do not exist: the cap comes before the lookup.
+    r = await _patch(client, lead_auth, t, [f"UL-{900 + i}" for i in range(31)])
+    assert r.status_code == 422 and r.json()["code"] == "too_many_dependencies", r.text
+    # Over the schema's hard cap.
+    r = await _patch(client, lead_auth, t, [1] * 201)
+    assert r.status_code == 422 and r.json()["code"] == "too_many_dependencies", r.text
+    # Duplicates merge before the cap.
+    needed = await _many(client, lead_auth, 30)
+    r = await _patch(client, lead_auth, t, [*needed, *needed])
+    assert r.status_code == 200, r.text
+    assert len(await _links(t)) == 30
+
+
+async def test_the_order_of_checks(client: AsyncClient, lead, lead_auth, member, member_auth):
+    t = await _ticket(client, lead_auth, "Needs")
+    # A member sending too many is refused for the right first.
+    r = await _patch(client, member_auth, t, [f"UL-{900 + i}" for i in range(31)])
+    assert r.status_code == 403, r.text
+    # A malformed key is 422 even for a member: parsing comes first.
+    r = await _patch(client, member_auth, t, ["nope"])
+    assert r.status_code == 422 and r.json()["code"] == "invalid_ticket_key", r.text
+    # Self before the cap.
+    r = await _patch(client, lead_auth, t, [t, *[900 + i for i in range(30)]])
+    assert r.status_code == 422 and r.json()["code"] == "dependency_self", r.text
+    assert await _links() == []
+
+
+async def test_create_with_dependencies(client: AsyncClient, lead, lead_auth, member, member_auth):
+    a = await _ticket(client, lead_auth, "Needed")
+    mark = await _watermark()
+
+    r = await client.post(
+        f"{BASE}/tickets",
+        json={"title": "Member", "area": "BACKEND", "depends_on": [f"UL-{a}"]},
+        headers=member_auth,
+    )
+    assert r.status_code == 403 and r.json()["code"] == "forbidden", r.text
+    assert await _watermark() == mark  # refused before an id is taken
+
+    r = await client.post(
+        f"{BASE}/tickets",
+        json={"title": "Lead", "area": "BACKEND", "depends_on": ["UL-999"]},
+        headers=lead_auth,
+    )
+    assert r.status_code == 422 and r.json()["code"] == "unknown_ticket_keys", r.text
+    assert r.json()["keys"] == ["UL-999"]
+    assert await _watermark() == mark
+
+    t = await _ticket(client, lead_auth, "Lead", depends_on=[f"UL-{a}"])
+    assert await _links(t) == [(t, a)]
+    async with SessionLocal() as db:
+        kinds = (
+            (
+                await db.execute(
+                    select(ActivityEvent.kind)
+                    .where(ActivityEvent.ticket_id == t)
+                    .order_by(ActivityEvent.id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+    assert kinds == ["CREATE", "DEPENDENCY_CHANGE"]
+    assert (await _events(t))[0].payload_json == {"added": [f"UL-{a}"], "removed": []}
+
+    # A member's create with an empty list is an ordinary create.
+    m = await _ticket(client, member_auth, "Member", depends_on=[])
+    assert await _links(m) == []
+    assert await _events(m) == []
+
+
+async def test_bulk_is_all_or_nothing(client: AsyncClient, lead, lead_auth, member, member_auth):
+    a = await _ticket(client, lead_auth, "A")
+    b = await _ticket(client, lead_auth, "B")
+
+    r = await client.patch(
+        f"{BASE}/tickets/bulk",
+        json={"items": [{"id": a, "depends_on": [b]}, {"id": b, "depends_on": [a]}]},
+        headers=lead_auth,
+    )
+    assert r.status_code == 422 and r.json()["code"] == "dependency_cycle", r.text
+    assert await _links() == []
+
+    r = await client.patch(
+        f"{BASE}/tickets/bulk",
+        json={"items": [{"id": a, "title": "Renamed"}, {"id": b, "depends_on": [a]}]},
+        headers=member_auth,
+    )
+    assert r.status_code == 403, r.text
+    assert await _links() == []
+    async with SessionLocal() as db:
+        assert (await db.get(Ticket, a)).title == "A"
+
+    r = await client.patch(
+        f"{BASE}/tickets/bulk",
+        json={"items": [{"id": a, "depends_on": [b]}]},
+        headers=lead_auth,
+    )
+    assert r.status_code == 200, r.text
+    assert await _links() == [(a, b)]
+
+
+async def test_the_single_link_helpers(client: AsyncClient, lead, lead_auth, member):
+    t = await _ticket(client, lead_auth, "Needs")
+    a = await _ticket(client, lead_auth, "Needed")
+    b = await _ticket(client, lead_auth, "Not linked")
+
+    async with SessionLocal() as db:
+        actor = await db.get(User, lead.id)
+        ticket = await db.get(Ticket, t)
+        await ticket_service.add_dependency(
+            db, actor=actor, ticket=ticket, depends_on_ref=f"UL-{a}"
+        )
+        await db.commit()
+    assert await _links(t) == [(t, a)]
+    assert len(await _events(t)) == 1
+
+    async with SessionLocal() as db:
+        actor = await db.get(User, lead.id)
+        ticket = await db.get(Ticket, t)
+        await ticket_service.add_dependency(db, actor=actor, ticket=ticket, depends_on_ref=a)
+        await db.commit()
+    assert len(await _events(t)) == 1  # already linked: nothing written
+
+    async with SessionLocal() as db:
+        plain = await db.get(User, member.id)
+        ticket = await db.get(Ticket, t)
+        # Not linked: an equal set, never refused.
+        await ticket_service.remove_dependency(
+            db, actor=plain, ticket=ticket, depends_on_ref=f"UL-{b}"
+        )
+        with pytest.raises(ForbiddenError):
+            await ticket_service.remove_dependency(
+                db, actor=plain, ticket=ticket, depends_on_ref=f"UL-{a}"
+            )
+        with pytest.raises(UnprocessableError) as exc:
+            await ticket_service.add_dependency(db, actor=plain, ticket=ticket, depends_on_ref="x")
+        assert exc.value.code == "invalid_ticket_key"
+        await db.rollback()
+    assert await _links(t) == [(t, a)]
+    assert len(await _events(t)) == 1
+
+    # SYSTEM may change links; the event records no actor.
+    async with SessionLocal() as db:
+        ticket = await db.get(Ticket, t)
+        await ticket_service.remove_dependency(db, actor=SYSTEM, ticket=ticket, depends_on_ref=a)
+        with pytest.raises(UnprocessableError) as exc:
+            await ticket_service.add_dependency(db, actor=SYSTEM, ticket=ticket, depends_on_ref=t)
+        assert exc.value.code == "dependency_self"
+        await db.commit()
+    assert await _links(t) == []
+    events = await _events(t)
+    assert len(events) == 2
+    assert events[1].payload_json == {"added": [], "removed": [f"UL-{a}"]}
+    assert events[1].actor_id is None
