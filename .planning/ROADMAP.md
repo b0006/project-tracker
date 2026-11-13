@@ -774,7 +774,7 @@ Phases 1 → 5 executed in order. After Phase 5, lanes: Lane A 5.1 → 6 (its ow
   3. The roadmap phase page shows each ticket as Ready / Blocked by … / Blocks N and offers a Graph view by dependency depth.
   4. `backfill-dependencies` produces a dry-run report over the live tickets that lists what it would link and every ambiguous line; `--apply` is idempotent and silent.
   5. OpenAPI + codegen committed; full api and ui suites green locally; docs updated.
-**Plans:** 6/8 plans executed in 5 waves
+**Plans:** 7/8 plans executed in 5 waves
 
 Plans:
 - [x] 09-01-PLAN.md — Wave 1: migration 0022 `ticket_links`, the write rule in `ticket_service` (`depends_on`, rights via `authz.ensure_dependency_change_allowed`, self / cap / unknown / loop codes, one silent `DEPENDENCY_CHANGE`), `core/dep_graph.find_cycle` lifted from the roadmap, the layering lock (tracer: a lead links over REST PATCH, a member is 403)
@@ -783,5 +783,5 @@ Plans:
 - [x] 09-04-PLAN.md — Wave 3: MCP `depends_on` on `create_ticket` / `update_ticket`, needs / blocks on `get_ticket`, readiness on `get_phase`, the Russian guide, the seven-surface authz matrix
 - [x] 09-05-PLAN.md — Wave 3: UI readiness pieces (`ReadinessTag`, ✓/✗, won't fix, `TicketDeps` tag), the Readiness column on the phase and Cycles tables, the `DEPENDENCY_CHANGE` history line
 - [x] 09-06-PLAN.md — Wave 4: the ticket page Dependencies card (needs, blocks, + Needs / + Blocks pickers, ×, rights, errors) and the dependency tree
-- [ ] 09-07-PLAN.md — Wave 4: the phase page Table | Graph switch and `widgets/PhaseDependencyGraph` (levels by depth, chips, outside references)
+- [x] 09-07-PLAN.md — Wave 4: the phase page Table | Graph switch and `widgets/PhaseDependencyGraph` (levels by depth, chips, outside references)
 - [ ] 09-08-PLAN.md — Wave 5: ADR 0027, ARCHITECTURE (flow 30, rule 35), CLAUDE.md, MIGRATIONS, CHANGELOG, the backfill runbook; the phase's full local gate
