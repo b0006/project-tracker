@@ -7,6 +7,7 @@ An edge `a → b` means "a depends on (needs) b". "Blocks" is the inverse and is
 from __future__ import annotations
 
 from collections import deque
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 # The most tickets one ticket may need (Phase 9 D-15): 422 `too_many_dependencies` above it.
@@ -88,3 +89,30 @@ def capped_tree[N](
                 else:
                     truncated = True
     return top, truncated
+
+
+def layer_depths[N](nodes: Iterable[N], edges: dict[N, list[N]]) -> dict[N, int]:
+    """Each node's depth inside the set (Phase 9 D-03, the phase graph): 0 for a node that needs
+    nothing in the set, else 1 + the deepest in-set need (the longest path). Only edges whose
+    both ends are in `nodes` count. Kahn-style and iterative. Nodes left in a cycle (impossible
+    through the write rule, but data is data) get one level after the deepest assigned depth, so
+    every node gets a depth and the function always ends."""
+    members = list(dict.fromkeys(nodes))
+    in_set = set(members)
+    needs = {n: {d for d in edges.get(n, ()) if d in in_set} for n in members}
+    dependants: dict[N, list[N]] = {n: [] for n in members}
+    remaining = {n: len(needs[n]) for n in members}
+    for n in members:
+        for d in needs[n]:
+            dependants[d].append(n)
+    depths: dict[N, int] = {}
+    queue = deque(n for n in members if remaining[n] == 0)
+    while queue:
+        n = queue.popleft()
+        depths[n] = max((depths[d] + 1 for d in needs[n]), default=0)
+        for m in dependants[n]:
+            remaining[m] -= 1
+            if remaining[m] == 0:
+                queue.append(m)
+    fallback = max(depths.values(), default=-1) + 1
+    return {n: depths.get(n, fallback) for n in members}

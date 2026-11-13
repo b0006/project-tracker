@@ -296,3 +296,121 @@ async def test_a_long_chain_is_cut_at_thirty_levels(client: AsyncClient, lead_au
         assert len(nodes) == 1
         nodes = nodes[0]["children"]
     assert depth == 30
+
+
+# ── Task 3: the phase graph (D-03, D-08, D-18) ───────────────────────────────
+
+
+async def _phase(client: AsyncClient, auth: dict, num: str) -> int:
+    r = await client.post(
+        f"{BASE}/phases",
+        json={"num": num, "title": f"Graph {num} — a", "area": "BACKEND"},
+        headers=auth,
+    )
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+async def _into_phase(phase_id: int, *ticket_ids: int) -> None:
+    async with SessionLocal() as db:
+        for ticket_id in ticket_ids:
+            (await db.get(Ticket, ticket_id)).phase_id = phase_id
+        await db.commit()
+
+
+async def test_the_phase_graph_lays_tickets_out_by_depth(
+    client: AsyncClient, lead_auth, member_auth
+):
+    phase_id = await _phase(client, lead_auth, "3")
+    a = await _ticket(client, lead_auth, "Phase A")
+    b = await _ticket(client, lead_auth, "Phase B")
+    c = await _ticket(client, lead_auth, "Phase C")
+    out_needed = await _ticket(client, lead_auth, "Outside needed")
+    out_waiting = await _ticket(client, lead_auth, "Outside waiting")
+    await _into_phase(phase_id, a, b, c)
+    await _needs(client, lead_auth, b, a)
+    await _needs(client, lead_auth, c, b, out_needed)
+    await _needs(client, lead_auth, out_waiting, c)
+    await _status(client, lead_auth, a, "DONE")
+
+    r = await client.get(f"{BASE}/phases/3/graph", headers=member_auth)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["num"] == "3"
+    assert body["levels"] == [[f"UL-{a}"], [f"UL-{b}"], [f"UL-{c}"]]
+    tickets = {t["key"]: t for t in body["tickets"]}
+    assert [t["depth"] for t in body["tickets"]] == [0, 1, 2]
+    assert tickets[f"UL-{a}"]["needs"] == [] and tickets[f"UL-{a}"]["needs_outside"] == []
+    assert tickets[f"UL-{b}"]["needs"] == [f"UL-{a}"]
+    assert tickets[f"UL-{c}"]["needs"] == [f"UL-{b}"]
+    assert tickets[f"UL-{c}"]["needs_outside"] == [f"UL-{out_needed}"]
+    assert tickets[f"UL-{c}"]["title"] == "Phase C"
+    assert tickets[f"UL-{a}"]["status"] == "DONE"
+    assert body["outside"] == [
+        {
+            **_ref(out_needed, "Outside needed", "TODO"),
+            "needed_by": [f"UL-{c}"],
+            "needs": [],
+        },
+        {
+            **_ref(out_waiting, "Outside waiting", "TODO"),
+            "needed_by": [],
+            "needs": [f"UL-{c}"],
+        },
+    ]
+
+    # Each graph ticket's readiness is its REST row's.
+    r = await client.get(f"{BASE}/phases/3", headers=member_auth)
+    rows = {row["key"]: row["readiness"] for row in r.json()["tickets"]}
+    assert {k: t["readiness"] for k, t in tickets.items()} == rows
+    assert rows[f"UL-{b}"] == {"ready": True, "blocked_by": [], "blocks_count": 1}
+    assert rows[f"UL-{c}"] == {
+        "ready": False,
+        "blocked_by": [f"UL-{b}", f"UL-{out_needed}"],
+        "blocks_count": 1,
+    }
+
+
+async def test_the_phase_graph_refuses_a_bad_or_unknown_number(
+    client: AsyncClient, lead_auth, member_auth
+):
+    r = await client.get(f"{BASE}/phases/x.y/graph", headers=member_auth)
+    assert r.status_code == 422 and r.json()["code"] == "invalid_phase_num", r.text
+    r = await client.get(f"{BASE}/phases/77/graph", headers=member_auth)
+    assert r.status_code == 404 and r.json()["code"] == "not_found", r.text
+
+    await _phase(client, lead_auth, "4")
+    r = await client.get(f"{BASE}/phases/4/graph", headers=member_auth)
+    assert r.status_code == 200, r.text
+    assert r.json() == {"num": "4", "levels": [], "tickets": [], "outside": []}
+
+
+async def test_the_phase_graph_runs_a_fixed_number_of_statements(
+    client: AsyncClient, lead_auth, member_auth
+):
+    async def graph_statements(num: str, size: int) -> tuple[int, int]:
+        phase_id = await _phase(client, lead_auth, num)
+        outside = await _ticket(client, lead_auth, f"Outside {num}")
+        ids = [await _ticket(client, lead_auth, f"{num} #{i}") for i in range(size)]
+        await _into_phase(phase_id, *ids)
+        for needer, needed in pairwise(ids):
+            await _needs(client, lead_auth, needer, needed, outside)
+
+        statements: list[str] = []
+
+        def _count(conn, cursor, statement, *args):
+            statements.append(statement)
+
+        event.listen(engine.sync_engine, "before_cursor_execute", _count)
+        try:
+            r = await client.get(f"{BASE}/phases/{num}/graph", headers=member_auth)
+        finally:
+            event.remove(engine.sync_engine, "before_cursor_execute", _count)
+        assert r.status_code == 200, r.text
+        assert len(r.json()["tickets"]) == size
+        return len(statements), sum(1 for s in statements if "ticket_links" in s)
+
+    small = await graph_statements("5", 3)
+    big = await graph_statements("6", 12)
+    assert small == big
+    assert small[1] == 1

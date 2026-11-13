@@ -12,6 +12,7 @@ from src.core.dep_graph import (
     TreeNode,
     capped_tree,
     find_cycle,
+    layer_depths,
 )
 
 
@@ -138,3 +139,35 @@ def test_capped_tree_on_a_wide_dag_stays_small():
     nodes, truncated = capped_tree(0, edges, max_depth=30, max_nodes=10_000)
     assert _count(nodes) == width + (layers - 1) * width * width
     assert truncated is False
+
+
+# ── layer_depths (09-02 Task 3: D-03) ────────────────────────────────────────
+
+
+def test_layer_depths_is_the_longest_in_set_path():
+    depths = layer_depths(["A", "B", "C", "D"], {"A": [], "B": ["A"], "C": ["A", "B"], "D": []})
+    assert depths == {"A": 0, "B": 1, "C": 2, "D": 0}
+
+
+def test_layer_depths_ignores_edges_leaving_the_set():
+    depths = layer_depths([1, 2], {1: [99], 2: [1, 50], 99: [2]})
+    assert depths == {1: 0, 2: 1}
+
+
+def test_layer_depths_of_nothing():
+    assert layer_depths([], {1: [2]}) == {}
+
+
+def test_layer_depths_never_hangs_on_a_cycle():
+    # 1 is fine; 2 and 3 need each other (impossible through the write rule, but data is data):
+    # they get one level after the deepest assigned depth.
+    depths = layer_depths([1, 2, 3, 4], {2: [1, 3], 3: [2], 4: [1]})
+    assert depths == {1: 0, 4: 1, 2: 2, 3: 2}
+    assert layer_depths([1, 2], {1: [2], 2: [1]}) == {1: 0, 2: 0}
+
+
+def test_layer_depths_on_a_long_chain_without_recursion():
+    n = 5000
+    depths = layer_depths(range(n), {i: [i + 1] for i in range(n - 1)})
+    assert depths[n - 1] == 0
+    assert depths[0] == n - 1

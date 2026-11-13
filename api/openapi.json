@@ -5616,6 +5616,151 @@
         "title": "PhaseDetail",
         "type": "object"
       },
+      "PhaseGraph": {
+        "description": "`GET /phases/{num}/graph` (Phase 9 D-03, D-18): the phase's tickets by depth then id,\n`levels` (keys per depth, by id) and the outside references (by id). Computed on read.",
+        "properties": {
+          "levels": {
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Levels",
+            "type": "array"
+          },
+          "num": {
+            "title": "Num",
+            "type": "string"
+          },
+          "outside": {
+            "items": {
+              "$ref": "#/components/schemas/PhaseGraphOutside"
+            },
+            "title": "Outside",
+            "type": "array"
+          },
+          "tickets": {
+            "items": {
+              "$ref": "#/components/schemas/PhaseGraphTicket"
+            },
+            "title": "Tickets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "num",
+          "levels",
+          "tickets",
+          "outside"
+        ],
+        "title": "PhaseGraph",
+        "type": "object"
+      },
+      "PhaseGraphOutside": {
+        "description": "A ticket outside the phase linked to one inside: `needed_by` the phase tickets that need\nit (\"waiting on\"), `needs` the phase tickets it needs (\"needed by\" from the phase's side).",
+        "properties": {
+          "closed": {
+            "title": "Closed",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "needed_by": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Needed By",
+            "type": "array"
+          },
+          "needs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Needs",
+            "type": "array"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "title",
+          "status",
+          "closed",
+          "needed_by",
+          "needs"
+        ],
+        "title": "PhaseGraphOutside",
+        "type": "object"
+      },
+      "PhaseGraphTicket": {
+        "description": "A phase ticket in the dependency graph (Phase 9 D-03): `depth` 0 when it needs nothing\ninside the phase, else 1 + the deepest in-phase need; `needs` its in-phase needs and\n`needs_outside` the others (keys by id); `readiness` as on its ticket row.",
+        "properties": {
+          "depth": {
+            "title": "Depth",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "needs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Needs",
+            "type": "array"
+          },
+          "needs_outside": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Needs Outside",
+            "type": "array"
+          },
+          "readiness": {
+            "$ref": "#/components/schemas/TicketReadiness"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "title",
+          "status",
+          "depth",
+          "needs",
+          "needs_outside",
+          "readiness"
+        ],
+        "title": "PhaseGraphTicket",
+        "type": "object"
+      },
       "PhaseLinkRef": {
         "description": "A dependency or a dependant: enough to draw the chip.",
         "properties": {
@@ -14230,6 +14375,56 @@
           }
         ],
         "summary": "Update Phase",
+        "tags": [
+          "roadmap"
+        ]
+      }
+    },
+    "/phases/{num}/graph": {
+      "get": {
+        "description": "The phase's tickets laid out by dependency depth (Phase 9 D-03, D-18): each with its depth\n(0 = needs nothing inside the phase), its in-phase and outside needs and its readiness;\n`levels` (keys per depth) and the outside tickets linked in either direction. A fixed number\nof statements however many tickets the phase holds. Read-only.",
+        "operationId": "get_phase_graph",
+        "parameters": [
+          {
+            "description": "Phase number like 5, 5.2 or 999.4",
+            "in": "path",
+            "name": "num",
+            "required": true,
+            "schema": {
+              "description": "Phase number like 5, 5.2 or 999.4",
+              "title": "Num",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhaseGraph"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Phase Graph",
         "tags": [
           "roadmap"
         ]

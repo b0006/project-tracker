@@ -17,10 +17,16 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..core.dep_graph import TREE_MAX_DEPTH, TREE_MAX_NODES, TreeNode, capped_tree
+from ..core.dep_graph import (
+    TREE_MAX_DEPTH,
+    TREE_MAX_NODES,
+    TreeNode,
+    capped_tree,
+    layer_depths,
+)
 from ..core.enums import CLOSED_STATUSES
 from ..core.ticket_keys import format_ticket_key
 from ..models import Ticket, TicketLink
@@ -230,3 +236,121 @@ async def tree(db: AsyncSession, ticket: Ticket, direction: Direction) -> TreeVi
         nodes=out,
         truncated=truncated,
     )
+
+
+# ── The phase graph (D-03, D-08, D-18) ───────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class GraphTicketView:
+    id: int
+    key: str
+    title: str
+    status: str
+    depth: int
+    needs: list[str]  # in-phase needs, by id
+    needs_outside: list[str]  # needs in another phase or none, by id
+    readiness: RowDeps
+
+
+@dataclass(frozen=True)
+class GraphOutsideView:
+    """A ticket outside the phase linked to one inside: `needed_by` the phase tickets that need
+    it, `needs` the phase tickets it needs."""
+
+    id: int
+    key: str
+    title: str
+    status: str
+    closed: bool
+    needed_by: list[str]
+    needs: list[str]
+
+
+@dataclass(frozen=True)
+class PhaseGraphView:
+    tickets: list[GraphTicketView]  # by depth, then id
+    levels: list[list[str]]  # keys per depth, by id
+    outside: list[GraphOutsideView]  # by id
+
+
+async def phase_graph(db: AsyncSession, *, tickets: list[Ticket]) -> PhaseGraphView:
+    """A phase's tickets laid out by dependency depth (`core/dep_graph.layer_depths` over the
+    in-phase links), with their in-phase and outside needs, readiness, and the outside tickets
+    linked to them in either direction. Two statements however many tickets the phase holds
+    (the links touching a phase ticket on either side, then the outside tickets), none for a
+    phase with no tickets."""
+    if not tickets:
+        return PhaseGraphView(tickets=[], levels=[], outside=[])
+    inside = {t.id: t for t in tickets}
+    links = (
+        await db.execute(
+            select(TicketLink.ticket_id, TicketLink.depends_on_id).where(
+                or_(
+                    TicketLink.ticket_id.in_(inside),
+                    TicketLink.depends_on_id.in_(inside),
+                )
+            )
+        )
+    ).all()
+    outside_ids = {i for link in links for i in link if i not in inside}
+    status: dict[int, str] = {i: t.status for i, t in inside.items()}
+    titles: dict[int, str] = {i: t.title for i, t in inside.items()}
+    if outside_ids:
+        for i, title, st in (
+            await db.execute(
+                select(Ticket.id, Ticket.title, Ticket.status).where(Ticket.id.in_(outside_ids))
+            )
+        ).all():
+            status[i] = st
+            titles[i] = title
+
+    needs: dict[int, list[int]] = {}
+    blocks_count: dict[int, int] = {}
+    for ticket_id, dep_id in links:
+        needs.setdefault(ticket_id, []).append(dep_id)
+        blocks_count[dep_id] = blocks_count.get(dep_id, 0) + 1
+    for lst in needs.values():
+        lst.sort()
+
+    depths = layer_depths(sorted(inside), needs)
+    key = format_ticket_key
+    out_tickets: list[GraphTicketView] = []
+    for i in sorted(inside, key=lambda i: (depths[i], i)):
+        mine = needs.get(i, [])
+        open_keys = [key(d) for d in mine if status[d] not in CLOSED_STATUSES]
+        out_tickets.append(
+            GraphTicketView(
+                id=i,
+                key=key(i),
+                title=titles[i],
+                status=status[i],
+                depth=depths[i],
+                needs=[key(d) for d in mine if d in inside],
+                needs_outside=[key(d) for d in mine if d not in inside],
+                readiness=RowDeps(
+                    depends_on=[key(d) for d in mine],
+                    ready=not open_keys,
+                    blocked_by=open_keys,
+                    blocks_count=blocks_count.get(i, 0),
+                ),
+            )
+        )
+    levels: list[list[str]] = [[] for _ in range(max(depths.values()) + 1)]
+    for i in sorted(inside):
+        levels[depths[i]].append(key(i))
+
+    out_outside: list[GraphOutsideView] = []
+    for o in sorted(outside_ids):
+        out_outside.append(
+            GraphOutsideView(
+                id=o,
+                key=key(o),
+                title=titles[o],
+                status=status[o],
+                closed=status[o] in CLOSED_STATUSES,
+                needed_by=[key(i) for i in sorted(inside) if o in needs.get(i, ())],
+                needs=[key(d) for d in needs.get(o, []) if d in inside],
+            )
+        )
+    return PhaseGraphView(tickets=out_tickets, levels=levels, outside=out_outside)

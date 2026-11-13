@@ -571,6 +571,12 @@ const injectedRtkApi = api
         }),
         invalidatesTags: ["roadmap"],
       }),
+      getPhaseGraph: build.query<GetPhaseGraphApiResponse, GetPhaseGraphApiArg>(
+        {
+          query: (queryArg) => ({ url: `/phases/${queryArg.num}/graph` }),
+          providesTags: ["roadmap"],
+        },
+      ),
       getMyReport: build.query<GetMyReportApiResponse, GetMyReportApiArg>({
         query: (queryArg) => ({
           url: `/reports/me`,
@@ -1213,6 +1219,12 @@ export type UpdatePhaseApiArg = {
   /** Phase number like 5, 5.2 or 999.4 */
   num: string;
   phasePatch: PhasePatch;
+};
+export type GetPhaseGraphApiResponse =
+  /** status 200 Successful Response */ PhaseGraph;
+export type GetPhaseGraphApiArg = {
+  /** Phase number like 5, 5.2 or 999.4 */
+  num: string;
 };
 export type GetMyReportApiResponse =
   /** status 200 Successful Response */ ReportResponse;
@@ -2300,6 +2312,31 @@ export type PhasePatch = {
   success_criteria?: string[] | null;
   title?: string | null;
 };
+export type PhaseGraphOutside = {
+  closed: boolean;
+  id: number;
+  key: string;
+  needed_by: string[];
+  needs: string[];
+  status: string;
+  title: string;
+};
+export type PhaseGraphTicket = {
+  depth: number;
+  id: number;
+  key: string;
+  needs: string[];
+  needs_outside: string[];
+  readiness: TicketReadiness;
+  status: string;
+  title: string;
+};
+export type PhaseGraph = {
+  levels: string[][];
+  num: string;
+  outside: PhaseGraphOutside[];
+  tickets: PhaseGraphTicket[];
+};
 export type TicketRef = {
   key: string;
   title: string;
@@ -2999,6 +3036,8 @@ export const {
   useGetPhaseQuery,
   useLazyGetPhaseQuery,
   useUpdatePhaseMutation,
+  useGetPhaseGraphQuery,
+  useLazyGetPhaseGraphQuery,
   useGetMyReportQuery,
   useLazyGetMyReportQuery,
   useGetTeamReportQuery,
