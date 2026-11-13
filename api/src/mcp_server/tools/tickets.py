@@ -14,7 +14,11 @@ one parser, so a JSON number such as 5.2 is refused rather than read as another 
 `get_ticket`, `create_ticket` and `update_ticket` results carry `tz_refs` and `tz_items` (Phase 5.3
 D-10, every item text wrapped) from one `tz_service.items_for_tickets` call; list rows do not, so
 the token cost of lists stays flat. The `tz_refs` argument reaches `ticket_service`, the one place
-links change (one TZ_CHANGE per change). The read
+links change (one TZ_CHANGE per change). Those three results also carry the ticket's dependencies
+(Phase 9 D-09, D-17): `depends_on`, `needs` and `blocks` (every title wrapped), `ready` and
+`blocked_by`, from one `dependency_service.ticket_block` call; the `depends_on` argument reaches
+`ticket_service` too, where the lead/sub-lead rule runs (one silent DEPENDENCY_CHANGE per change).
+The read
 tools run `ensure_current` first and commit, so the badges are never a week stale on Monday
 morning (D-12, RESEARCH A2).
 """
@@ -42,6 +46,7 @@ from ...schemas.ticket import TicketCreate, TicketPatch, TicketRefInput, TzCodeI
 from ...services import (
     comment_service,
     cycle_service,
+    dependency_service,
     docs_service,
     github_service,
     roadmap_service,
@@ -52,6 +57,7 @@ from ...services import (
 )
 from ...services.authz import can_assign_others
 from ...services.ticket_service import create_ticket as svc_create_ticket
+from ...services.ticket_service import ensure_dependency_patch_allowed
 from ...services.ticket_service import update_ticket as svc_update_ticket
 from ...services.user_service import get_user_by_username_ci
 from ..auth import _actor
@@ -381,6 +387,10 @@ async def get_ticket(ticket: TicketRefInput, include_comments: bool = True) -> d
     only when `exists` is true: read it with get_doc(path, section=anchor), which takes the
     wrapped anchor as it is. `tz_refs` are the ТЗ item codes it implements and `tz_items` the
     same items with their section, lead-set status and text (wrapped), in spec order.
+    `depends_on` are the keys of the tickets this one needs; `needs` lists them and `blocks` the
+    tickets that need this one, each `{key, title (wrapped), status, closed}` (closed = DONE or
+    WONTFIX), open ones first; `ready` is true when every need is closed (or there are none) and
+    `blocked_by` lists the open needs' keys.
 
     - ticket: a key like UL-42 (a bare 42 also works)
     """
@@ -393,7 +403,12 @@ async def get_ticket(ticket: TicketRefInput, include_comments: bool = True) -> d
         phases = await roadmap_service.phase_index(db)
         tz = await tz_service.items_for_tickets(db, [t.id])
         out = _ticket_full(
-            t, reporter, info[t.id], phase=_phase_of(t, phases), tz_items=tz.get(t.id, [])
+            t,
+            reporter,
+            info[t.id],
+            phase=_phase_of(t, phases),
+            tz_items=tz.get(t.id, []),
+            dependencies=await dependency_service.ticket_block(db, t.id),
         )
         links = await docs_service.resolve_doc_links(db, actor=me, ticket=t)
         out["doc_links"] = [
@@ -548,6 +563,7 @@ async def create_ticket(
     labels: list[str] | None = None,
     phase: PhaseNumInput | None = None,
     tz_refs: list[TzCodeInput] | None = None,
+    depends_on: list[TicketRefInput] | None = None,
 ) -> dict[str, Any]:
     """File a new ticket as yourself. `assignees` are usernames ("me" = you). Only a lead or a
     sub-lead (whoami `me.can_assign_others`) may name other people; anyone else may name only
@@ -558,6 +574,10 @@ async def create_ticket(
       strings); leave it out (null is the same) or send 'none' for no phase.
     - tz_refs: the ТЗ items it implements, codes like 'TZ-CHAT-03' (at most 30); leave it out
       for none. The links are recorded in the ticket history.
+    - depends_on: the tickets this one needs, keys like 'UL-7' or ids (at most 30); leave it out
+      for none. Only a lead or a sub-lead (whoami `me.can_assign_others`) may name any, otherwise
+      `(code: forbidden)` and nothing is created; a loop is `(code: dependency_cycle)` and names
+      the loop. Nothing notifies when a ticket becomes ready.
     """
     async with SessionLocal() as db:
         me = await _actor(db)
@@ -576,6 +596,7 @@ async def create_ticket(
                 labels=labels or [],
                 phase_id=phase_id,
                 tz_refs=tz_refs or [],
+                depends_on=depends_on or [],
             )
         except ValidationError as e:
             raise ToolError(_validation_message(e)) from e
@@ -594,6 +615,7 @@ async def create_ticket(
                 due_date=data.due_date,
                 phase_id=data.phase_id,
                 tz_refs=data.tz_refs,
+                depends_on=data.depends_on,
             )
         except BadRequestError as e:
             await _unknown_assignee(db, e, unknown)
@@ -604,7 +626,12 @@ async def create_ticket(
         phases = await roadmap_service.phase_index(db)
         tz = await tz_service.items_for_tickets(db, [t.id])
         return _ticket_full(
-            t, me, info[t.id], phase=_phase_of(t, phases), tz_items=tz.get(t.id, [])
+            t,
+            me,
+            info[t.id],
+            phase=_phase_of(t, phases),
+            tz_items=tz.get(t.id, []),
+            dependencies=await dependency_service.ticket_block(db, t.id),
         )
 
 
@@ -622,6 +649,7 @@ async def update_ticket(
     labels: list[str] | None = None,
     phase: PhaseNumInput | None = None,
     tz_refs: list[TzCodeInput] | None = None,
+    depends_on: list[TicketRefInput] | None = None,
 ) -> dict[str, Any]:
     """Change a ticket. Only the fields you pass change. `assignees` and `labels`
     REPLACE the whole list (pass the full new list). Closing = status DONE or WONTFIX.
@@ -639,6 +667,12 @@ async def update_ticket(
     - tz_refs: ТЗ item codes like 'TZ-CHAT-03' (at most 30). The whole list REPLACES the
       ticket's links; [] clears them; leave it out (or null) to keep them. A change is recorded
       in the ticket history.
+    - depends_on: the tickets this one needs, keys like 'UL-7' or ids (at most 30). The whole
+      list REPLACES the stored one; [] clears; leave it out (or null) to keep it. Only a lead or
+      a sub-lead (whoami `me.can_assign_others`) may change it, otherwise `(code: forbidden)` and
+      nothing is saved; sending the stored list back is never refused. A loop is
+      `(code: dependency_cycle)` and names the loop. A change is recorded in the ticket history
+      and notifies nobody.
     """
     async with SessionLocal() as db:
         me = await _actor(db)
@@ -660,12 +694,18 @@ async def update_ticket(
         if assignees is not None:
             current = frozenset(a.id for a in t.assignees)
             raw["assignees"] = await _resolve_usernames(db, assignees, me, current, unknown)
+        if depends_on is not None:
+            # WR-02: the dependency right before the phase lookup below, so a plain member's
+            # changed list is 403 whatever `phase` says (the service checks it again, same rule).
+            await ensure_dependency_patch_allowed(db, actor=me, ticket=t, depends_on=depends_on)
         # null is "unchanged", like every other argument and the published `default: null`; only
         # the string 'none' clears (REST differs: there `phase_id: null` clears).
         if phase is not None:
             raw["phase_id"] = await _resolve_phase(db, phase)
         if tz_refs is not None:  # null is "unchanged"; [] clears
             raw["tz_refs"] = tz_refs
+        if depends_on is not None:  # null is "unchanged"; [] clears
+            raw["depends_on"] = depends_on
         if not raw:
             raise ToolError("Nothing to change: pass at least one field.")
         try:
@@ -694,7 +734,12 @@ async def update_ticket(
         phases = await roadmap_service.phase_index(db)
         tz = await tz_service.items_for_tickets(db, [t.id])
         result = _ticket_full(
-            t, reporter, info[t.id], phase=_phase_of(t, phases), tz_items=tz.get(t.id, [])
+            t,
+            reporter,
+            info[t.id],
+            phase=_phase_of(t, phases),
+            tz_items=tz.get(t.id, []),
+            dependencies=await dependency_service.ticket_block(db, t.id),
         )
         result["wip_warnings"] = wip_warning_dicts(warnings, actor_id=me.id)
         return result

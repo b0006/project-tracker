@@ -4,10 +4,12 @@ A thin adapter over `roadmap_service`, which owns every rule and the read model 
 Reads are for any active user; writes are lead-only, checked in the service before any parse
 (ADR 0010), so MCP and the CLI get the same answer. Writes commit (adapters commit, services
 flush); the phase detail, whose ticket rows carry cycle badges, runs `ensure_current` and commits
-like every ticket read; the other reads write nothing.
+like every ticket read; the other reads write nothing (the phase graph carries no cycle badges, so
+it neither runs `ensure_current` nor commits).
 
 The handler names drive the generated hooks (`getRoadmap`, `listPhases`, `getPhase`,
-`createPhase`, `updatePhase`, `deletePhase`, `importRoadmap`), which collide with no hand-written endpoint. The service module is imported whole
+`getPhaseGraph`, `createPhase`, `updatePhase`, `deletePhase`, `importRoadmap`), which collide with
+no hand-written endpoint. The service module is imported whole
 so a handler name never shadows a service function. `{num}` is a plain `str` segment, so dotted
 numbers (`/phases/5.2`, `/phases/999.10`) route as they are.
 """
@@ -27,15 +29,19 @@ from ...schemas import (
     ImportReport,
     PhaseCreate,
     PhaseDetail,
+    PhaseGraph,
+    PhaseGraphOutside,
+    PhaseGraphTicket,
     PhaseListResponse,
     PhasePatch,
     RoadmapImportRequest,
     RoadmapResponse,
+    TicketReadiness,
     phase_detail,
     phase_row,
     roadmap_response,
 )
-from ...services import cycle_service, roadmap_service
+from ...services import cycle_service, dependency_service, roadmap_service
 from ...services.authz import require_lead
 from . import import_body
 from .ticket_responses import tickets_to_responses
@@ -90,6 +96,53 @@ async def get_phase(
 ) -> PhaseDetail:
     """One phase with its goal, success criteria, notes and tickets."""
     return await _detail_response(db, num)
+
+
+@router.get("/phases/{num}/graph", response_model=PhaseGraph)
+async def get_phase_graph(
+    num: str = _PHASE_NUM,
+    _: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> PhaseGraph:
+    """The phase's tickets laid out by dependency depth (Phase 9 D-03, D-18): each with its depth
+    (0 = needs nothing inside the phase), its in-phase and outside needs and its readiness;
+    `levels` (keys per depth) and the outside tickets linked in either direction. A fixed number
+    of statements however many tickets the phase holds. Read-only."""
+    view = await roadmap_service.detail(db, num)
+    graph = await dependency_service.phase_graph(db, tickets=view.tickets)
+    return PhaseGraph(
+        num=view.phase.num,
+        levels=graph.levels,
+        tickets=[
+            PhaseGraphTicket(
+                id=t.id,
+                key=t.key,
+                title=t.title,
+                status=t.status,
+                depth=t.depth,
+                needs=t.needs,
+                needs_outside=t.needs_outside,
+                readiness=TicketReadiness(
+                    ready=t.readiness.ready,
+                    blocked_by=list(t.readiness.blocked_by),
+                    blocks_count=t.readiness.blocks_count,
+                ),
+            )
+            for t in graph.tickets
+        ],
+        outside=[
+            PhaseGraphOutside(
+                id=o.id,
+                key=o.key,
+                title=o.title,
+                status=o.status,
+                closed=o.closed,
+                needed_by=o.needed_by,
+                needs=o.needs,
+            )
+            for o in graph.outside
+        ],
+    )
 
 
 @router.post("/phases", response_model=PhaseDetail, status_code=201)

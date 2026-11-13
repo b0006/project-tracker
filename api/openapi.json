@@ -239,6 +239,22 @@
             "title": "Body Md",
             "type": "string"
           },
+          "depends_on": {
+            "description": "The tickets this one needs, as UL-n keys or ids (duplicates merged), at most 30. The whole list replaces the ticket's dependencies; [] clears them. 422 `invalid_ticket_key` for a value that is not a ticket key, `unknown_ticket_keys` (with `keys`) for tickets that do not exist, `dependency_self` for the ticket itself, `dependency_cycle` (with `path`) for a link that closes a loop, `too_many_dependencies` for more than 30. Only a lead or a sub-lead may change it (403 `forbidden`); sending the stored set back is never refused.",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "maxItems": 200,
+            "title": "Depends On",
+            "type": "array"
+          },
           "due_date": {
             "anyOf": [
               {
@@ -1431,6 +1447,132 @@
           "error"
         ],
         "title": "DeliveryRow",
+        "type": "object"
+      },
+      "DependencyRef": {
+        "description": "A ticket on the other end of a link (Phase 9 D-08). `closed` is DONE or WONTFIX.",
+        "properties": {
+          "closed": {
+            "title": "Closed",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "title",
+          "status",
+          "closed"
+        ],
+        "title": "DependencyRef",
+        "type": "object"
+      },
+      "DependencyTree": {
+        "description": "`GET /tickets/{ref}/dependencies/tree`: breadth-first from the root, each ticket expanded\nonce, at most `max_depth` levels and `max_nodes` nodes; `truncated` when anything was cut.",
+        "properties": {
+          "direction": {
+            "enum": [
+              "needs",
+              "blocks"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "max_depth": {
+            "title": "Max Depth",
+            "type": "integer"
+          },
+          "max_nodes": {
+            "title": "Max Nodes",
+            "type": "integer"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/DependencyTreeNode"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "root": {
+            "$ref": "#/components/schemas/DependencyRef"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "root",
+          "direction",
+          "nodes",
+          "truncated",
+          "max_depth",
+          "max_nodes"
+        ],
+        "title": "DependencyTree",
+        "type": "object"
+      },
+      "DependencyTreeNode": {
+        "description": "A node of the dependency tree (Phase 9 D-03, D-18). `repeat` marks a ticket already shown\nelsewhere in the tree: a leaf, never expanded again.",
+        "properties": {
+          "children": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DependencyTreeNode"
+            },
+            "title": "Children",
+            "type": "array"
+          },
+          "closed": {
+            "title": "Closed",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "repeat": {
+            "default": false,
+            "title": "Repeat",
+            "type": "boolean"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "title",
+          "status",
+          "closed"
+        ],
+        "title": "DependencyTreeNode",
         "type": "object"
       },
       "DevBranch": {
@@ -5474,6 +5616,151 @@
         "title": "PhaseDetail",
         "type": "object"
       },
+      "PhaseGraph": {
+        "description": "`GET /phases/{num}/graph` (Phase 9 D-03, D-18): the phase's tickets by depth then id,\n`levels` (keys per depth, by id) and the outside references (by id). Computed on read.",
+        "properties": {
+          "levels": {
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Levels",
+            "type": "array"
+          },
+          "num": {
+            "title": "Num",
+            "type": "string"
+          },
+          "outside": {
+            "items": {
+              "$ref": "#/components/schemas/PhaseGraphOutside"
+            },
+            "title": "Outside",
+            "type": "array"
+          },
+          "tickets": {
+            "items": {
+              "$ref": "#/components/schemas/PhaseGraphTicket"
+            },
+            "title": "Tickets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "num",
+          "levels",
+          "tickets",
+          "outside"
+        ],
+        "title": "PhaseGraph",
+        "type": "object"
+      },
+      "PhaseGraphOutside": {
+        "description": "A ticket outside the phase linked to one inside: `needed_by` the phase tickets that need\nit (\"waiting on\"), `needs` the phase tickets it needs (\"needed by\" from the phase's side).",
+        "properties": {
+          "closed": {
+            "title": "Closed",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "needed_by": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Needed By",
+            "type": "array"
+          },
+          "needs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Needs",
+            "type": "array"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "title",
+          "status",
+          "closed",
+          "needed_by",
+          "needs"
+        ],
+        "title": "PhaseGraphOutside",
+        "type": "object"
+      },
+      "PhaseGraphTicket": {
+        "description": "A phase ticket in the dependency graph (Phase 9 D-03): `depth` 0 when it needs nothing\ninside the phase, else 1 + the deepest in-phase need; `needs` its in-phase needs and\n`needs_outside` the others (keys by id); `readiness` as on its ticket row.",
+        "properties": {
+          "depth": {
+            "title": "Depth",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "needs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Needs",
+            "type": "array"
+          },
+          "needs_outside": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Needs Outside",
+            "type": "array"
+          },
+          "readiness": {
+            "$ref": "#/components/schemas/TicketReadiness"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "title",
+          "status",
+          "depth",
+          "needs",
+          "needs_outside",
+          "readiness"
+        ],
+        "title": "PhaseGraphTicket",
+        "type": "object"
+      },
       "PhaseLinkRef": {
         "description": "A dependency or a dependant: enough to draw the chip.",
         "properties": {
@@ -8336,6 +8623,22 @@
             "title": "Body Md",
             "type": "string"
           },
+          "depends_on": {
+            "description": "The tickets this one needs, as UL-n keys or ids (duplicates merged), at most 30. The whole list replaces the ticket's dependencies; [] clears them. 422 `invalid_ticket_key` for a value that is not a ticket key, `unknown_ticket_keys` (with `keys`) for tickets that do not exist, `dependency_self` for the ticket itself, `dependency_cycle` (with `path`) for a link that closes a loop, `too_many_dependencies` for more than 30. Only a lead or a sub-lead may change it (403 `forbidden`); sending the stored set back is never refused.",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "maxItems": 200,
+            "title": "Depends On",
+            "type": "array"
+          },
           "due_date": {
             "anyOf": [
               {
@@ -8406,6 +8709,42 @@
         "title": "TicketCreate",
         "type": "object"
       },
+      "TicketDependencies": {
+        "description": "A single ticket's links (Phase 9 D-02, D-08): what it needs and what needs it, open first,\nthen closed, each by id; `ready` and `blocked_by` as on `TicketReadiness`.",
+        "properties": {
+          "blocked_by": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Blocked By",
+            "type": "array"
+          },
+          "blocks": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DependencyRef"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "needs": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DependencyRef"
+            },
+            "title": "Needs",
+            "type": "array"
+          },
+          "ready": {
+            "default": true,
+            "title": "Ready",
+            "type": "boolean"
+          }
+        },
+        "title": "TicketDependencies",
+        "type": "object"
+      },
       "TicketListResponse": {
         "properties": {
           "items": {
@@ -8455,6 +8794,22 @@
             "maxLength": 100000,
             "title": "Body Md",
             "type": "string"
+          },
+          "depends_on": {
+            "description": "The tickets this one needs, as UL-n keys or ids (duplicates merged), at most 30. The whole list replaces the ticket's dependencies; [] clears them. 422 `invalid_ticket_key` for a value that is not a ticket key, `unknown_ticket_keys` (with `keys`) for tickets that do not exist, `dependency_self` for the ticket itself, `dependency_cycle` (with `path`) for a link that closes a loop, `too_many_dependencies` for more than 30. Only a lead or a sub-lead may change it (403 `forbidden`); sending the stored set back is never refused.",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "maxItems": 200,
+            "title": "Depends On",
+            "type": "array"
           },
           "due_date": {
             "anyOf": [
@@ -8517,6 +8872,31 @@
           }
         },
         "title": "TicketPatch",
+        "type": "object"
+      },
+      "TicketReadiness": {
+        "description": "Whether a ticket can start (Phase 9 D-02, D-17): `ready` when every ticket it needs is\nDONE or WONTFIX (or it needs none); `blocked_by` the open needs' keys by id; `blocks_count`\nhow many open tickets (not DONE or WONTFIX) need it. Computed on read, never stored.",
+        "properties": {
+          "blocked_by": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Blocked By",
+            "type": "array"
+          },
+          "blocks_count": {
+            "default": 0,
+            "title": "Blocks Count",
+            "type": "integer"
+          },
+          "ready": {
+            "default": true,
+            "title": "Ready",
+            "type": "boolean"
+          }
+        },
+        "title": "TicketReadiness",
         "type": "object"
       },
       "TicketRef": {
@@ -8596,6 +8976,24 @@
             ],
             "title": "Cycle Key"
           },
+          "dependencies": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TicketDependencies"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "depends_on": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Depends On",
+            "type": "array"
+          },
           "doc_links": {
             "default": [],
             "items": {
@@ -8654,6 +9052,9 @@
           "priority": {
             "title": "Priority",
             "type": "string"
+          },
+          "readiness": {
+            "$ref": "#/components/schemas/TicketReadiness"
           },
           "reporter_id": {
             "title": "Reporter Id",
@@ -8803,6 +9204,24 @@
             ],
             "title": "Cycle Key"
           },
+          "dependencies": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TicketDependencies"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "depends_on": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Depends On",
+            "type": "array"
+          },
           "doc_links": {
             "default": [],
             "items": {
@@ -8861,6 +9280,9 @@
           "priority": {
             "title": "Priority",
             "type": "string"
+          },
+          "readiness": {
+            "$ref": "#/components/schemas/TicketReadiness"
           },
           "reporter_id": {
             "title": "Reporter Id",
@@ -13958,6 +14380,56 @@
         ]
       }
     },
+    "/phases/{num}/graph": {
+      "get": {
+        "description": "The phase's tickets laid out by dependency depth (Phase 9 D-03, D-18): each with its depth\n(0 = needs nothing inside the phase), its in-phase and outside needs and its readiness;\n`levels` (keys per depth) and the outside tickets linked in either direction. A fixed number\nof statements however many tickets the phase holds. Read-only.",
+        "operationId": "get_phase_graph",
+        "parameters": [
+          {
+            "description": "Phase number like 5, 5.2 or 999.4",
+            "in": "path",
+            "name": "num",
+            "required": true,
+            "schema": {
+              "description": "Phase number like 5, 5.2 or 999.4",
+              "title": "Num",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhaseGraph"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Phase Graph",
+        "tags": [
+          "roadmap"
+        ]
+      }
+    },
     "/reports/me": {
       "get": {
         "description": "My report for a week (`current`, `previous` or a key such as `2026-W45`). The draft is\ncreated from my activity on first open; weeks before the previous one are read-only.",
@@ -15495,6 +15967,183 @@
         "summary": "Add Comment",
         "tags": [
           "comments"
+        ]
+      }
+    },
+    "/tickets/{ticket_ref}/dependencies/tree": {
+      "get": {
+        "description": "What the ticket needs transitively (`needs`) or what needs it (`blocks`) (D-03, D-18):\nbreadth-first, each ticket expanded once (later occurrences are leaves with `repeat`), at most\n`max_depth` levels and `max_nodes` nodes, `truncated` when anything was cut.",
+        "operationId": "get_dependency_tree",
+        "parameters": [
+          {
+            "description": "Ticket key like UL-42, or the bare number",
+            "in": "path",
+            "name": "ticket_ref",
+            "required": true,
+            "schema": {
+              "description": "Ticket key like UL-42, or the bare number",
+              "title": "Ticket Ref",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "direction",
+            "required": false,
+            "schema": {
+              "default": "needs",
+              "enum": [
+                "needs",
+                "blocks"
+              ],
+              "title": "Direction",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DependencyTree"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Dependency Tree",
+        "tags": [
+          "tickets"
+        ]
+      }
+    },
+    "/tickets/{ticket_ref}/dependencies/{dep_ref}": {
+      "delete": {
+        "description": "Stop `ticket_ref` needing `dep_ref`; idempotent (a missing link is 204 with nothing\nwritten).",
+        "operationId": "remove_ticket_dependency",
+        "parameters": [
+          {
+            "description": "Ticket key like UL-42, or the bare number",
+            "in": "path",
+            "name": "ticket_ref",
+            "required": true,
+            "schema": {
+              "description": "Ticket key like UL-42, or the bare number",
+              "title": "Ticket Ref",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The needed ticket's key like UL-7, or the bare number",
+            "in": "path",
+            "name": "dep_ref",
+            "required": true,
+            "schema": {
+              "description": "The needed ticket's key like UL-7, or the bare number",
+              "title": "Dep Ref",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Remove Ticket Dependency",
+        "tags": [
+          "tickets"
+        ]
+      },
+      "put": {
+        "description": "Make `ticket_ref` need `dep_ref`; idempotent. Answers `ticket_ref`'s dependencies block.\n422 `unknown_ticket_keys`, `dependency_self`, `dependency_cycle` (`path`) or\n`too_many_dependencies` refuse it with nothing written.",
+        "operationId": "add_ticket_dependency",
+        "parameters": [
+          {
+            "description": "Ticket key like UL-42, or the bare number",
+            "in": "path",
+            "name": "ticket_ref",
+            "required": true,
+            "schema": {
+              "description": "Ticket key like UL-42, or the bare number",
+              "title": "Ticket Ref",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The needed ticket's key like UL-7, or the bare number",
+            "in": "path",
+            "name": "dep_ref",
+            "required": true,
+            "schema": {
+              "description": "The needed ticket's key like UL-7, or the bare number",
+              "title": "Dep Ref",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketDependencies"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Add Ticket Dependency",
+        "tags": [
+          "tickets"
         ]
       }
     },

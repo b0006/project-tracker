@@ -644,3 +644,46 @@ describe('TicketPage: the ТЗ card (D-10, D-14, U18, U21)', () => {
     await waitFor(() => expect(patches).toEqual([{ tz_refs: ['TZ-CHAT-04', 'TZ-CHAT-03'] }]))
   })
 })
+
+describe('TicketPage: the Dependencies card (Phase 9 D-10, UI-SPEC P4)', () => {
+  const fetchMock = vi.fn()
+
+  beforeEach(() => {
+    fetchMock.mockReset()
+    vi.stubGlobal('fetch', fetchMock)
+    setAccessToken(freshToken())
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    clearAccessToken()
+  })
+
+  it("renders the ticket's needs from its own answer, under the sidebar and before the ТЗ card", async () => {
+    const needs = [{ id: 7, key: 'UL-7', title: 'Login API', status: 'IN_PROGRESS', closed: false }]
+    fetchMock.mockImplementation(async (input: unknown) => {
+      const path = new URL(urlOf(input)).pathname.replace(/^\/api\/v1/, '')
+      if (path === '/tickets/42') {
+        return json(200, {
+          ...TICKET,
+          depends_on: ['UL-7'],
+          readiness: { ready: false, blocked_by: ['UL-7'], blocks_count: 0 },
+          dependencies: { needs, blocks: [], ready: false, blocked_by: ['UL-7'] },
+        })
+      }
+      return json(200, [])
+    })
+    renderAt('/tickets/UL-42', 'member')
+    const list = await screen.findByRole('list', { name: 'Needs' })
+    expect(within(list).getByRole('link', { name: 'Login API' })).toHaveAttribute('href', '/tickets/UL-7')
+    expect(within(list).getByRole('img', { name: 'Open' })).toBeInTheDocument()
+    expect(fetchMock.mock.calls.some(([r]) => urlOf(r).includes('/dependencies'))).toBe(false)
+    const titles = Array.from(document.querySelectorAll('.ant-card-head-title')).map(
+      (el) => el.textContent,
+    )
+    expect(titles.indexOf('Dependencies')).toBeGreaterThanOrEqual(0)
+    expect(titles.indexOf('Dependencies')).toBeLessThan(titles.indexOf('ТЗ'))
+    const phase = screen.getByRole('combobox', { name: 'Phase' })
+    expect(phase.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+})

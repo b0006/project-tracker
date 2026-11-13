@@ -99,3 +99,64 @@ describe('ticketApi cache tags', () => {
     subs.forEach((s) => s.unsubscribe())
   })
 })
+
+describe('dependency links (Phase 9 D-19)', () => {
+  const link = { ticket: { id: 42, key: 'UL-42' }, dependsOn: { id: 7, key: 'UL-7' } }
+
+  it.each([
+    ['addDependency', 'PUT', () => ticketApi.endpoints.addDependency.initiate(link)],
+    ['removeDependency', 'DELETE', () => ticketApi.endpoints.removeDependency.initiate(link)],
+  ])('%s sends %s to the one link and refetches both tickets and the history', async (_n, method, write) => {
+    const store = configureStore({
+      reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
+      middleware: (gDM) => gDM().concat(rtkApi.middleware),
+    })
+    const subs = [
+      store.dispatch(ticketApi.endpoints.getTicket.initiate(42)),
+      store.dispatch(ticketApi.endpoints.getTicket.initiate(7)),
+      store.dispatch(ticketApi.endpoints.listEvents.initiate(42)),
+    ]
+    await Promise.all(subs)
+    gets.length = 0
+    fetchMock.mockClear()
+    await store.dispatch(write() as never)
+    const sent = fetchMock.mock.calls.map(([r]) => r as Request)
+    expect(sent[0].method).toBe(method)
+    expect(new URL(sent[0].url).pathname).toBe('/api/v1/tickets/UL-42/dependencies/UL-7')
+    await vi.waitFor(() =>
+      expect([...gets].sort()).toEqual(
+        expect.arrayContaining(['/tickets/42', '/tickets/42/events', '/tickets/7']),
+      ),
+    )
+    subs.forEach((s) => s.unsubscribe())
+  })
+})
+
+// WR-01: a ticket answer embeds its neighbours' status and readiness, so a status edit or a
+// delete of UL-7 refetches UL-12's open page and drops its cached copy (Back reads it fresh).
+describe('a neighbour write refreshes the ticket page (WR-01)', () => {
+  it.each([
+    ['patchTicket', () => ticketApi.endpoints.patchTicket.initiate({ id: 7, patch: { status: 'DONE' } as never })],
+    ['deleteTicket', () => ticketApi.endpoints.deleteTicket.initiate(7)],
+  ])('%s of UL-7 refetches UL-12, open or cached', async (_n, write) => {
+    const store = configureStore({
+      reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
+      middleware: (gDM) => gDM().concat(rtkApi.middleware),
+    })
+    const open = store.dispatch(ticketApi.endpoints.getTicket.initiate(12))
+    const cached = store.dispatch(ticketApi.endpoints.getTicket.initiate(13))
+    await Promise.all([open, cached])
+    cached.unsubscribe() // UL-13 is the page the user left: cached, nobody watching
+    gets.length = 0
+    await store.dispatch(write() as never)
+    await vi.waitFor(() => expect(gets).toContain('/tickets/12'))
+    expect(ticketApi.endpoints.getTicket.select(13)(store.getState()).status).toBe('uninitialized')
+
+    gets.length = 0
+    const back = store.dispatch(ticketApi.endpoints.getTicket.initiate(13))
+    await back
+    expect(gets).toContain('/tickets/13')
+    back.unsubscribe()
+    open.unsubscribe()
+  })
+})

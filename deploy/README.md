@@ -47,6 +47,7 @@ The first run writes the env file, starts the stack, installs the edge site and 
 - Backups: `/etc/cron.d/ulbi-tracker-backup` runs at 04:40. It makes a SQLite online backup and an attachments tarball, and keeps 14 days in `/var/lib/ulbi-tracker/data/backups`.
 - Pre-deploy snapshots: before the migration (the one-shot `migrate` service, `alembic upgrade head`), `remote-install.sh` writes `/var/lib/ulbi-tracker/data/backups/pre-deploy-<release>.sqlite`. It uses the SQLite online backup in a throwaway container from the new api image, checks integrity, and keeps the last 5. The deploy log prints the alembic revision of each snapshot. If the snapshot fails, the deploy stops before anything changed.
 - ТЗ import: see "ТЗ import" below.
+- Dependency backfill (Phase 9, once, only after the lead's yes): see "Dependency backfill" below.
 
 ### ТЗ import
 
@@ -74,6 +75,30 @@ Run it three times, in this order:
 3. **Preview again:** every item should read unchanged and every link already linked (`0 to create`, `0 to add`).
 
 What to expect for the current file after the roadmap import: 191 items in 16 sections (8 optional), all Not started, and one link for every (ticket, ref) pair of the imported roadmap tickets, 283 links on 110 tickets; the ТЗ page then reads Covered 0 %, Planned 100 % and nothing uncovered. Run before the roadmap import, it creates the 191 items with no links: run it again after the roadmap import to add them. The import only creates, so running it again is always safe: a status or text the lead changed stays, and a link someone removed is not put back. A malformed file prints its first 10 problems and changes nothing.
+
+### Dependency backfill
+
+Phase 9 turns the dependency lines written in the ticket bodies (`**Зависимости.** Нужны: UL-141, UL-142 …`) into real ticket links with the `backfill-dependencies` CLI. Only the plain `UL-n` items of the Нужны clause become links; every other shape (keys after a `;`, keys inside prose or parentheses, hedged items, `Разблокирует` claims that disagree) is listed in the report and never linked. It runs inside the api container, reads the database directly and needs no API token. **It is applied on production only after the lead says yes.** Export `RELEASE` first, as for every compose command on the box, and replace `<lead>` with the lead's username (an active lead; without `--as` the links are credited to the system actor).
+
+1. **Snapshot** the database first (the nightly script, run by hand; it writes today's `tracker-<date>.sqlite` under `/var/lib/ulbi-tracker/data/backups` and checks its integrity):
+
+   ```bash
+   ssh root@164.90.135.230 /opt/ulbi-tracker/current/deploy/scripts/backup.sh
+   ```
+
+2. **Preview** (the default; writes nothing). `--report -` prints the full Markdown report:
+
+   ```bash
+   ssh root@164.90.135.230 'export RELEASE="$(sed -n "s/^RELEASE=//p" /etc/ulbi-tracker/release.env)"; docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file /etc/ulbi-tracker/ulbi-tracker.env exec -T api python -m src.cli backfill-dependencies --as <lead> --report -' > backfill-preview.md
+   ```
+
+   Compare it with the reviewed dry run, `.planning/phases/09-ticket-dependencies/09-BACKFILL-DRYRUN.md` (made from a copy of the live tickets on 2026-11-12: 423 links on 163 tickets, 0 self links, 0 missing targets, 0 loops). Tickets edited since then change the counts; read every new finding before going on. The links the lead adds by hand in the meantime show as `already_linked`.
+
+3. **Apply**, only after the lead's yes: the same command with `--apply` after `--as <lead>` (keep `--report -` to print what was written). Each ticket is written in its own savepoint through `ticket_service.update_ticket(..., notify=False)`, and everything is committed once. It notifies nobody (no bell, no Telegram), never edits a body and never removes a link; a need that would close a loop or go over 30 is skipped and reported.
+
+4. **Preview again:** every link should now read `already_linked` and `0` to add. A second `--apply` adds nothing, and a re-run never brings back a link someone removed: a pair whose ticket's Activity has a `DEPENDENCY_CHANGE` that listed the key as removed is skipped as `previously_removed`, whoever removed it and whenever.
+
+Each written ticket gets one `DEPENDENCY_CHANGE` line in its Activity. To undo the whole backfill, restore the snapshot from step 1 (`_docs/MIGRATIONS.md`, "Backup + restore"); to undo one link, a lead or a sub-lead removes it on the ticket page, and later runs leave it removed. To bring such a link back, add it on the ticket page by hand; the backfill never will.
 
 ## Worker and migrations
 

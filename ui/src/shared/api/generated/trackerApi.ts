@@ -571,6 +571,12 @@ const injectedRtkApi = api
         }),
         invalidatesTags: ["roadmap"],
       }),
+      getPhaseGraph: build.query<GetPhaseGraphApiResponse, GetPhaseGraphApiArg>(
+        {
+          query: (queryArg) => ({ url: `/phases/${queryArg.num}/graph` }),
+          providesTags: ["roadmap"],
+        },
+      ),
       getMyReport: build.query<GetMyReportApiResponse, GetMyReportApiArg>({
         query: (queryArg) => ({
           url: `/reports/me`,
@@ -1214,6 +1220,12 @@ export type UpdatePhaseApiArg = {
   num: string;
   phasePatch: PhasePatch;
 };
+export type GetPhaseGraphApiResponse =
+  /** status 200 Successful Response */ PhaseGraph;
+export type GetPhaseGraphApiArg = {
+  /** Phase number like 5, 5.2 or 999.4 */
+  num: string;
+};
 export type GetMyReportApiResponse =
   /** status 200 Successful Response */ ReportResponse;
 export type GetMyReportApiArg = {
@@ -1520,6 +1532,19 @@ export type CycleCounts = {
   tickets: number;
   unassigned: number;
 };
+export type DependencyRef = {
+  closed: boolean;
+  id: number;
+  key: string;
+  status: string;
+  title: string;
+};
+export type TicketDependencies = {
+  blocked_by?: string[];
+  blocks?: DependencyRef[];
+  needs?: DependencyRef[];
+  ready?: boolean;
+};
 export type DocLink = {
   anchor: string | null;
   exists: boolean;
@@ -1538,6 +1563,11 @@ export type PrSummary = {
   review: "none" | "review_required" | "approved" | "changes_requested";
   state: "open" | "draft" | "merged" | "closed";
 };
+export type TicketReadiness = {
+  blocked_by?: string[];
+  blocks_count?: number;
+  ready?: boolean;
+};
 export type TicketTzItem = {
   code: string;
   section: string;
@@ -1554,6 +1584,8 @@ export type TicketResponse = {
   closed_at: string | null;
   created_at: string;
   cycle_key?: string | null;
+  dependencies?: TicketDependencies | null;
+  depends_on?: string[];
   doc_links?: DocLink[];
   due_date: string | null;
   id: number;
@@ -1562,6 +1594,7 @@ export type TicketResponse = {
   phase?: PhaseRef | null;
   pr?: PrSummary | null;
   priority: string;
+  readiness?: TicketReadiness;
   reporter_id: number;
   status: string;
   title: string;
@@ -2279,6 +2312,31 @@ export type PhasePatch = {
   success_criteria?: string[] | null;
   title?: string | null;
 };
+export type PhaseGraphOutside = {
+  closed: boolean;
+  id: number;
+  key: string;
+  needed_by: string[];
+  needs: string[];
+  status: string;
+  title: string;
+};
+export type PhaseGraphTicket = {
+  depth: number;
+  id: number;
+  key: string;
+  needs: string[];
+  needs_outside: string[];
+  readiness: TicketReadiness;
+  status: string;
+  title: string;
+};
+export type PhaseGraph = {
+  levels: string[][];
+  num: string;
+  outside: PhaseGraphOutside[];
+  tickets: PhaseGraphTicket[];
+};
 export type TicketRef = {
   key: string;
   title: string;
@@ -2697,6 +2755,8 @@ export type TicketWriteResponse = {
   closed_at: string | null;
   created_at: string;
   cycle_key?: string | null;
+  dependencies?: TicketDependencies | null;
+  depends_on?: string[];
   doc_links?: DocLink[];
   due_date: string | null;
   id: number;
@@ -2705,6 +2765,7 @@ export type TicketWriteResponse = {
   phase?: PhaseRef | null;
   pr?: PrSummary | null;
   priority: string;
+  readiness?: TicketReadiness;
   reporter_id: number;
   status: string;
   title: string;
@@ -2975,6 +3036,8 @@ export const {
   useGetPhaseQuery,
   useLazyGetPhaseQuery,
   useUpdatePhaseMutation,
+  useGetPhaseGraphQuery,
+  useLazyGetPhaseGraphQuery,
   useGetMyReportQuery,
   useLazyGetMyReportQuery,
   useGetTeamReportQuery,

@@ -1,0 +1,10 @@
+/* In-phase Needs chips are link-style buttons drawn in text colors (UI-SPEC Color: accent is not
+   used for them, the 5.2 U7 rule), so the underline is the cue on hover and keyboard focus. Inline
+   styles cannot express :hover. */
+.phase-graph-chip.ant-btn {
+  text-decoration: none;
+}
+.phase-graph-chip.ant-btn:hover,
+.phase-graph-chip.ant-btn:focus-visible {
+  text-decoration: underline;
+}

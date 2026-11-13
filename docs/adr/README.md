@@ -32,3 +32,4 @@ New deviations take the **next free number**: one above the last row of the tabl
 | 0024 | Soft WIP limits, async daily and their two MCP tools | accepted | [0024](0024-soft-wip-limits-async-daily.md) |
 | 0025 | Meeting calendar: occurrences in the organizer's zone, one notify job, tokenized ICS, MCP cap 37 | accepted | [0025](0025-meeting-calendar.md) |
 | 0026 | Sub-leads by a lead-set can_assign flag, not a role | accepted | [0026](0026-sub-lead-can-assign-flag.md) |
+| 0027 | Ticket dependency links edited by leads and sub-leads | accepted | [0027](0027-ticket-dependency-links.md) |

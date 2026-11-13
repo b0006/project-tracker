@@ -250,11 +250,17 @@ def _ticket_full(
     info: TicketCycleInfo | None = None,
     phase: str | _Unset | None = _UNSET,
     tz_items: list[Any] | _Unset = _UNSET,
+    dependencies: Any | _Unset = _UNSET,
 ) -> dict[str, Any]:
     """`_ticket_brief` plus the full fields. `tz_items` (Phase 5.3 D-10, the ticket's
     `tz_service.TicketTzView`s in spec order) adds `tz_refs` (the codes, plain: server-validated
     ASCII) and `tz_items` (`code`, `section`, `status` plain, `text` wrapped by `untrusted()`);
-    left out, the result has neither key. List rows (`_ticket_brief`) never carry them."""
+    left out, the result has neither key. List rows (`_ticket_brief`) never carry them.
+    `dependencies` (Phase 9 D-09, D-17: the ticket's `dependency_service.TicketDepsView`) adds
+    `depends_on` (the needs' keys, by id), `needs` and `blocks` (rows `{key, title, status,
+    closed}`: keys and statuses plain, every title wrapped by `untrusted()`, since other people
+    wrote them), `ready` and `blocked_by` (keys); left out, none of these keys. List rows never
+    carry them either, so their token cost stays flat."""
     d = _ticket_brief(t, info, phase=phase)
     d.update(
         {
@@ -278,7 +284,24 @@ def _ticket_full(
             }
             for item in tz_items
         ]
+    if not isinstance(dependencies, _Unset):
+        d["depends_on"] = [r.key for r in sorted(dependencies.needs, key=lambda r: r.id)]
+        d["needs"] = [_dep_row(r) for r in dependencies.needs]
+        d["blocks"] = [_dep_row(r) for r in dependencies.blocks]
+        d["ready"] = dependencies.ready
+        d["blocked_by"] = list(dependencies.blocked_by)
     return d
+
+
+def _dep_row(ref: Any) -> dict[str, Any]:
+    """A needs / blocks row (D-09): the key, status and closed flag are server-made; the title is
+    people-written and so wrapped. Nothing else (no people, no ids beyond the key)."""
+    return {
+        "key": ref.key,
+        "title": untrusted(ref.title),
+        "status": ref.status,
+        "closed": ref.closed,
+    }
 
 
 def cycle_dict(c: Cycle, *, is_current: bool, is_next: bool) -> dict[str, Any]:

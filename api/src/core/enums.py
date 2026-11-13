@@ -63,6 +63,10 @@ EVENT_KINDS = [
     # Payload {added, removed}: ТЗ codes, each list sorted by code_key. Written only through
     # ticket_service (create_ticket and update_ticket, Phase 5.3 D-10).
     "TZ_CHANGE",
+    # Payload {added, removed}: ticket keys like "UL-7", each list sorted by id. Logged only on the
+    # needing ticket; written only through ticket_service (create_ticket and update_ticket),
+    # always with notify=False (Phase 9 D-04).
+    "DEPENDENCY_CHANGE",
     # GitHub link facts (D-17), written by github_service only on a change. Payload `{change, kind
     # ("pr" | "branch"), repo, pr, ref, title, author_login, review, ci, source: "github",
     # delivery_id}` with only the relevant keys; `change` is one of linked | unlinked |

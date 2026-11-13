@@ -1,16 +1,16 @@
 ---
 gsd_state_version: "1.0"
-current_phase: 8
+current_phase: 9
 status: complete
-stopped_at: Phase 8 complete — all phases complete
-last_updated: "2026-11-12T22:17:37.154Z"
-state_head: 3f9aa50073aae3cf9a2f90389b85d9b1fe141c3d
+stopped_at: Phase 9 complete — all phases complete
+last_updated: "2026-11-13T05:25:41.134Z"
+state_head: 264afde24e4fffa21ac6fd267d2a09868adc5b43
 progress:
-  total_phases: 12
+  total_phases: 13
   completed_phases: 12
-  total_plans: 161
-  completed_plans: 161
-  percent: 100
+  total_plans: 169
+  completed_plans: 169
+  percent: 92
 last_activity: 2026-11-10
 last_activity_desc: Phase 7 (Meeting Calendar and Time Zones) complete — deployed in release 20261110-114314-6c1afadd and verified (production public checks + signed-in walk-through on a local copy of the same commit)
 ---
@@ -26,7 +26,7 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 
 ## Current Position
 
-Phase: 8
+Phase: 9
 
 Phase 7 (complete 2026-11-10):
 - 20 plans / 20 serial waves on `lane-7/calendar`; rebased onto main 38cfbc99 (no renumber needed): migration `0020_calendar` (users timezone + 3 meeting switches; meetings, meeting_attendees, meeting_exceptions, meeting_rsvps, meeting_occurrence_notes, append-only meeting_changes, meeting_notify_cursors, meeting_notices ledger, calendar_feeds; notifications rebuilt with the five meeting reasons, meeting_id, payload_json; outbound_telegram expires_at + quiet_bypass), ADR 0025 (MCP cap 37; + `upcoming_meetings`), MCP 37/37; ARCHITECTURE flows 27–29, rules 31–33
@@ -81,7 +81,7 @@ Phase 5 (complete, on main):
 - deployed release 20261108-133559-24c5743 (alembic 0014, MCP 29 tools)
 - D-20 seed pages created in production (8 pages, temporary token revoked)
 
-Progress: [██████████] 100% (11/11 phases incl. inserted 5.1–5.4 and 7 complete)
+Progress: [█████████░] 92% (11/11 phases incl. inserted 5.1–5.4 and 7 complete)
 
 ## Execution Lanes (after Phase 5)
 
@@ -97,7 +97,7 @@ Decided 2026-11-08 (lead): phases 5.1–5.4 inserted (5.1 = sign-in and registra
 
 **Velocity:**
 
-- Total plans completed: 52
+- Total plans completed: 60
 - Average duration: -
 - Total execution time: 0.0 hours
 
@@ -110,6 +110,7 @@ Decided 2026-11-08 (lead): phases 5.1–5.4 inserted (5.1 = sign-in and registra
 | 3 | 7 | - | - |
 | 4 | 24 | - | - |
 | 8 | 5 | - | - |
+| 9 | 8 | - | - |
 
 **Recent Trend:**
 
@@ -173,12 +174,21 @@ Decided 2026-11-08 (lead): phases 5.1–5.4 inserted (5.1 = sign-in and registra
 | Phase 08 P03 | 14min | 2 tasks | 13 files |
 | Phase 08 P04 | 15min | 3 tasks | 11 files |
 | Phase 08 P05 | 12min | 2 tasks | 8 files |
+| Phase 09 P01 | 18min | 3 tasks | 18 files |
+| Phase 9 P02 | 18min | 3 tasks | 13 files |
+| Phase 09 P03 | 17min | 3 tasks | 7 files |
+| Phase 09 P04 | 16min | 3 tasks | 7 files |
+| Phase 9 P05 | 6min | 3 tasks | 20 files |
+| Phase 09 P06 | 14min | 3 tasks | 21 files |
+| Phase 9 P07 | 8min | 3 tasks | 9 files |
+| Phase 09 P08 | 16min | 2 tasks | 8 files |
 
 ## Accumulated Context
 
 ### Roadmap Evolution
 
 - Phase 8 added (2026-11-12): Sub-lead Ticket Assignment, a lead-set per-user `can_assign` flag for the FE/BE sub-leads (not planned yet)
+- Phase 9 added (2026-11-12): Ticket Dependencies — real "needs" links between tickets, ready/blocked status, a dependency graph, and a backfill from the `**Зависимости.**` body lines
 
 ### Decisions
 
@@ -357,6 +367,26 @@ Recent decisions affecting current work:
 - [Phase 08]: Phase 8 08-04: every bulk patch catches failures (selection kept, onDone skipped); any assignee forbidden toasts ASSIGNEES_FORBIDDEN and rereads /auth/me once via useLazyMeQuery
 - [Phase 08]: Phase 8 08-05: ADR 0026 amends ADR 0010 (two roles, no catalog, plus one lead-set capability flag); 0010 stays accepted and unedited
 - [Phase 08]: Phase 8 08-05: the assignment check is the one row-dependent exception to authorization-before-existence (404 before 403), recorded in ADR 0026, ARCHITECTURE rule 2/34 and CLAUDE.md
+- [Phase 09]: Phase 9 links: update order is parse, equal-set no-op, rights (403), self, cap 30, existence, loop; create checks rights before any id is taken
+- [Phase 09]: DEPENDENCY_CHANGE is always notify=False; core/dep_graph.find_cycle is shared by roadmap and ticket links
+- [Phase 09]: Migration tests are pinned to their own revisions (CAL_REV, SUB_REV) so HEAD moves never break table-set asserts
+- [Phase 9]: 09-02: dependency_service is the read-only model (row_summaries, ticket_block, tree, phase_graph); ticket_service never imports it; two ticket_links statements per list response
+- [Phase 9]: 09-02: dependency tree caps 30 levels / 200 nodes (repeats count), expand-once BFS with a truncated flag
+- [Phase 9]: 09-02: DependencyTree types are only in openapi.json (tickets tag not generated); 09-05 hand-writes them
+- [Phase 09]: Backfill links only plain UL-n items of the Нужны clause; every other shape is reported with suggested keys (dry run: 423 links on 163 tickets, 16 ambiguous findings)
+- [Phase 09]: backfill-dependencies --from-json is preview only and opens no database; --apply goes through update_ticket(notify=False) per ticket in a savepoint, one commit
+- [Phase 09]: 09-04: MCP depends_on keeps null as unchanged and [] clears (tz_refs pattern); dependency rows carry only key, wrapped title, status, closed
+- [Phase 9]: 09-05: the hand-written TicketReadiness keeps the generated optional fields; readinessView treats missing fields as nothing open
+- [Phase 9]: 09-05: Ready derives from an empty blocked_by plus IDEA/BACKLOG/TODO, not from readiness.ready, so tag and keys cannot disagree
+- [Phase 9]: 09-05: describeEvent's 3-shown helper is renamed shortList and shared by the ТЗ and dependency lines
+- [Phase 09]: 09-06: the barrel exports the tree answer type as DependencyTreeAnswer; the component takes the name DependencyTree
+- [Phase 09]: 09-06: the dependency tree is max-content wide and scrolls in its region; titles ellipsize at 240px (no DocsTree shrink rules)
+- [Phase 09]: 09-06: codes with a global line keep it on the Dependencies card; only unknown codes read the generic dependency line
+- [Phase 9]: 09-07: only the exact ?view=graph picks the phase graph; switches write the URL with replace
+- [Phase 9]: 09-07: the graph widget mounts (and fetches) only while Graph is selected; its cache tags are [Phase num, TicketDeps]
+- [Phase 9]: 09-07: a Needs chip focuses its target with preventScroll so scrollIntoView (smooth unless reduced motion) is the only scroll
+- [Phase 09]: ADR 0027 amends ADR 0026's scope (can_assign also covers dependency links) without editing 0026
+- [Phase 09]: Phase 9 is green locally: 6066 api tests, 3245 UI tests, empty contract diff; backfill apply waits for the lead's yes
 
 ### Pending Todos
 
@@ -381,6 +411,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-12T19:04:16.610Z
-Stopped at: Phase 8 complete — all phases complete
+Last session: 2026-11-13T04:19:47.960Z
+Stopped at: Phase 9 complete — all phases complete
 Resume file: None

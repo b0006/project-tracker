@@ -55,6 +55,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 6: Telegram Notifications** - Deep-link account linking, "needs you" DMs, and one-click posting of the team report to the chat, never breaking the bell (completed 2026-11-09)
 - [x] **Phase 7: Meeting Calendar and Time Zones** - Per-user IANA time zones, a lead-run meeting calendar with recurrence, RSVP, reminders over the bell and Telegram, an ICS subscription and MCP `upcoming_meetings`
 - [x] **Phase 8: Sub-lead Ticket Assignment** - A lead-set per-user `can_assign` flag lets the FE and BE sub-leads assign and unassign tickets to others, checked once in `ticket_service` for REST and MCP (completed 2026-11-12)
+- [x] **Phase 9: Ticket Dependencies** (completed 2026-11-13)
 
 ## Phase Details
 
@@ -758,3 +759,30 @@ Phases 1 → 5 executed in order. After Phase 5, lanes: Lane A 5.1 → 6 (its ow
 | 6. Telegram Notifications | 15/15 | Complete    | 2026-11-09 |
 | 7. Meeting Calendar and Time Zones | 20/20 | Complete    | 2026-11-10 |
 | 8. Sub-lead Ticket Assignment | 5/5 | Complete    | 2026-11-12 |
+| 9. Ticket Dependencies | 8/8 | Complete    | 2026-11-13 |
+
+### Phase 9: Ticket Dependencies
+
+**Goal:** As a lead running small vertical tickets, I want real "needs" links between tickets, so that every ticket shows what it needs and whether those are closed, what it blocks, a dependency tree, and the phase page shows which tickets are ready to start, blocked, or blocking others — without anyone reading dependency lines in ticket bodies.
+**Mode:** mvp
+**Depends on:** Phase 8
+**Requirements**: DEP-01, DEP-02, DEP-03, DEP-04, DEP-05, DEP-06, DEP-07
+**Context:** Dependencies live only as body text (`**Зависимости.** Нужны: UL-141, …`). Repeat the `phase_links` approach for tickets. Decided with the lead 2026-11-12 (09-CONTEXT.md): lead and sub-leads edit links; DONE or WONTFIX counts as closed; ticket tree + phase graph without a new library; no notices.
+**Success Criteria** (what must be TRUE):
+
+  1. A lead or sub-lead adds "UL-123 needs UL-7" in two clicks on the ticket page (or via REST / MCP `update_ticket`); a plain member gets 403; self links and loops are refused with clear codes; each change writes one `DEPENDENCY_CHANGE` event and notifies nobody.
+  2. The ticket page shows "needs UL-7 ✓ closed, UL-8 ✗ open", what the ticket blocks, and an expandable tree, at 320 px too.
+  3. The roadmap phase page shows each ticket as Ready / Blocked by … / Blocks N and offers a Graph view by dependency depth.
+  4. `backfill-dependencies` produces a dry-run report over the live tickets that lists what it would link and every ambiguous line; `--apply` is idempotent and silent.
+  5. OpenAPI + codegen committed; full api and ui suites green locally; docs updated.
+**Plans:** 8/8 plans complete in 5 waves
+
+Plans:
+- [x] 09-01-PLAN.md — Wave 1: migration 0022 `ticket_links`, the write rule in `ticket_service` (`depends_on`, rights via `authz.ensure_dependency_change_allowed`, self / cap / unknown / loop codes, one silent `DEPENDENCY_CHANGE`), `core/dep_graph.find_cycle` lifted from the roadmap, the layering lock (tracer: a lead links over REST PATCH, a member is 403)
+- [x] 09-02-PLAN.md — Wave 2: `dependency_service` read model; `depends_on` + `readiness` on every row, `dependencies` on single answers; `PUT`/`DELETE /tickets/{ref}/dependencies/{dep_ref}`, the capped tree, `GET /phases/{num}/graph`; OpenAPI + codegen
+- [x] 09-03-PLAN.md — Wave 2: `backfill-dependencies` CLI (pure parser and planner, `--from-json`, silent idempotent `--apply`) and the dry-run report `09-BACKFILL-DRYRUN.md` over the live copy
+- [x] 09-04-PLAN.md — Wave 3: MCP `depends_on` on `create_ticket` / `update_ticket`, needs / blocks on `get_ticket`, readiness on `get_phase`, the Russian guide, the seven-surface authz matrix
+- [x] 09-05-PLAN.md — Wave 3: UI readiness pieces (`ReadinessTag`, ✓/✗, won't fix, `TicketDeps` tag), the Readiness column on the phase and Cycles tables, the `DEPENDENCY_CHANGE` history line
+- [x] 09-06-PLAN.md — Wave 4: the ticket page Dependencies card (needs, blocks, + Needs / + Blocks pickers, ×, rights, errors) and the dependency tree
+- [x] 09-07-PLAN.md — Wave 4: the phase page Table | Graph switch and `widgets/PhaseDependencyGraph` (levels by depth, chips, outside references)
+- [x] 09-08-PLAN.md — Wave 5: ADR 0027, ARCHITECTURE (flow 30, rule 35), CLAUDE.md, MIGRATIONS, CHANGELOG, the backfill runbook; the phase's full local gate

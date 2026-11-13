@@ -3,6 +3,12 @@ export type {
   TicketDocLink,
   TicketPhaseRef,
   TicketTzItem,
+  TicketReadiness,
+  DependencyRef,
+  TicketDependencies,
+  DependencyTreeNode,
+  // The server's tree answer; the name `DependencyTree` is the component's (below).
+  DependencyTree as DependencyTreeAnswer,
   TicketArea,
   TicketStatus,
   TicketPriority,
@@ -32,7 +38,11 @@ export {
   useListWatchersQuery,
   useListTicketAttachmentsQuery,
   useSearchTicketsQuery,
+  useAddDependencyMutation,
+  useRemoveDependencyMutation,
+  useGetDependencyTreeQuery,
   useReadFreshTickets,
+  type DependencyLinkArgs,
 } from './api/ticketApi'
 export {
   ASSIGNEES_FORBIDDEN,
@@ -41,6 +51,18 @@ export {
   withAssignee,
   withoutAssignee,
 } from './lib/assignees'
+export {
+  DEPENDENCIES_FORBIDDEN,
+  DEPENDENCIES_GENERIC,
+  DEPENDENCIES_UNKNOWN,
+  MAX_NEEDS,
+  NEEDS_CAP_LINE,
+  dependencyErrorParts,
+} from './lib/dependencies'
 export { TicketKey, TicketKeyLinks } from './ui/TicketKey'
 export { TicketBadges } from './ui/TicketBadges'
+export { READY_STATUSES, readinessView, isReadinessEmpty, type ReadinessView } from './lib/readiness'
+export { ReadinessTag } from './ui/ReadinessTag'
+export { NeedStateIcon, WontFixTag } from './ui/DependencyMarks'
+export { DependencyTree, treeKeys } from './ui/DependencyTree'
 export { TICKET_KEY_PREFIX, formatTicketKey, parseTicketRef } from '@/shared/lib/tickets/ticketKey'

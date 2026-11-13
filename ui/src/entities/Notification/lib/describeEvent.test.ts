@@ -247,3 +247,62 @@ describe('describeEvent: TZ_CHANGE (D-10, U21)', () => {
     expect(KIND_LABEL.TZ_CHANGE).toBe('ТЗ links')
   })
 })
+
+describe('describeEvent: DEPENDENCY_CHANGE (Phase 9 D-06, UI-SPEC P14)', () => {
+  it('reads one added need, credited to the actor', () => {
+    expect(describeEvent(event('DEPENDENCY_CHANGE', { added: ['UL-7'], removed: [] }), nameOf)).toEqual({
+      actor: 'Lena',
+      summary: 'added UL-7 to Needs',
+    })
+  })
+
+  it('reads two added needs, a removed one, and both at once', () => {
+    expect(summary('DEPENDENCY_CHANGE', { added: ['UL-7', 'UL-8'], removed: [] })).toBe(
+      'added UL-7, UL-8 to Needs',
+    )
+    expect(summary('DEPENDENCY_CHANGE', { added: [], removed: ['UL-9'] })).toBe('removed UL-9 from Needs')
+    expect(summary('DEPENDENCY_CHANGE', { added: ['UL-7'], removed: ['UL-9'] })).toBe(
+      'added UL-7 to Needs and removed UL-9',
+    )
+  })
+
+  it('shows the first 3 keys on a side, then "and {m} more"', () => {
+    const many = ['UL-7', 'UL-8', 'UL-9', 'UL-10', 'UL-11', 'UL-12', 'UL-13']
+    expect(summary('DEPENDENCY_CHANGE', { added: many, removed: [] })).toBe(
+      'added UL-7, UL-8, UL-9 and 4 more to Needs',
+    )
+    expect(summary('DEPENDENCY_CHANGE', { added: [], removed: many.slice(0, 5) })).toBe(
+      'removed UL-7, UL-8, UL-9 and 2 more from Needs',
+    )
+  })
+
+  it('joins the sides with "; " when one is cut short', () => {
+    const many = ['UL-7', 'UL-8', 'UL-9', 'UL-10', 'UL-11', 'UL-12', 'UL-13']
+    expect(summary('DEPENDENCY_CHANGE', { added: many, removed: ['UL-2'] })).toBe(
+      'added UL-7, UL-8, UL-9 and 4 more to Needs; removed UL-2',
+    )
+    expect(summary('DEPENDENCY_CHANGE', { added: ['UL-2'], removed: many.slice(0, 4) })).toBe(
+      'added UL-2 to Needs; removed UL-7, UL-8, UL-9 and 1 more',
+    )
+    // Three keys on a side are shown in full: one "and" between the sides.
+    expect(summary('DEPENDENCY_CHANGE', { added: many.slice(0, 3), removed: ['UL-2'] })).toBe(
+      'added UL-7, UL-8, UL-9 to Needs and removed UL-2',
+    )
+  })
+
+  it('falls back to the kind word for an empty or malformed payload', () => {
+    expect(summary('DEPENDENCY_CHANGE', {})).toBe('dependencies')
+    expect(summary('DEPENDENCY_CHANGE', { added: [], removed: [] })).toBe('dependencies')
+    expect(summary('DEPENDENCY_CHANGE', { added: 'x' })).toBe('dependencies')
+    expect(summary('DEPENDENCY_CHANGE', { added: [7], removed: [] })).toBe('dependencies')
+  })
+
+  it('a markup key stays a plain string (rendered as React text)', () => {
+    const key = '<img src=x onerror=alert(1)>'
+    expect(summary('DEPENDENCY_CHANGE', { added: [key], removed: [] })).toBe(`added ${key} to Needs`)
+  })
+
+  it('has its own fallback kind word', () => {
+    expect(KIND_LABEL.DEPENDENCY_CHANGE).toBe('dependencies')
+  })
+})

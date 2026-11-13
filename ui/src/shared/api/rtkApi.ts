@@ -165,7 +165,8 @@ export const rtkApi = createApi({
   // once `entities/Meeting` overrides every meeting endpoint); 'Meetings' (the lists), 'Meeting'
   // (one series, id = its id), 'Occurrence' (one occurrence, id = `<meeting_id>:<YYYY-MM-DD>`),
   // 'MeetingPrefs' (the reminder switches) and 'CalendarFeed' (the feed status) are the
-  // per-surface tags `entities/Meeting` provides.
+  // per-surface tags `entities/Meeting` provides. 'TicketDeps' (Phase 9) is the dependency tree
+  // and the phase graph: every ticket write and every link change invalidates it.
   tagTypes: [
     'User',
     'Ticket',
@@ -208,6 +209,7 @@ export const rtkApi = createApi({
     'Occurrence',
     'MeetingPrefs',
     'CalendarFeed',
+    'TicketDeps',
   ],
   endpoints: () => ({}),
 })

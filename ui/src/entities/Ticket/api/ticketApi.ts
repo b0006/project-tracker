@@ -5,10 +5,12 @@ import type { Attachment } from '@/entities/Attachment'
 import type { ActivityEvent } from '@/entities/Notification'
 import type {
   BulkPatchItem,
+  DependencyTree,
   BulkPatchResponse,
   SearchResponse,
   Ticket,
   TicketCreateBody,
+  TicketDependencies,
   TicketListParams,
   TicketListResponse,
   TicketPatchBody,
@@ -60,6 +62,22 @@ const writesOf = (store: object, id: number): TicketWrites => {
   return writes
 }
 
+/** One dependency link: `ticket` needs `dependsOn`. Ids pick the cache tags, keys the URL. */
+export interface DependencyLinkArgs {
+  ticket: { id: number; key: string }
+  dependsOn: { id: number; key: string }
+}
+
+const dependencyLinkTags = ({ ticket, dependsOn }: DependencyLinkArgs) => [
+  { type: 'Ticket' as const, id: ticket.id },
+  { type: 'Ticket' as const, id: dependsOn.id },
+  { type: 'Ticket' as const, id: `EVENTS-${ticket.id}` },
+  'TicketDeps' as const,
+  'Phase' as const,
+  'cycles' as const,
+  { type: 'TicketList' as const, id: 'LIST' },
+]
+
 export const ticketApi = rtkApi.injectEndpoints({
   endpoints: (b) => ({
     listTickets: b.query<TicketListResponse, TicketListParams>({
@@ -86,9 +104,12 @@ export const ticketApi = rtkApi.injectEndpoints({
     // read that started after the answer arrived (that fresh read among them) is newer than the
     // answer and stays, so a teammate's change it read is not dropped (R2 WR-01), and no loop
     // follows: only an answer that arrives during a read starts another.
+    // A ticket answer embeds its neighbours' status and readiness (the Dependencies card, the
+    // readiness tag), so it also provides 'TicketDeps': a status edit or a delete of another
+    // ticket refetches an open ticket page, and drops a cached one so Back reads it fresh (WR-01).
     getTicket: b.query<Ticket, number>({
       query: (id) => `/tickets/${id}`,
-      providesTags: (_r, _e, id) => [{ type: 'Ticket', id }],
+      providesTags: (_r, _e, id) => [{ type: 'Ticket', id }, 'TicketDeps'],
       async onQueryStarted(id, { dispatch, getState, queryFulfilled }) {
         const writes = writesOf(dispatch, id)
         clock += 1
@@ -124,7 +145,9 @@ export const ticketApi = rtkApi.injectEndpoints({
     // ТЗ links) builds on the first instead of the ticket the page had before it (Contract 6).
     // A ticket created in, moved through, assigned in or deleted from IN_PROGRESS / BLOCKED /
     // IN_REVIEW changes the WIP counts, so every write also invalidates 'Wip' (the board
-    // counters, D-05, UI-SPEC U44).
+    // counters, D-05, UI-SPEC U44). A status change or a delete can change other tickets'
+    // readiness, dependency trees and the phase graph, so every write also invalidates
+    // 'TicketDeps' (Phase 9), which every ticket page (getTicket), tree and phase graph provides.
     createTicket: b.mutation<Ticket, TicketCreateBody>({
       query: (body) => ({ url: '/tickets', method: 'POST', body }),
       invalidatesTags: [
@@ -138,6 +161,7 @@ export const ticketApi = rtkApi.injectEndpoints({
         'TzOverview',
         'TzItems',
         'Wip',
+        'TicketDeps',
       ],
     }),
     // The answer goes into the cached ticket unless the answer of a PATCH started later (the
@@ -185,6 +209,7 @@ export const ticketApi = rtkApi.injectEndpoints({
         'TzOverview',
         'TzItems',
         'Wip',
+        'TicketDeps',
       ],
     }),
     // A deleted ticket also leaves its cycle, the Unassigned card and the dashboard (WR-UI-06).
@@ -202,6 +227,7 @@ export const ticketApi = rtkApi.injectEndpoints({
         'TzOverview',
         'TzItems',
         'Wip',
+        'TicketDeps',
       ],
     }),
     // Bulk edits refresh the counters but show no WIP warnings (D-06).
@@ -218,6 +244,7 @@ export const ticketApi = rtkApi.injectEndpoints({
         'TzOverview',
         'TzItems',
         'Wip',
+        'TicketDeps',
       ],
     }),
     watchTicket: b.mutation<void, number>({
@@ -249,6 +276,32 @@ export const ticketApi = rtkApi.injectEndpoints({
       query: (id) => `/tickets/${id}/attachments`,
       providesTags: (_r, _e, id) => [{ type: 'Attachment', id: `TICKET-${id}` }],
     }),
+    // Phase 9 D-19: one link at a time, `ticket` needs `dependsOn` (idempotent PUT). One link
+    // changes both tickets' pages (Needs on one, Blocks on the other), the needing ticket's
+    // history, every readiness and tree ('TicketDeps'), the phase graph and table ('Phase'), the
+    // cycle tables ('cycles') and the list rows' readiness. RTK applies these on failure as well,
+    // so a refused change refetches the server's state.
+    addDependency: b.mutation<TicketDependencies, DependencyLinkArgs>({
+      query: ({ ticket, dependsOn }) => ({
+        url: `/tickets/${ticket.key}/dependencies/${dependsOn.key}`,
+        method: 'PUT',
+      }),
+      invalidatesTags: (_r, _e, args) => dependencyLinkTags(args),
+    }),
+    // The same link removed (204, idempotent), with the same invalidations.
+    removeDependency: b.mutation<void, DependencyLinkArgs>({
+      query: ({ ticket, dependsOn }) => ({
+        url: `/tickets/${ticket.key}/dependencies/${dependsOn.key}`,
+        method: 'DELETE',
+      }),
+      invalidatesTags: (_r, _e, args) => dependencyLinkTags(args),
+    }),
+    // The transitive tree (D-03, D-18), fetched only while the card's tree is open. Every ticket
+    // write and every link change invalidates 'TicketDeps', so an open tree stays current.
+    getDependencyTree: b.query<DependencyTree, { id: number; key: string; direction: 'needs' | 'blocks' }>({
+      query: ({ key, direction }) => ({ url: `/tickets/${key}/dependencies/tree`, params: { direction } }),
+      providesTags: (_r, _e, { id }) => ['TicketDeps', { type: 'Ticket', id }],
+    }),
     // Quick open (D-04). Results are short-lived, so they are cached per query string only.
     searchTickets: b.query<SearchResponse, { q: string; limit?: number }>({
       query: ({ q, limit }) => ({ url: '/search', params: limit ? { q, limit } : { q } }),
@@ -271,6 +324,9 @@ export const {
   useListWatchersQuery,
   useListTicketAttachmentsQuery,
   useSearchTicketsQuery,
+  useAddDependencyMutation,
+  useRemoveDependencyMutation,
+  useGetDependencyTreeQuery,
 } = ticketApi
 
 /**

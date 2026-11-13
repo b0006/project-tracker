@@ -3,7 +3,15 @@ import { Button, Flex, Grid, Space, Table, Tag, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
 import { MinusCircleOutlined, UndoOutlined } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
-import { TicketBadges, TicketKey, type TicketPriority, type TicketStatus } from '@/entities/Ticket'
+import {
+  ReadinessTag,
+  TicketBadges,
+  TicketKey,
+  isReadinessEmpty,
+  readinessView,
+  type TicketPriority,
+  type TicketStatus,
+} from '@/entities/Ticket'
 import { getRouteTicket } from '@/shared/const/router'
 import { DIFFICULTY_COLOR, difficultyOf } from '@/shared/lib/tickets/difficulty'
 import { PRIORITY_COLOR, STATUS_COLOR } from '@/shared/lib/tickets/display'
@@ -117,6 +125,19 @@ export const CycleTicketTable = ({ tickets, loading = false, planRemove, onToggl
       render: (_, t) => (
         <Tag color={STATUS_COLOR[t.status as TicketStatus] ?? 'default'}>{t.status}</Tag>
       ),
+    },
+    // Phase 9 (D-10, D-17): Ready / Blocked by / Blocks from the readiness every server row
+    // carries; a dash when no tag applies (a closed ticket, a started one with nothing open).
+    {
+      key: 'readiness',
+      title: 'Readiness',
+      width: 200,
+      render: (_, t) =>
+        isReadinessEmpty(readinessView(t.status, t.readiness)) ? (
+          <Text type="secondary">—</Text>
+        ) : (
+          <ReadinessTag status={t.status} readiness={t.readiness} />
+        ),
     },
     {
       key: 'priority',

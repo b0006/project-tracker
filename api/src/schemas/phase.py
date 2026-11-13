@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Annotated, Any
 
 from pydantic import BaseModel, Field, WithJsonSchema
 
-from .ticket import TicketResponse
+from .ticket import TicketReadiness, TicketResponse
 
 if TYPE_CHECKING:
     from ..services.roadmap_service import (
@@ -103,6 +103,44 @@ class PhaseDetail(PhaseRow):
     created_at: datetime
     updated_at: datetime
     tickets: list[TicketResponse]
+
+
+class PhaseGraphTicket(BaseModel):
+    """A phase ticket in the dependency graph (Phase 9 D-03): `depth` 0 when it needs nothing
+    inside the phase, else 1 + the deepest in-phase need; `needs` its in-phase needs and
+    `needs_outside` the others (keys by id); `readiness` as on its ticket row."""
+
+    id: int
+    key: str
+    title: str
+    status: str
+    depth: int
+    needs: list[str]
+    needs_outside: list[str]
+    readiness: TicketReadiness
+
+
+class PhaseGraphOutside(BaseModel):
+    """A ticket outside the phase linked to one inside: `needed_by` the phase tickets that need
+    it ("waiting on"), `needs` the phase tickets it needs ("needed by" from the phase's side)."""
+
+    id: int
+    key: str
+    title: str
+    status: str
+    closed: bool
+    needed_by: list[str]
+    needs: list[str]
+
+
+class PhaseGraph(BaseModel):
+    """`GET /phases/{num}/graph` (Phase 9 D-03, D-18): the phase's tickets by depth then id,
+    `levels` (keys per depth, by id) and the outside references (by id). Computed on read."""
+
+    num: str
+    levels: list[list[str]]
+    tickets: list[PhaseGraphTicket]
+    outside: list[PhaseGraphOutside]
 
 
 class PhaseCreate(BaseModel):

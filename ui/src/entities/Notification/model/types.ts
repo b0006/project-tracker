@@ -9,6 +9,9 @@ export type EventKind =
   | 'GIT_LINK'
   | 'PHASE_CHANGE'   // payload {from, to}: the phase numbers at the time ('5.2'), null for none (D-05)
   | 'TZ_CHANGE'   // payload {added, removed}: ТЗ codes (D-10)
+  // payload {added, removed}: ticket keys, on the needing ticket only (Phase 9 D-06); mirrors
+  // api/src/core/enums.py
+  | 'DEPENDENCY_CHANGE'
 
 export interface ActivityEvent {
   id: number

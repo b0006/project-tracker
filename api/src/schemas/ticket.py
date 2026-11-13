@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, WithJsonSchema, field_validator
 
@@ -40,6 +40,20 @@ _TZ_REFS_DESCRIPTION = (
     "ТЗ item codes like TZ-CHAT-03 (any case; duplicates merged), at most 30. The whole list "
     "replaces the ticket's links. 422 `invalid_tz_code` for a value that is not a code, "
     "`unknown_tz_items` (with `codes`) for codes no item has, `invalid_tz_refs` for too many."
+)
+
+# The tickets a ticket needs (Phase 9 D-06), each a `TicketRefInput` passed raw to
+# `parse_ticket_ref` in `ticket_service`. A loose hard cap against oversized requests (422
+# `too_many_dependencies`, see `main.py`); the real limit, 30 distinct tickets, is in
+# `ticket_service` (`core/dep_graph.MAX_DEPENDENCIES`).
+DEPENDS_ON_HARD_MAX = 200
+_DEPENDS_ON_DESCRIPTION = (
+    "The tickets this one needs, as UL-n keys or ids (duplicates merged), at most 30. The whole "
+    "list replaces the ticket's dependencies; [] clears them. 422 `invalid_ticket_key` for a value "
+    "that is not a ticket key, `unknown_ticket_keys` (with `keys`) for tickets that do not exist, "
+    "`dependency_self` for the ticket itself, `dependency_cycle` (with `path`) for a link that "
+    "closes a loop, `too_many_dependencies` for more than 30. Only a lead or a sub-lead may change "
+    "it (403 `forbidden`); sending the stored set back is never refused."
 )
 
 
@@ -120,6 +134,11 @@ class TicketCreate(TicketBase):
     tz_refs: list[TzCodeInput] = Field(
         default_factory=list, max_length=TZ_REFS_HARD_MAX, description=_TZ_REFS_DESCRIPTION
     )
+    # The tickets it needs (Phase 9 D-06); one DEPENDENCY_CHANGE after the CREATE. A non-empty
+    # list from a plain member is 403 before an id is taken (D-01).
+    depends_on: list[TicketRefInput] = Field(
+        default_factory=list, max_length=DEPENDS_ON_HARD_MAX, description=_DEPENDS_ON_DESCRIPTION
+    )
 
 
 class TicketPatch(BaseModel):
@@ -147,6 +166,12 @@ class TicketPatch(BaseModel):
     # leaves them; optional but not nullable, like the fields above. One TZ_CHANGE per change.
     tz_refs: list[TzCodeInput] = Field(
         default=None, max_length=TZ_REFS_HARD_MAX, description=_TZ_REFS_DESCRIPTION
+    )
+    # The tickets it needs (Phase 9 D-06): the whole list replaces the links, [] clears them,
+    # absent leaves them; optional but not nullable, like `tz_refs`. One DEPENDENCY_CHANGE per
+    # change, never notifying (D-04).
+    depends_on: list[TicketRefInput] = Field(
+        default=None, max_length=DEPENDS_ON_HARD_MAX, description=_DEPENDS_ON_DESCRIPTION
     )
 
     @field_validator("area")
@@ -218,6 +243,64 @@ class TicketTzItem(BaseModel):
     status: str
 
 
+class TicketReadiness(BaseModel):
+    """Whether a ticket can start (Phase 9 D-02, D-17): `ready` when every ticket it needs is
+    DONE or WONTFIX (or it needs none); `blocked_by` the open needs' keys by id; `blocks_count`
+    how many open tickets (not DONE or WONTFIX) need it. Computed on read, never stored."""
+
+    ready: bool = True
+    blocked_by: list[str] = []
+    blocks_count: int = 0
+
+
+class DependencyRef(BaseModel):
+    """A ticket on the other end of a link (Phase 9 D-08). `closed` is DONE or WONTFIX."""
+
+    id: int
+    key: str
+    title: str
+    status: str
+    closed: bool
+
+
+class TicketDependencies(BaseModel):
+    """A single ticket's links (Phase 9 D-02, D-08): what it needs and what needs it, open first,
+    then closed, each by id; `ready` and `blocked_by` as on `TicketReadiness`."""
+
+    needs: list[DependencyRef] = []
+    blocks: list[DependencyRef] = []
+    ready: bool = True
+    blocked_by: list[str] = []
+
+
+class DependencyTreeNode(BaseModel):
+    """A node of the dependency tree (Phase 9 D-03, D-18). `repeat` marks a ticket already shown
+    elsewhere in the tree: a leaf, never expanded again."""
+
+    id: int
+    key: str
+    title: str
+    status: str
+    closed: bool
+    repeat: bool = False
+    children: list[DependencyTreeNode] = []
+
+
+DependencyTreeNode.model_rebuild()
+
+
+class DependencyTree(BaseModel):
+    """`GET /tickets/{ref}/dependencies/tree`: breadth-first from the root, each ticket expanded
+    once, at most `max_depth` levels and `max_nodes` nodes; `truncated` when anything was cut."""
+
+    root: DependencyRef
+    direction: Literal["needs", "blocks"]
+    nodes: list[DependencyTreeNode]
+    truncated: bool
+    max_depth: int
+    max_nodes: int
+
+
 class TicketResponse(BaseModel):
     id: int
     key: str  # `UL-{id}`, derived (D-01, D-03)
@@ -255,6 +338,14 @@ class TicketResponse(BaseModel):
     # The same items with their section, text and status, on single-ticket answers (GET, PATCH,
     # create); list rows keep it empty.
     tz_items: list[TicketTzItem] = []
+    # The keys of the tickets this one needs, sorted by id (Phase 9 D-02, D-08), on every row;
+    # [] when none. With `readiness`, two ticket_links queries per response.
+    depends_on: list[str] = []
+    # Ready to start, the open needs and how many tickets need this one (D-17), on every row.
+    readiness: TicketReadiness = Field(default_factory=TicketReadiness)
+    # The needs and blocks with title and status, on single-ticket answers (GET, PATCH, create,
+    # take); null on list rows.
+    dependencies: TicketDependencies | None = None
 
 
 class TicketListResponse(BaseModel):

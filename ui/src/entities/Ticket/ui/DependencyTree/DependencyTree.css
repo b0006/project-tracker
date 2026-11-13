@@ -1,0 +1,14 @@
+/* The dependency tree grows sideways with its depth and scrolls inside its region, never the
+   page (UI-SPEC Contract 3, Contract 9). So, unlike DocsTree, a node does not shrink to the
+   column: the tree is as wide as its widest row, and each title ellipsizes at its own 240px. */
+.dependency-tree .ant-tree {
+  width: max-content;
+  min-width: 100%;
+}
+.dependency-tree .ant-tree-treenode {
+  white-space: nowrap;
+}
+.dependency-tree .ant-tree-node-content-wrapper,
+.dependency-tree .ant-tree-title {
+  min-width: 0;
+}

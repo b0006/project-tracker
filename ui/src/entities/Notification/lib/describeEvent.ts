@@ -25,6 +25,7 @@ export const KIND_LABEL: Record<string, string> = {
   GIT_LINK: 'GitHub update',
   PHASE_CHANGE: 'phase change',
   TZ_CHANGE: 'ТЗ links',
+  DEPENDENCY_CHANGE: 'dependencies',
 }
 
 export const SYSTEM_ACTOR = 'Tracker'
@@ -57,16 +58,16 @@ const describePhaseChange = (p: Record<string, unknown>): string => {
   return `phase ${keyOrNone(p.from)} → ${keyOrNone(p.to)}`
 }
 
-// More codes than this on one side read "and {m} more" (UI-SPEC U21).
-const TZ_CODES_SHOWN = 3
+// More codes or keys than this on one side read "and {m} more" (UI-SPEC U21, Phase 9 P14).
+const LIST_SHOWN = 3
 
 const stringList = (v: unknown): string[] | null =>
   Array.isArray(v) && v.every((c) => typeof c === 'string' && c) ? (v as string[]) : null
 
 /** `TZ-CHAT-03, TZ-CHAT-04` or `TZ-BE-01, TZ-BE-02, TZ-BE-03 and 4 more`. */
-const tzCodeList = (codes: string[]): string => {
-  const shown = codes.slice(0, TZ_CODES_SHOWN).join(', ')
-  const rest = codes.length - TZ_CODES_SHOWN
+const shortList = (codes: string[]): string => {
+  const shown = codes.slice(0, LIST_SHOWN).join(', ')
+  const rest = codes.length - LIST_SHOWN
   return rest > 0 ? `${shown} and ${rest} more` : shown
 }
 
@@ -81,11 +82,28 @@ const describeTzChange = (p: Record<string, unknown>): string => {
   const removed = stringList(p.removed ?? [])
   if (!added || !removed || added.length + removed.length === 0) return KIND_LABEL.TZ_CHANGE
   const parts = [
-    ...(added.length ? [`linked ${tzCodeList(added)}`] : []),
-    ...(removed.length ? [`unlinked ${tzCodeList(removed)}`] : []),
+    ...(added.length ? [`linked ${shortList(added)}`] : []),
+    ...(removed.length ? [`unlinked ${shortList(removed)}`] : []),
   ]
-  const cut = added.length > TZ_CODES_SHOWN || removed.length > TZ_CODES_SHOWN
+  const cut = added.length > LIST_SHOWN || removed.length > LIST_SHOWN
   return parts.join(cut ? '; ' : ' and ')
+}
+
+/**
+ * A change of the ticket's Needs (Phase 9 D-06, UI-SPEC P14): `added UL-7 to Needs`,
+ * `removed UL-9 from Needs`, or both (`added UL-7 to Needs and removed UL-9`). The same 3-shown,
+ * `and {m} more` and `; ` rules as the ТЗ line; backfill-made links read the same. The keys are
+ * server-made strings rendered as text. An empty or malformed payload reads the kind word.
+ */
+const describeDependencyChange = (p: Record<string, unknown>): string => {
+  const added = stringList(p.added ?? [])
+  const removed = stringList(p.removed ?? [])
+  if (!added || !removed || added.length + removed.length === 0) return KIND_LABEL.DEPENDENCY_CHANGE
+  const addedText = added.length ? `added ${shortList(added)} to Needs` : null
+  if (!addedText) return `removed ${shortList(removed)} from Needs`
+  if (!removed.length) return addedText
+  const cut = added.length > LIST_SHOWN || removed.length > LIST_SHOWN
+  return `${addedText}${cut ? '; ' : ' and '}removed ${shortList(removed)}`
 }
 
 /** `· from PR #12` / `· from branch feat/UL-42-login` on a GitHub-driven move. */
@@ -162,6 +180,7 @@ const describeSummary = (e: ActivityEvent): string => {
     case 'GIT_LINK': return describeGitLink(p)
     case 'PHASE_CHANGE': return describePhaseChange(p)
     case 'TZ_CHANGE': return describeTzChange(p)
+    case 'DEPENDENCY_CHANGE': return describeDependencyChange(p)
     default: return KIND_LABEL[e.kind] ?? String(e.kind).toLowerCase().replace(/_/g, ' ')
   }
 }

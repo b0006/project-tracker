@@ -1,6 +1,6 @@
 """Admin CLI: `python -m src.cli create-user | reset-password | login-link | set-role |
 create-api-token | revoke-api-token | github-reconcile | docs-sync | import-roadmap | import-tz |
-telegram-test | meetings-doc-note | seed`.
+telegram-test | meetings-doc-note | backfill-dependencies | seed`.
 
 The operator (shell access on the box) acts as `SYSTEM`, which passes the lead checks in
 `user_service`. Passwords are never taken on the command line, where they would land in shell
@@ -53,6 +53,14 @@ at the top of the Docs page `meetings` («Созвоны») as a new version by 
 `meetings/template` when it is missing, so Create notes works after the deploy. It is idempotent
 (a note already there and an existing template are left alone), and a missing `meetings` page is
 refused with a plain sentence and nothing written. `seed` creates both pages for local work.
+
+`backfill-dependencies [--apply] [--as <lead>] [--report <path>] [--from-json <file>]` (Phase 9
+D-11, D-13, D-14) turns the `**Зависимости.**` lines of the ticket bodies into ticket links. It
+previews by default: only the plain `UL-n` items of the Нужны clause become links, and every
+other shape is reported, never guessed. It never edits a body and never removes a link, and a
+link a person removed once (a `DEPENDENCY_CHANGE` listed it in `removed`) is skipped as
+`previously_removed`, so a re-run never brings it back. `--from-json` reads a JSON export of the tickets instead of the database: preview only, it opens
+no database session and refuses `--apply` and `--as`.
 """
 
 from __future__ import annotations
@@ -68,6 +76,7 @@ from zoneinfo import ZoneInfo
 import typer
 from sqlalchemy import func, select
 
+from .core import dependency_backfill
 from .core.config import docs_source_dir, settings
 from .core.db import SessionLocal
 from .core.errors import (
@@ -79,6 +88,7 @@ from .core.errors import (
     UnprocessableError,
 )
 from .core.security import generate_api_token, hash_password
+from .core.ticket_keys import parse_ticket_ref
 from .integrations.github_client import GitHubClient, GitHubError
 from .models import ApiToken, Ticket, User
 from .services import (
@@ -88,6 +98,7 @@ from .services import (
     signin_service,
     telegram_outbox_service,
     telegram_service,
+    ticket_service,
     tz_service,
     user_service,
 )
@@ -697,6 +708,188 @@ def meetings_doc_note(
         raise _fail(e) from None
     for line in lines:
         typer.echo(line)
+
+
+def _export_ref(value: object) -> int | None:
+    """A ticket id from an export row's `id`, `key` or a `depends_on` element (an int, `UL-n`,
+    or an object with `id` or `key`); None when it names none."""
+    if isinstance(value, dict):
+        value = value.get("id", value.get("key"))
+    if isinstance(value, (int, str)) and not isinstance(value, bool):
+        try:
+            return parse_ticket_ref(value)
+        except AppError:
+            return None
+    return None
+
+
+def _read_export(path: Path) -> list[dependency_backfill.BackfillRow]:
+    """The rows of a JSON export of the tickets (`--from-json`): a list of ticket objects, or an
+    object with `items`. Each needs an id (`id`, or the number in `key`); `status` and `body_md`
+    are read as given, and an optional `depends_on` list counts as links already stored."""
+    try:
+        document = json.loads(path.read_bytes().decode("utf-8"))
+    except OSError:
+        raise CommandRefusedError(f"Can't read the file {path.name!r}.") from None
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
+        raise CommandRefusedError(f"The file {path.name!r} is not a JSON document.") from None
+    items = document.get("items") if isinstance(document, dict) else document
+    if not isinstance(items, list):
+        raise CommandRefusedError(
+            f"The file {path.name!r} is not a list of tickets (nor an object with 'items')."
+        )
+    rows: list[dependency_backfill.BackfillRow] = []
+    for n, item in enumerate(items, start=1):
+        ticket_id = (
+            _export_ref(item.get("id") or item.get("key")) if isinstance(item, dict) else None
+        )
+        if ticket_id is None:
+            raise CommandRefusedError(f"Ticket {n} of {path.name!r} has no ticket id or key.")
+        body = item.get("body_md")
+        deps = item.get("depends_on") or []
+        rows.append(
+            dependency_backfill.BackfillRow(
+                id=ticket_id,
+                status=str(item.get("status") or ""),
+                body_md=body if isinstance(body, str) else None,
+                depends_on=tuple(
+                    i
+                    for i in (_export_ref(d) for d in (deps if isinstance(deps, list) else []))
+                    if i is not None
+                ),
+            )
+        )
+    return rows
+
+
+def _backfill_from_json(path: Path) -> tuple[dependency_backfill.BackfillPlan, str]:
+    """The plan over a JSON export. Opens no database session (D-14)."""
+    rows = _read_export(path)
+    return dependency_backfill.plan_backfill(rows, {}), path.name
+
+
+async def _backfill_dependencies(
+    as_username: str | None, apply: bool
+) -> tuple[dependency_backfill.BackfillPlan, str]:
+    """The plan over the database, applied with `apply` (D-11): per ticket, inside its own
+    savepoint, `update_ticket` with the stored links plus the new ones and `notify=False`, so a
+    link is never removed, nobody is notified and the one `DEPENDENCY_CHANGE` per ticket credits
+    the `--as` lead (SYSTEM when it is left out). A ticket the service still refuses (a backstop:
+    the plan already skipped loops) is reported under the error code and the rest go on; one
+    commit at the end. Answers the plan and the name the links are credited to."""
+    async with SessionLocal() as db:
+        actor = SYSTEM
+        name = "SYSTEM"
+        if as_username is not None:
+            # exclude_system=False: the GitHub account is then refused with `system_user`, which
+            # says why, where `not_found` would mislead (as import-tz does).
+            user = await user_service.get_user_by_username_ci(db, as_username, exclude_system=False)
+            if user is None:
+                raise NotFoundError("not_found", f"No user named {as_username.strip()!r}.")
+            if user.is_system:
+                raise ConflictError("system_user", "The built-in GitHub account can't link.")
+            if not is_lead(user):
+                raise ForbiddenError("forbidden", f"{user.username} is not an active lead.")
+            actor, name = user, user.username
+        rows = [
+            dependency_backfill.BackfillRow(id=i, status=status, body_md=body)
+            for i, status, body in (
+                await db.execute(select(Ticket.id, Ticket.status, Ticket.body_md))
+            ).all()
+        ]
+        stored = await ticket_service.dependency_edges(db)
+        # WR-03: a link a person removed once is never brought back by a re-run.
+        removed = await ticket_service.dependency_removals(db)
+        plan = dependency_backfill.plan_backfill(rows, stored, removed)
+        if apply and plan.links:
+            tickets = {
+                t.id: t
+                for t in (
+                    await db.execute(select(Ticket).where(Ticket.id.in_(list(plan.links))))
+                ).scalars()
+            }
+            for ticket_id, adds in sorted(plan.links.items()):
+                try:
+                    async with db.begin_nested():
+                        await ticket_service.update_ticket(
+                            db,
+                            actor=actor,
+                            ticket=tickets[ticket_id],
+                            patch={"depends_on": [*stored.get(ticket_id, []), *adds]},
+                            notify=False,  # 160 tickets must not ring 160 bells (T-09-17)
+                        )
+                except AppError as e:
+                    plan = dependency_backfill.mark_failed(plan, ticket_id, e.code)
+        if apply:
+            await db.commit()
+        return plan, name
+
+
+def _write_backfill_report(
+    target: str, plan: dependency_backfill.BackfillPlan, *, source: str, applied: bool, actor: str
+) -> None:
+    """`--report`: `-` prints the Markdown report, a `.json` path gets JSON, any other path
+    Markdown."""
+    kwargs = {"source": source, "applied": applied, "actor": actor}
+    if target == "-":
+        typer.echo("")
+        typer.echo(dependency_backfill.render_markdown(plan, **kwargs))
+        return
+    path = Path(target)
+    if path.suffix.lower() == ".json":
+        content = json.dumps(
+            dependency_backfill.to_json(plan, **kwargs), ensure_ascii=False, indent=2
+        )
+    else:
+        content = dependency_backfill.render_markdown(plan, **kwargs)
+    try:
+        path.write_text(content + "\n" if not content.endswith("\n") else content, encoding="utf-8")
+    except OSError:
+        raise CommandRefusedError(f"Can't write the report to {path.name!r}.") from None
+    typer.echo(f"Report written to {path.name}.")
+
+
+@app.command("backfill-dependencies")
+def backfill_dependencies(
+    apply: bool = typer.Option(False, "--apply", help="write the links (default: preview)"),
+    as_username: str | None = typer.Option(
+        None, "--as", help="the active lead the links are credited to (default: SYSTEM)"
+    ),
+    report: str | None = typer.Option(
+        None, "--report", help="write the full report: a .md or .json path, or - for stdout"
+    ),
+    from_json: Path | None = typer.Option(
+        None, "--from-json", help="preview a JSON export of the tickets instead of the database"
+    ),
+) -> None:
+    """Preview (default) or write the ticket links the bodies' **Зависимости.** lines name
+    (Phase 9 D-11). Only the plain UL-n items of the Нужны clause become links; everything else
+    is reported, never guessed. It never edits a body and never removes a link, notifies nobody,
+    and a second run adds nothing; a link someone removed is never added again
+    (previously_removed). Without --as the links are credited to SYSTEM. --from-json
+    reads a JSON export instead of the database: it is preview only and opens no database."""
+    try:
+        if from_json is not None:
+            if apply or as_username is not None:
+                raise CommandRefusedError(
+                    "--from-json is preview only: it reads a file, not the database."
+                )
+            plan, source = _backfill_from_json(from_json)
+            actor, applied = "nobody (a file preview)", False
+        else:
+            plan, actor = asyncio.run(_backfill_dependencies(as_username, apply))
+            source, applied = "the database", apply
+        for line in dependency_backfill.summary_lines(
+            plan, source=source, applied=applied, actor=actor
+        ):
+            typer.echo(line)
+        if report is not None:
+            _write_backfill_report(report, plan, source=source, applied=applied, actor=actor)
+    except CommandRefusedError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(1) from None
+    except AppError as e:
+        raise _fail(e) from None
 
 
 async def _seed() -> list[str]:

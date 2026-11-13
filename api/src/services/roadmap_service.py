@@ -30,6 +30,7 @@ from pydantic import ValidationError as PydanticValidationError
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..core.dep_graph import find_cycle
 from ..core.enums import AREAS, PRIORITIES, STATUSES, TYPES
 from ..core.errors import (
     ConflictError,
@@ -492,30 +493,6 @@ def _check_revision(phase: Phase, revision: object) -> None:
         )
 
 
-def _find_cycle[N](edges: dict[N, list[N]], start: N) -> list[N] | None:
-    """A path start → … → start along `edges` (a phase → the phases it depends on: ids, or the
-    file's numbers), or None. An iterative DFS with a visited set, so it ends on any graph
-    (T-05.2-09); each adjacency list is walked in the order given, so the path found is
-    deterministic."""
-    visited = {start}
-    path = [start]
-    stack = [iter(edges.get(start, ()))]
-    while stack:
-        nxt = next(stack[-1], None)
-        if nxt is None:
-            stack.pop()
-            path.pop()
-            continue
-        if nxt == start:
-            return [*path, start]
-        if nxt in visited:
-            continue
-        visited.add(nxt)
-        path.append(nxt)
-        stack.append(iter(edges.get(nxt, ())))
-    return None
-
-
 def _cycle_error(path: list[str]) -> UnprocessableError:
     return UnprocessableError(
         "phase_cycle",
@@ -543,7 +520,7 @@ async def _check_links(db: AsyncSession, phase: Phase, new_num: str, deps: list[
     edges[phase.id] = [d.id for d in deps]
     for targets in edges.values():
         targets.sort(key=lambda i: num_key(nums[i]))
-    path = _find_cycle(edges, phase.id)
+    path = find_cycle(edges, phase.id)
     if path is not None:
         raise _cycle_error([nums[i] for i in path])
 
@@ -964,7 +941,7 @@ async def _check_file(db: AsyncSession, parsed: RoadmapFile) -> tuple[list[_File
     for entry in entries:
         if entry.num is None or not entry.deps:
             continue
-        loop = _find_cycle(adjacency, entry.num)
+        loop = find_cycle(adjacency, entry.num)
         if loop is not None and frozenset(loop) not in loops:
             loops.add(frozenset(loop))
             errors.append(
@@ -1165,7 +1142,7 @@ async def import_roadmap(
                 continue
             targets_of_a = graph.setdefault(a, [])
             targets_of_a.append(b)
-            loop = _find_cycle(
+            loop = find_cycle(
                 {n: sorted(ts, key=lambda t: num_key(tracker_num(t))) for n, ts in graph.items()},
                 a,
             )

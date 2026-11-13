@@ -14,7 +14,7 @@ This document covers:
 
 SkuTickr uses **Alembic** (the SQLAlchemy migration tool) against a single-file SQLite database. Every schema change is a numbered Python file under [`api/alembic/versions/`](../api/alembic/versions/).
 
-Twenty-one migrations exist today (`0001`..`0021`); the next one is `0022_<slug>.py`:
+Twenty-two migrations exist today (`0001`..`0022`); the next one is `0023_<slug>.py`:
 
 | ID | What it does |
 |---|---|
@@ -39,6 +39,7 @@ Twenty-one migrations exist today (`0001`..`0021`); the next one is `0022_<slug>
 | `0019_daily` | The Phase 5.4 schema, new tables only (no rebuild of `tickets` or `comments`): `team_settings` (one row, CHECKs for the WIP ranges), `team_settings_overrides`, `team_settings_changes` (append-only triggers `team_settings_changes_no_update` / `_no_delete`), `daily_posts` (unique per user and day) and `daily_post_tickets` (both FKs CASCADE); and a third batch-mode rebuild of `notifications`, that table only, so the CHECK `ck_notifications_event_or_reminder` also allows `daily_reminder`. The downgrade deletes the `daily_reminder` notices first, then narrows the CHECK back. |
 | `0020_calendar` | The Phase 7 schema: `users.timezone` (VARCHAR(64) NULL, NULL = the team default) and the reminder switches `meeting_remind_24h`, `meeting_remind_15m` and `meeting_15m_quiet_bypass` (BOOLEAN NOT NULL, server default true), all plain `add_column`; the new tables `meetings` (AUTOINCREMENT, CHECKs for the title, kind, recurrence, audience and duration), `meeting_attendees`, `meeting_exceptions`, `meeting_rsvps`, `meeting_occurrence_notes` (unique `doc_path`), `meeting_changes` (AUTOINCREMENT, append-only triggers `meeting_changes_no_update` / `_no_delete`), `meeting_notify_cursors`, `meeting_notices` (the notices' dedupe ledger, unique `(user_id, meeting_id, occurrence_date, kind, variant)`) and `calendar_feeds` (unique `token_sha256`); `outbound_telegram.expires_at` (NULL) and `outbound_telegram.quiet_bypass` (BOOLEAN NOT NULL, server default false), plain `add_column` with no rebuild; and one more batch-mode rebuild of `notifications`, that table only: the CHECK `ck_notifications_event_or_reminder` gains the five meeting reasons, plus nullable `meeting_id` (FK ON DELETE SET NULL) and `payload_json`, keeping `AUTOINCREMENT` and its `sqlite_sequence` mark. No change to `tickets` or `comments`. Deploy-safe with the 0019 release's code (new tables, nullable or defaulted columns, a wider CHECK). The downgrade deletes the five meeting reasons' notices first, then restores 0019's CHECK text exactly and drops the rest in reverse. |
 | `0021_sub_lead` | The Phase 8 column (ADR 0026): `users.can_assign` (BOOLEAN NOT NULL, server default false), a plain `add_column`; no change to `tickets` or `comments`. Deploy-safe with the 0020 release's code because of the default (that code never reads the column). The downgrade drops the column. |
+| `0022_ticket_links` | The Phase 9 dependency links (ADR 0027), create-table only: `ticket_links` (PK `(ticket_id, depends_on_id)`, "`ticket_id` needs `depends_on_id`"; both FKs to `tickets` ON DELETE CASCADE, so a deleted ticket drops its links both ways; `created_by` FK to `users`, NULL for the system actor; CHECK `ck_ticket_links_not_self`; index `ix_ticket_links_depends_on_id`). No change to `tickets` and no batch mode, so its FTS5 triggers are untouched. Deploy-safe with the 0021 release's code, which never reads the table. The downgrade drops the index and the table. |
 
 ### Where Alembic tracks state
 
@@ -130,7 +131,7 @@ def upgrade() -> None:
 
 ### Naming
 
-`NNNN_short_description.py` where `NNNN` is the next 4-digit id (next: `0021`; ADR 0008). The `revision` string inside the file should match (`revision: str = "0004"`), and `down_revision` points at the previous one (`down_revision = "0003"`).
+`NNNN_short_description.py` where `NNNN` is the next 4-digit id (next: `0023`; ADR 0008). The `revision` string inside the file should match (`revision: str = "0004"`), and `down_revision` points at the previous one (`down_revision = "0003"`).
 
 ### Rollback
 

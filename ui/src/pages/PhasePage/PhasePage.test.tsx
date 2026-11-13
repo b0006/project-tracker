@@ -2,10 +2,11 @@ import { configureStore } from '@reduxjs/toolkit'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
+import { useEffect } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { authReducer, setUser, type User } from '@/entities/User'
-import type { PhaseDetail } from '@/entities/Phase'
+import type { PhaseDetail, PhaseGraph } from '@/entities/Phase'
 import { clearAccessToken, rtkApi, setAccessToken, type TicketResponse } from '@/shared/api'
 import { APP_NAME } from '@/shared/const/app'
 import { PhasePage } from './PhasePage'
@@ -73,7 +74,13 @@ const phase = (over: Partial<PhaseDetail> = {}): PhaseDetail => ({
   revision: 4,
   tickets: [
     ticket(),
-    ticket({ id: 43, key: 'UL-43', title: 'Scroll the history', status: 'TODO' }),
+    ticket({
+      id: 43,
+      key: 'UL-43',
+      title: 'Scroll the history',
+      status: 'TODO',
+      readiness: { ready: false, blocked_by: ['UL-42'], blocks_count: 0 },
+    }),
     ticket({ id: 44, key: 'UL-44', title: 'Channel list', status: 'DONE' }),
   ],
   ...over,
@@ -111,10 +118,36 @@ afterEach(() => {
 })
 
 type Reply = PhaseDetail | 'pending' | 'held' | 404 | 500
+type GraphReply = PhaseGraph | 'pending' | 500
 
-// `replies` answer GET /phases/{num} in turn; the last one repeats.
-const renderPage = (url: string, replies: Reply | Reply[] = phase()) => {
+const graphTicket = (key: string, depth: number, needs: string[] = []) => ({
+  id: Number(key.slice(3)),
+  key,
+  title: `Ticket ${key}`,
+  status: 'TODO',
+  depth,
+  needs,
+  needs_outside: [],
+  readiness: { ready: needs.length === 0, blocked_by: needs, blocks_count: 0 },
+})
+
+const graph = (over: Partial<PhaseGraph> = {}): PhaseGraph => ({
+  num: '5',
+  levels: [['UL-10'], ['UL-11'], ['UL-12']],
+  tickets: [graphTicket('UL-10', 0), graphTicket('UL-11', 1, ['UL-10']), graphTicket('UL-12', 2, ['UL-11'])],
+  outside: [],
+  ...over,
+})
+
+// `replies` answer GET /phases/{num} in turn; the last one repeats. `graphReplies` answer
+// GET /phases/{num}/graph the same way.
+const renderPage = (
+  url: string,
+  replies: Reply | Reply[] = phase(),
+  graphReplies: GraphReply | GraphReply[] = graph(),
+) => {
   const queue = Array.isArray(replies) ? [...replies] : [replies]
+  const graphQueue = Array.isArray(graphReplies) ? [...graphReplies] : [graphReplies]
   const store = configureStore({
     reducer: { auth: authReducer, [rtkApi.reducerPath]: rtkApi.reducer },
     middleware: (gDM) => gDM().concat(rtkApi.middleware),
@@ -123,6 +156,12 @@ const renderPage = (url: string, replies: Reply | Reply[] = phase()) => {
   fetchMock.mockImplementation(async (input: unknown) => {
     const path = new URL((input as Request).url).pathname.replace(/^\/api\/v1/, '')
     requests.push(path)
+    if (path.startsWith('/phases/') && path.endsWith('/graph')) {
+      const reply = graphQueue.length > 1 ? graphQueue.shift()! : graphQueue[0]
+      if (reply === 'pending') return new Promise<Response>(() => {})
+      if (reply === 500) return json(500, { detail: 'boom', code: 'internal_error' })
+      return json(200, reply)
+    }
     if (path.startsWith('/phases/')) {
       const reply = queue.length > 1 ? queue.shift()! : queue[0]
       if (reply === 'pending') return new Promise<Response>(() => {})
@@ -142,6 +181,7 @@ const renderPage = (url: string, replies: Reply | Reply[] = phase()) => {
     <Provider store={store}>
       <MemoryRouter initialEntries={[url]}>
         <App>
+          <LocationProbe />
           <Routes>
             <Route path="/roadmap/:num" element={<PhasePage />} />
             <Route path="/roadmap" element={<p>Roadmap page</p>} />
@@ -160,7 +200,20 @@ const renderPage = (url: string, replies: Reply | Reply[] = phase()) => {
   return Object.assign(view, { store, remount })
 }
 
-const phaseRequests = () => requests.filter((p) => p.startsWith('/phases'))
+const phaseRequests = () => requests.filter((p) => p.startsWith('/phases') && !p.endsWith('/graph'))
+const graphRequests = () => requests.filter((p) => p.endsWith('/graph'))
+
+// The router's location as the test sees it: the search string and how it was last changed.
+const seen = { search: '', action: '' }
+const LocationProbe = () => {
+  const location = useLocation()
+  const action = useNavigationType()
+  useEffect(() => {
+    seen.search = location.search
+    seen.action = action
+  }, [location.search, action])
+  return null
+}
 
 describe('PhasePage', () => {
   it('renders phase 5 with goal, criteria, dependencies and the tickets table', async () => {
@@ -185,9 +238,12 @@ describe('PhasePage', () => {
       'href',
       '/tickets/UL-42',
     )
-    for (const col of ['Key', 'Title', 'Status', 'Priority', 'Difficulty', 'Assignees']) {
+    for (const col of ['Key', 'Title', 'Status', 'Readiness', 'Priority', 'Difficulty', 'Assignees']) {
       expect(within(table).getByRole('columnheader', { name: col })).toBeInTheDocument()
     }
+    const scrollRow = within(table).getByRole('link', { name: 'Scroll the history' }).closest('tr') as HTMLElement
+    expect(within(scrollRow).getByText(/Blocked by/)).toBeInTheDocument()
+    expect(within(scrollRow).getByRole('link', { name: 'UL-42' })).toHaveAttribute('href', '/tickets/UL-42')
     expect(screen.getByText('1 / 3 done · 2 open tickets')).toBeInTheDocument()
     expect(document.title).toBe(`Phase 5 · Roadmap · ${APP_NAME}`)
   })
@@ -348,5 +404,83 @@ describe('PhasePage', () => {
     await waitFor(() => expect(document.title).toBe(`Phase 5 · Roadmap · ${APP_NAME}`))
     unmount()
     expect(document.title).toBe('Before')
+  })
+
+  describe('Table | Graph', () => {
+    it('shows the switch with Table selected and the table; Graph loads the graph only when chosen', async () => {
+      renderPage('/roadmap/5')
+      const group = await screen.findByRole('radiogroup', { name: 'Show tickets as' })
+      expect(within(group).getByRole('radio', { name: /Table/ })).toBeChecked()
+      expect(screen.getByRole('table')).toBeInTheDocument()
+      await new Promise((r) => setTimeout(r, 20))
+      expect(graphRequests()).toEqual([])
+
+      fireEvent.click(within(group).getByRole('radio', { name: /Graph/ }))
+      expect(await screen.findByRole('list', { name: 'Level 0' })).toBeInTheDocument()
+      expect(seen.search).toBe('?view=graph')
+      expect(seen.action).toBe('REPLACE')
+      expect(graphRequests()).toEqual(['/phases/5/graph'])
+      expect(screen.queryByRole('table')).toBeNull()
+
+      fireEvent.click(within(group).getByRole('radio', { name: /Table/ }))
+      expect(await screen.findByRole('table')).toBeInTheDocument()
+      expect(seen.search).toBe('')
+      expect(seen.action).toBe('REPLACE')
+    })
+
+    it('renders the levels in order from ?view=graph, each card with key, status and title link', async () => {
+      renderPage('/roadmap/5?view=graph')
+      const levels = await screen.findAllByRole('list', { name: /^Level/ })
+      expect(levels.map((l) => l.getAttribute('aria-label'))).toEqual(['Level 0', 'Level 1', 'Level 2'])
+      const keys = ['UL-10', 'UL-11', 'UL-12']
+      levels.forEach((level, i) => {
+        const card = within(level).getByRole('listitem')
+        expect(card).toHaveAttribute('id', `graph-${keys[i]}`)
+        expect(within(card).getByText(keys[i])).toBeInTheDocument()
+        expect(within(card).getByText('TODO')).toBeInTheDocument()
+        expect(within(card).getByRole('link', { name: `Ticket ${keys[i]}` })).toHaveAttribute(
+          'href',
+          `/tickets/${keys[i]}`,
+        )
+      })
+      expect(
+        within(screen.getByRole('radiogroup', { name: 'Show tickets as' })).getByRole('radio', {
+          name: /Graph/,
+        }),
+      ).toBeChecked()
+      expect(screen.queryByRole('table')).toBeNull()
+      expect(graphRequests()).toEqual(['/phases/5/graph'])
+    })
+
+    it.each(['?view=table', '?view=nonsense', '?view=GRAPH'])('shows the table for %s', async (search) => {
+      renderPage(`/roadmap/5${search}`)
+      expect(await screen.findByRole('table')).toBeInTheDocument()
+      expect(screen.queryByRole('list', { name: /^Level/ })).toBeNull()
+      await new Promise((r) => setTimeout(r, 20))
+      expect(graphRequests()).toEqual([])
+    })
+
+    it('shows no switch for a phase with no tickets', async () => {
+      renderPage(
+        '/roadmap/5?view=graph',
+        phase({ tickets: [], progress: { done: 0, total: 0, open_tickets: 0, by_status: {} } }),
+      )
+      expect(await screen.findByText('No tickets yet')).toBeInTheDocument()
+      expect(screen.queryByRole('radiogroup', { name: 'Show tickets as' })).toBeNull()
+      await new Promise((r) => setTimeout(r, 20))
+      expect(graphRequests()).toEqual([])
+    })
+
+    it('a failed graph leaves the table untouched when switching back', async () => {
+      renderPage('/roadmap/5?view=graph', phase(), 500)
+      expect(await screen.findByText("Couldn't load the graph.")).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Reload graph' })).toBeInTheDocument()
+      expect(screen.queryByText("Couldn't refresh this phase.")).toBeNull()
+      const group = screen.getByRole('radiogroup', { name: 'Show tickets as' })
+      fireEvent.click(within(group).getByRole('radio', { name: /Table/ }))
+      const table = await screen.findByRole('table')
+      expect(within(table).getByRole('link', { name: 'Send a message with a status' })).toBeInTheDocument()
+      expect(screen.queryByText("Couldn't load the graph.")).toBeNull()
+    })
   })
 })
