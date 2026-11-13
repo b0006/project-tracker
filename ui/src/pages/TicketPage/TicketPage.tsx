@@ -10,6 +10,7 @@ import {
   useListTicketAttachmentsQuery,
 } from '@/entities/Ticket'
 import { TicketSidebar, TitleAndBody } from '@/features/EditTicket'
+import { EditTicketDependencies } from '@/features/EditTicketDependencies'
 import { EditTicketTz } from '@/features/EditTicketTz'
 import { CopyBranchButton } from '@/features/CopyBranch'
 import { TakeButton } from '@/features/TakeTicket'
@@ -131,6 +132,9 @@ export const TicketPage = () => {
               ) : undefined
             }
           />
+          {/* Phase 9 (D-10, UI-SPEC P4): what this ticket needs and blocks, directly under the
+              sidebar and before the ТЗ card. A separate feature, so EditTicket stays free of it. */}
+          <EditTicketDependencies ticket={data} />
           {/* A separate feature under the sidebar, before Docs (D-14, U18): EditTicket stays free
               of it. Always shown, even with no links, since it is where links are made. */}
           <EditTicketTz ticket={data} />

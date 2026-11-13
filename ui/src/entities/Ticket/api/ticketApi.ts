@@ -9,6 +9,7 @@ import type {
   SearchResponse,
   Ticket,
   TicketCreateBody,
+  TicketDependencies,
   TicketListParams,
   TicketListResponse,
   TicketPatchBody,
@@ -59,6 +60,22 @@ const writesOf = (store: object, id: number): TicketWrites => {
   }
   return writes
 }
+
+/** One dependency link: `ticket` needs `dependsOn`. Ids pick the cache tags, keys the URL. */
+export interface DependencyLinkArgs {
+  ticket: { id: number; key: string }
+  dependsOn: { id: number; key: string }
+}
+
+const dependencyLinkTags = ({ ticket, dependsOn }: DependencyLinkArgs) => [
+  { type: 'Ticket' as const, id: ticket.id },
+  { type: 'Ticket' as const, id: dependsOn.id },
+  { type: 'Ticket' as const, id: `EVENTS-${ticket.id}` },
+  'TicketDeps' as const,
+  'Phase' as const,
+  'cycles' as const,
+  { type: 'TicketList' as const, id: 'LIST' },
+]
 
 export const ticketApi = rtkApi.injectEndpoints({
   endpoints: (b) => ({
@@ -255,6 +272,18 @@ export const ticketApi = rtkApi.injectEndpoints({
       query: (id) => `/tickets/${id}/attachments`,
       providesTags: (_r, _e, id) => [{ type: 'Attachment', id: `TICKET-${id}` }],
     }),
+    // Phase 9 D-19: one link at a time, `ticket` needs `dependsOn` (idempotent PUT). One link
+    // changes both tickets' pages (Needs on one, Blocks on the other), the needing ticket's
+    // history, every readiness and tree ('TicketDeps'), the phase graph and table ('Phase'), the
+    // cycle tables ('cycles') and the list rows' readiness. RTK applies these on failure as well,
+    // so a refused change refetches the server's state.
+    addDependency: b.mutation<TicketDependencies, DependencyLinkArgs>({
+      query: ({ ticket, dependsOn }) => ({
+        url: `/tickets/${ticket.key}/dependencies/${dependsOn.key}`,
+        method: 'PUT',
+      }),
+      invalidatesTags: (_r, _e, args) => dependencyLinkTags(args),
+    }),
     // Quick open (D-04). Results are short-lived, so they are cached per query string only.
     searchTickets: b.query<SearchResponse, { q: string; limit?: number }>({
       query: ({ q, limit }) => ({ url: '/search', params: limit ? { q, limit } : { q } }),
@@ -277,6 +306,7 @@ export const {
   useListWatchersQuery,
   useListTicketAttachmentsQuery,
   useSearchTicketsQuery,
+  useAddDependencyMutation,
 } = ticketApi
 
 /**

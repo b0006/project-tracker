@@ -37,7 +37,9 @@ export {
   useListWatchersQuery,
   useListTicketAttachmentsQuery,
   useSearchTicketsQuery,
+  useAddDependencyMutation,
   useReadFreshTickets,
+  type DependencyLinkArgs,
 } from './api/ticketApi'
 export {
   ASSIGNEES_FORBIDDEN,
