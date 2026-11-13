@@ -55,6 +55,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 6: Telegram Notifications** - Deep-link account linking, "needs you" DMs, and one-click posting of the team report to the chat, never breaking the bell (completed 2026-11-09)
 - [x] **Phase 7: Meeting Calendar and Time Zones** - Per-user IANA time zones, a lead-run meeting calendar with recurrence, RSVP, reminders over the bell and Telegram, an ICS subscription and MCP `upcoming_meetings`
 - [x] **Phase 8: Sub-lead Ticket Assignment** - A lead-set per-user `can_assign` flag lets the FE and BE sub-leads assign and unassign tickets to others, checked once in `ticket_service` for REST and MCP (completed 2026-11-12)
+- [ ] **Phase 9: Ticket Dependencies**
 
 ## Phase Details
 
@@ -758,3 +759,22 @@ Phases 1 → 5 executed in order. After Phase 5, lanes: Lane A 5.1 → 6 (its ow
 | 6. Telegram Notifications | 15/15 | Complete    | 2026-11-09 |
 | 7. Meeting Calendar and Time Zones | 20/20 | Complete    | 2026-11-10 |
 | 8. Sub-lead Ticket Assignment | 5/5 | Complete    | 2026-11-12 |
+
+### Phase 9: Ticket Dependencies
+
+**Goal:** As a lead running small vertical tickets, I want real "needs" links between tickets, so that every ticket shows what it needs and whether those are closed, what it blocks, a dependency tree, and the phase page shows which tickets are ready to start, blocked, or blocking others — without anyone reading dependency lines in ticket bodies.
+**Mode:** mvp
+**Depends on:** Phase 8
+**Requirements**: DEP-01, DEP-02, DEP-03, DEP-04, DEP-05, DEP-06, DEP-07
+**Context:** Dependencies live only as body text (`**Зависимости.** Нужны: UL-141, …`). Repeat the `phase_links` approach for tickets. Decided with the lead 2026-11-12 (09-CONTEXT.md): lead and sub-leads edit links; DONE or WONTFIX counts as closed; ticket tree + phase graph without a new library; no notices.
+**Success Criteria** (what must be TRUE):
+
+  1. A lead or sub-lead adds "UL-123 needs UL-7" in two clicks on the ticket page (or via REST / MCP `update_ticket`); a plain member gets 403; self links and loops are refused with clear codes; each change writes one `DEPENDENCY_CHANGE` event and notifies nobody.
+  2. The ticket page shows "needs UL-7 ✓ closed, UL-8 ✗ open", what the ticket blocks, and an expandable tree, at 320 px too.
+  3. The roadmap phase page shows each ticket as Ready / Blocked by … / Blocks N and offers a Graph view by dependency depth.
+  4. `backfill-dependencies` produces a dry-run report over the live tickets that lists what it would link and every ambiguous line; `--apply` is idempotent and silent.
+  5. OpenAPI + codegen committed; full api and ui suites green locally; docs updated.
+**Plans:** 0 plans
+
+Plans:
+- [ ] TBD (run /gsd-plan-phase 9 to break down)
