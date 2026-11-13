@@ -162,7 +162,7 @@ See `key-decisions` in the frontmatter.
 
 ## Verification
 
-- `pytest src/tests/test_dependency_lines.py src/tests/test_dependency_backfill.py src/tests/test_cli.py src/tests/test_layering.py`: 899 passed.
+- The targeted run (api/src/tests: test_dependency_lines, test_dependency_backfill, test_cli, test_layering): 899 passed.
 - Full api suite: **5988 passed, 3 deselected** (the load tests) in 9 min 29 s.
 - `uvx ruff@0.17.2 check .` and `format --check .` are clean.
 - Task 3 verify passed:

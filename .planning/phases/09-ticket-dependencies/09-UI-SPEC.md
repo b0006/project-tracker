@@ -222,8 +222,8 @@ Which tags a ticket shows, from its own `status` and its row `readiness {ready, 
 | Tree direction | `Segmented size="small"`, options **Needs** · **Blocks**, `aria-label="Tree direction"`. Starts on **Needs** when the ticket needs anything, else **Blocks** |
 | Tree expand control | Link button **Expand all** / **Collapse all** |
 | Tree node | ✓ / ✗ icon (Needs direction only) · `TicketKey` · title link (one-line ellipsis, `maxWidth: 240`, `title` = full) · **won't fix** tag when WONTFIX |
-| Repeated node (`repeat: true`) | The node, then 12px secondary **(see above)**; not expandable |
-| Repeats notice (any repeated node) | 12px secondary under the tree: **Tickets marked (see above) appear earlier in the tree; their own links are shown there.** |
+| Repeated node (`repeat: true`) | The node, then 12px secondary **(shown elsewhere)**; not expandable |
+| Repeats notice (any repeated node) | 12px secondary under the tree: **Tickets marked (shown elsewhere) appear elsewhere in the tree; their own links are shown there.** |
 | Truncation notice (`truncated: true`) | `InfoCircleOutlined` + 12px secondary: **Showing the first 200 tickets, up to 30 levels deep. Open a ticket in the tree to see the rest from there.** |
 | Tree empty (the chosen direction has nothing) | Needs: **This ticket needs nothing.** Blocks: **No ticket needs this one, directly or through others.** |
 | Tree loading | `Spin size="small"` + 12px secondary **Loading the tree…** |
@@ -437,7 +437,7 @@ Copy for the empty and error states lives in the Copywriting Contract above; thi
 | partial | Closed ticket | ✅ covered | No readiness tag anywhere; lists still shown |
 | partial | Started ticket with all needs closed | ✅ covered | No Ready tag (it already started); Blocks N still shown |
 | partial | WONTFIX need | ✅ covered | Counts as closed (grey ✓), **won't fix** tag replaces its status tag |
-| partial | Repeated tree node | ✅ covered | "(see above)", not expandable, one notice under the tree |
+| partial | Repeated tree node | ✅ covered | "(shown elsewhere)" (IN-01), not expandable, one notice under the tree |
 | partial | Tree truncated | ✅ covered | The truncation notice |
 | partial | Plain member | ✅ covered | Read-only card, no controls (Contract 7) |
 | partial | 30-needs cap | ✅ covered | **+ Needs** disabled with the cap line |
@@ -494,7 +494,7 @@ YOLO mode: no questions were asked. Each pick is grounded in CONTEXT D-01..D-20,
 | `readinessView` (pure) | — | DONE / WONTFIX → none; TODO ready → Ready; IN_PROGRESS ready → none; any open with open needs → Blocked by; `blocks_count > 0` adds Blocks on open, never on closed; missing readiness → none |
 | `ReadinessTag` | `getByText('Ready')`, `getByRole('link', { name: /UL-7/ })` | Blocked by with 2 keys; 5 keys → 3 + `+2` with `aria-label="2 more: …"`; `full` shows all; Blocks 3 |
 | `EditTicketDependencies` | `getByRole('list', { name: 'Needs' })`, `getByRole('button', { name: /^Needs: add/ })`, `getByRole('combobox', { name: /^Find a ticket/ })`, `getByRole('button', { name: /^Remove UL-7/ })` | Lead and sub-lead see controls, member none; open need ✗ and DONE ✓ by `getByRole('img', { name: 'Open' })` / `'Closed'`; WONTFIX need shows **won't fix** and no WONTFIX tag; pick on + Needs sends `PUT /tickets/UL-42/dependencies/UL-57`; pick on + Blocks sends `PUT /tickets/UL-57/dependencies/UL-42`; × sends DELETE on the right pair; double click sends one request; `forbidden` toast + `GET /auth/me`; `dependency_cycle` toast shows the path; options exclude self and both lists; cap disables **+ Needs** |
-| `DependencyTree` | `getByRole('region', { name: 'Dependency tree' })`, `getByRole('tree')` | Level 1 expanded; repeat node shows "(see above)" and the notice; `truncated` shows the notice; empty direction line |
+| `DependencyTree` | `getByRole('region', { name: 'Dependency tree' })`, `getByRole('tree')` | Level 1 expanded; repeat node shows "(shown elsewhere)" (IN-01) and the notice; `truncated` shows the notice; empty direction line |
 | `CycleTicketTable` | `getByRole('columnheader', { name: 'Readiness' })` | Column after Status; `—` for a closed row; `scrollX` includes 200 |
 | `PhasePage` | `getByRole('radio', { name: /Graph/ })` (Segmented) | `?view=graph` renders the graph; switching writes the param; no switch with zero tickets |
 | `PhaseDependencyGraph` | `getAllByRole('list', { name: /^Level/ })`, `getByRole('button', { name: 'Go to UL-141 in the graph' })` | Levels in order, cards by key; chip click focuses the target card; external chip is a link; Outside this phase groups; error Alert with **Reload graph** |

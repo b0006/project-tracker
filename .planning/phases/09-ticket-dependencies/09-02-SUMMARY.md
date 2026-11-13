@@ -121,7 +121,7 @@ See `key-decisions` in the frontmatter.
 
 **2. [Contract] `DependencyTree` is in `api/openapi.json` but not in the generated client**
 - The `tickets` tag is not in `GENERATED_TAGS` (`ui/openapi-config.mjs`, D-33), so codegen emits no ticket endpoints. `DependencyTree` / `DependencyTreeNode` therefore appear only in `api/openapi.json`. The phase graph is under the generated `roadmap` tag, so `getPhaseGraph` and `PhaseGraph*` are generated. `TicketReadiness` and `TicketDependencies` come through `PhaseDetail.tickets`.
-- This does not block 09-05: that plan hand-writes these types in `entities/Ticket/model/types.ts`, as it already does for the ticket endpoints. The plan's automated check only greps `getPhaseGraph` and `TicketReadiness`, and both pass. I did not add the `tickets` tag, because it would collide with the hand-written ticket endpoints.
+- This does not block 09-05: that plan hand-writes these types in `ui/src/entities/Ticket/model/types.ts`, as it already does for the ticket endpoints. The plan's automated check only greps `getPhaseGraph` and `TicketReadiness`, and both pass. I did not add the `tickets` tag, because it would collide with the hand-written ticket endpoints.
 
 **Total deviations:** 0 auto-fixes; 2 contract notes with no behaviour change.
 

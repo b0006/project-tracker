@@ -55,7 +55,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 6: Telegram Notifications** - Deep-link account linking, "needs you" DMs, and one-click posting of the team report to the chat, never breaking the bell (completed 2026-11-09)
 - [x] **Phase 7: Meeting Calendar and Time Zones** - Per-user IANA time zones, a lead-run meeting calendar with recurrence, RSVP, reminders over the bell and Telegram, an ICS subscription and MCP `upcoming_meetings`
 - [x] **Phase 8: Sub-lead Ticket Assignment** - A lead-set per-user `can_assign` flag lets the FE and BE sub-leads assign and unassign tickets to others, checked once in `ticket_service` for REST and MCP (completed 2026-11-12)
-- [ ] **Phase 9: Ticket Dependencies**
+- [x] **Phase 9: Ticket Dependencies** (completed 2026-11-12)
 
 ## Phase Details
 
@@ -774,7 +774,7 @@ Phases 1 → 5 executed in order. After Phase 5, lanes: Lane A 5.1 → 6 (its ow
   3. The roadmap phase page shows each ticket as Ready / Blocked by … / Blocks N and offers a Graph view by dependency depth.
   4. `backfill-dependencies` produces a dry-run report over the live tickets that lists what it would link and every ambiguous line; `--apply` is idempotent and silent.
   5. OpenAPI + codegen committed; full api and ui suites green locally; docs updated.
-**Plans:** 8/8 plans executed in 5 waves
+**Plans:** 8/8 plans complete in 5 waves
 
 Plans:
 - [x] 09-01-PLAN.md — Wave 1: migration 0022 `ticket_links`, the write rule in `ticket_service` (`depends_on`, rights via `authz.ensure_dependency_change_allowed`, self / cap / unknown / loop codes, one silent `DEPENDENCY_CHANGE`), `core/dep_graph.find_cycle` lifted from the roadmap, the layering lock (tracer: a lead links over REST PATCH, a member is 403)

@@ -181,13 +181,13 @@ Cross-cutting rule for every requirement:
 
 ### Ticket dependencies (Phase 9)
 
-- [ ] **DEP-01**: A `ticket_links` table (migration `0022`, create-table only, no change to `tickets`, no batch mode) stores "ticket needs ticket" links with a not-self CHECK and cascade on ticket delete; "blocks" is the inverse, computed on read.
-- [ ] **DEP-02**: One write rule in `ticket_service`: `depends_on` on create/update (whole list; `[]` clears; absent/null unchanged) and single add/remove helpers; only an active lead, an active member with `can_assign` or `SYSTEM` may change links (403 `forbidden`, nothing written; an equal set never refused); unknown tickets, a self link, a loop (with its path) and too many links are 422 with stable codes; each effective change writes one `DEPENDENCY_CHANGE {added, removed}` event through `log_event(..., notify=False)`; nothing else writes `ticket_links`.
-- [ ] **DEP-03**: Reads: every ticket row carries its `depends_on`; a single ticket carries `needs` and `blocks` with each ticket's key, title, status and closed flag, plus `ready` (all needs in DONE/WONTFIX) and `blocked_by`; a capped transitive tree of needs/blocks; the phase answer gives each ticket `ready`, `blocked_by`, `blocks_count` and its depth for the graph; no N+1 on lists.
-- [ ] **DEP-04**: MCP: `create_ticket` / `update_ticket` take `depends_on`, `get_ticket` returns needs/blocks/ready/blocked_by (titles wrapped by `untrusted()`); no new tool, the cap stays 37; the Russian MCP guide is updated.
-- [ ] **DEP-05**: UI: the ticket page Dependencies card (Needs with ✓/✗ and status, Blocks, the expandable tree; **+ Needs** / **+ Blocks** search picker and × remove for leads and sub-leads only, 1–2 clicks), the phase page tickets table **Readiness** column (Ready / Blocked by … / Blocks N) and a **Graph** view by dependency depth, the activity timeline line for `DEPENDENCY_CHANGE`; all usable at 320 px.
-- [ ] **DEP-06**: Backfill: `python -m src.cli backfill-dependencies` parses the `**Зависимости.** Нужны: …` body lines, dry run by default with a report (applied, skipped with a reason, ambiguous), `--apply` writes links idempotently with no notices and never edits the body; `Разблокирует` is cross-checked, never linked; nothing ambiguous is guessed. The dry-run report over the live data is produced; applying on production waits for the lead.
-- [ ] **DEP-07**: The OpenAPI schema and generated client are refreshed and committed; `CLAUDE.md`, `docs/ARCHITECTURE.md` (data model, flow, rules), `_docs/MIGRATIONS.md` and `CHANGELOG.md` describe the feature.
+- [x] **DEP-01**: A `ticket_links` table (migration `0022`, create-table only, no change to `tickets`, no batch mode) stores "ticket needs ticket" links with a not-self CHECK and cascade on ticket delete; "blocks" is the inverse, computed on read.
+- [x] **DEP-02**: One write rule in `ticket_service`: `depends_on` on create/update (whole list; `[]` clears; absent/null unchanged) and single add/remove helpers; only an active lead, an active member with `can_assign` or `SYSTEM` may change links (403 `forbidden`, nothing written; an equal set never refused); unknown tickets, a self link, a loop (with its path) and too many links are 422 with stable codes; each effective change writes one `DEPENDENCY_CHANGE {added, removed}` event through `log_event(..., notify=False)`; nothing else writes `ticket_links`.
+- [x] **DEP-03**: Reads: every ticket row carries its `depends_on`; a single ticket carries `needs` and `blocks` with each ticket's key, title, status and closed flag, plus `ready` (all needs in DONE/WONTFIX) and `blocked_by`; a capped transitive tree of needs/blocks; the phase answer gives each ticket `ready`, `blocked_by`, `blocks_count` and its depth for the graph; no N+1 on lists.
+- [x] **DEP-04**: MCP: `create_ticket` / `update_ticket` take `depends_on`, `get_ticket` returns needs/blocks/ready/blocked_by (titles wrapped by `untrusted()`); no new tool, the cap stays 37; the Russian MCP guide is updated.
+- [x] **DEP-05**: UI: the ticket page Dependencies card (Needs with ✓/✗ and status, Blocks, the expandable tree; **+ Needs** / **+ Blocks** search picker and × remove for leads and sub-leads only, 1–2 clicks), the phase page tickets table **Readiness** column (Ready / Blocked by … / Blocks N) and a **Graph** view by dependency depth, the activity timeline line for `DEPENDENCY_CHANGE`; all usable at 320 px.
+- [x] **DEP-06**: Backfill: `python -m src.cli backfill-dependencies` parses the `**Зависимости.** Нужны: …` body lines, dry run by default with a report (applied, skipped with a reason, ambiguous), `--apply` writes links idempotently with no notices and never edits the body; `Разблокирует` is cross-checked, never linked; nothing ambiguous is guessed. The dry-run report over the live data is produced; applying on production waits for the lead.
+- [x] **DEP-07**: The OpenAPI schema and generated client are refreshed and committed; `CLAUDE.md`, `docs/ARCHITECTURE.md` (data model, flow, rules), `_docs/MIGRATIONS.md` and `CHANGELOG.md` describe the feature.
 
 ### MCP & API
 
@@ -353,13 +353,13 @@ Which phases cover which requirements. Updated during roadmap creation.
 | SUBLEAD-04 | Phase 8 | Complete |
 | SUBLEAD-05 | Phase 8 | Complete |
 | SUBLEAD-06 | Phase 8 | Complete |
-| DEP-01 | Phase 9 | Pending |
-| DEP-02 | Phase 9 | Pending |
-| DEP-03 | Phase 9 | Pending |
-| DEP-04 | Phase 9 | Pending |
-| DEP-05 | Phase 9 | Pending |
-| DEP-06 | Phase 9 | Pending |
-| DEP-07 | Phase 9 | Pending |
+| DEP-01 | Phase 9 | Complete |
+| DEP-02 | Phase 9 | Complete |
+| DEP-03 | Phase 9 | Complete |
+| DEP-04 | Phase 9 | Complete |
+| DEP-05 | Phase 9 | Complete |
+| DEP-06 | Phase 9 | Complete |
+| DEP-07 | Phase 9 | Complete |
 | PLAT-01 | Phase 1 | Complete |
 | PLAT-02 | Phase 1 | Complete |
 | PLAT-03 | Phase 1 | Complete |

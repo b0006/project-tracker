@@ -83,7 +83,7 @@ completed: 2026-11-13
 - **Entity:**
   - `addDependency` and `removeDependency` each send one link. Each invalidates both tickets, the needing ticket's history, `TicketDeps`, `Phase`, `cycles` and the list. RTK also applies these on a failure, so a refused change resyncs the card.
   - `getDependencyTree` provides `TicketDeps` and the ticket's own tag.
-  - The card's error lines and `dependencyErrorParts` live in `lib/dependencies.ts`. A loop path or the unknown keys are added only when they are string lists, and are rendered as React text.
+  - The card's error lines and `dependencyErrorParts` live in `ui/src/entities/Ticket/lib/dependencies.ts`. A loop path or the unknown keys are added only when they are string lists, and are rendered as React text.
 - **Card (`features/EditTicketDependencies`):**
   - The first line is the readiness, with every open need as a link named `UL-7: title`. A closed ticket shows no readiness line.
   - Needs and Blocks are real lists, open first, then closed, each by key number.
@@ -128,7 +128,7 @@ See the `key-decisions` list in the frontmatter.
 - **Fix:** the barrel exports the type as `DependencyTree as DependencyTreeAnswer`, and the model interface keeps the server's name. Nothing outside the entity used the type.
 - **Commit:** `73e82212`
 
-**2. [Rule 3 - Blocking] `treeKeys` and the tree-data builder moved to `ui/DependencyTree/treeData.ts`**
+**2. [Rule 3 - Blocking] `treeKeys` and the tree-data builder moved to `ui/src/entities/Ticket/ui/DependencyTree/treeData.ts`**
 - **Issue:** `react-refresh/only-export-components` refuses a component file that also exports a function.
 - **Commit:** `73e82212`
 
