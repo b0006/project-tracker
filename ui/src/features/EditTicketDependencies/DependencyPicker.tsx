@@ -1,10 +1,16 @@
-import { useMemo, useRef, useState } from 'react'
-import { Select } from 'antd'
+import { useRef, useState, type ReactNode } from 'react'
+import { Select, Spin } from 'antd'
 import { useSearchTicketsQuery, type SearchHit } from '@/entities/Ticket'
+import { pickerOptions } from './pickerOptions'
 import { useDebouncedValue } from './useDebouncedValue'
 
 // The server answers at most this many hits per search (UI-SPEC Contract 1 "Search").
 const SEARCH_LIMIT = 20
+
+// The picker's `notFoundContent` lines (UI-SPEC "Picker notFoundContent").
+const HINT = 'Type a key like UL-42 or words from the title.'
+const NO_MATCH = 'No ticket matches.'
+const SEARCH_FAILED = "Couldn't search. Try again."
 
 interface Option {
   value: string
@@ -15,40 +21,44 @@ interface Option {
 interface Props {
   /** The picker's accessible name, e.g. `Find a ticket UL-42 needs`. */
   ariaLabel: string
-  /** Keys never offered: the ticket itself and every key already in Needs or Blocks. */
+  /** The ticket the card is on: never offered. */
+  self: string
+  /** Every key already in Needs or Blocks: never offered (UI-SPEC P10). */
   excluded: readonly string[]
-  /** A request of the card is running: show loading; the card ignores picks meanwhile. */
+  /** A request of the card is running: show loading (the card ignores picks meanwhile). */
   busy: boolean
   onPick: (hit: SearchHit) => void
-  /** Fold back into the + button (blur with an empty search, Esc). */
+  /** Fold back into the + button: blur with an empty search, or Esc. */
   onClose: (reason: 'blur' | 'escape') => void
 }
 
 /**
- * The + Needs / + Blocks search picker (D-12, UI-SPEC P9, Contract 3): focused and open when it
- * appears, server search debounced by 250 ms, one option per ticket hit. After a pick it stays
- * open and cleared for the next one. Titles are React text only (T-09-27).
+ * The + Needs / + Blocks search picker (D-12, UI-SPEC P9, P10, Contract 3): focused and open when
+ * it appears, server search debounced by 250 ms, one option per ticket. After a pick it stays
+ * open and cleared, so the next pick costs one click. Titles are React text only (T-09-27).
  */
-export const DependencyPicker = ({ ariaLabel, excluded, busy, onPick, onClose }: Props) => {
+export const DependencyPicker = ({ ariaLabel, self, excluded, busy, onPick, onClose }: Props) => {
   const [text, setText] = useState('')
   const [open, setOpen] = useState(true)
-  // A single Select always closes after a pick (a delayed close); this card keeps it open.
+  // A single Select always closes itself after a pick (a delayed close); this one stays open.
   const keepOpen = useRef(false)
   const debounced = useDebouncedValue(text)
   const q = debounced.trim()
   const search = useSearchTicketsQuery({ q, limit: SEARCH_LIMIT }, { skip: q === '' })
 
-  const hits = useMemo(() => {
-    const skip = new Set(excluded)
-    return (search.currentData?.items ?? []).filter(
-      (h) => h.kind === 'ticket' && !skip.has(h.ticket_key),
-    )
-  }, [search.currentData, excluded])
+  const typed = text.trim() !== ''
+  const settled = debounced === text
+  const hits = typed && settled ? pickerOptions(search.currentData?.items, { self, excluded }) : []
   const options: Option[] = hits.map((h) => ({
     value: h.ticket_key,
     label: `${h.ticket_key} · ${h.title}`,
     title: h.title,
   }))
+
+  let notFound: ReactNode = NO_MATCH
+  if (!typed) notFound = HINT
+  else if (!settled || search.isFetching) notFound = <Spin size="small" />
+  else if (search.isError) notFound = SEARCH_FAILED
 
   return (
     <Select<string | null, Option>
@@ -64,14 +74,10 @@ export const DependencyPicker = ({ ariaLabel, excluded, busy, onPick, onClose }:
         }
         setOpen(next)
       }}
-      showSearch={{
-        filterOption: false,
-        searchValue: text,
-        onSearch: setText,
-      }}
+      showSearch={{ filterOption: false, searchValue: text, onSearch: setText }}
       options={options}
       loading={busy}
-      notFoundContent="No ticket matches."
+      notFoundContent={notFound}
       // Wider than the ~300px column, never wider than the screen (the ТЗ card's UAT 6 cap).
       popupMatchSelectWidth={false}
       styles={{ popup: { root: { maxWidth: 'min(480px, calc(100vw - 48px))' } } }}

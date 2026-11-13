@@ -284,6 +284,14 @@ export const ticketApi = rtkApi.injectEndpoints({
       }),
       invalidatesTags: (_r, _e, args) => dependencyLinkTags(args),
     }),
+    // The same link removed (204, idempotent), with the same invalidations.
+    removeDependency: b.mutation<void, DependencyLinkArgs>({
+      query: ({ ticket, dependsOn }) => ({
+        url: `/tickets/${ticket.key}/dependencies/${dependsOn.key}`,
+        method: 'DELETE',
+      }),
+      invalidatesTags: (_r, _e, args) => dependencyLinkTags(args),
+    }),
     // Quick open (D-04). Results are short-lived, so they are cached per query string only.
     searchTickets: b.query<SearchResponse, { q: string; limit?: number }>({
       query: ({ q, limit }) => ({ url: '/search', params: limit ? { q, limit } : { q } }),
@@ -307,6 +315,7 @@ export const {
   useListTicketAttachmentsQuery,
   useSearchTicketsQuery,
   useAddDependencyMutation,
+  useRemoveDependencyMutation,
 } = ticketApi
 
 /**

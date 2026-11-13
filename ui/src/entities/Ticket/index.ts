@@ -38,6 +38,7 @@ export {
   useListTicketAttachmentsQuery,
   useSearchTicketsQuery,
   useAddDependencyMutation,
+  useRemoveDependencyMutation,
   useReadFreshTickets,
   type DependencyLinkArgs,
 } from './api/ticketApi'
@@ -48,6 +49,14 @@ export {
   withAssignee,
   withoutAssignee,
 } from './lib/assignees'
+export {
+  DEPENDENCIES_FORBIDDEN,
+  DEPENDENCIES_GENERIC,
+  DEPENDENCIES_UNKNOWN,
+  MAX_NEEDS,
+  NEEDS_CAP_LINE,
+  dependencyErrorParts,
+} from './lib/dependencies'
 export { TicketKey, TicketKeyLinks } from './ui/TicketKey'
 export { TicketBadges } from './ui/TicketBadges'
 export { READY_STATUSES, readinessView, isReadinessEmpty, type ReadinessView } from './lib/readiness'

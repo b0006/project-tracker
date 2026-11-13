@@ -196,6 +196,13 @@ const ERROR_COPY: Record<string, string> = {
   not_an_attendee: "You're not invited to this meeting, so you can't answer for it.",
   notes_template_missing:
     'The notes template (the Docs page meetings/template) is missing. Create it in Docs, then try again.',
+  // Phase 9: ticket dependencies (UI-SPEC "Error code → copy"). `dependency_cycle`'s `extra.path`
+  // renders beside its line as React text (UL-12 → UL-9 → UL-12), never interpolated into it.
+  // The Dependencies card overrides `forbidden` and `unknown_ticket_keys` with its own lines
+  // (entities/Ticket `dependencyErrorParts`); their global lines above stay as they are.
+  dependency_self: "A ticket can't need itself.",
+  dependency_cycle: 'That would make tickets wait on each other in a loop:',
+  too_many_dependencies: 'A ticket can need up to 30 other tickets.',
 }
 
 // Field name in a 422 `loc` → the domain code the service would have returned for it.
