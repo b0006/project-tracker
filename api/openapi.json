@@ -1449,6 +1449,40 @@
         "title": "DeliveryRow",
         "type": "object"
       },
+      "DependencyRef": {
+        "description": "A ticket on the other end of a link (Phase 9 D-08). `closed` is DONE or WONTFIX.",
+        "properties": {
+          "closed": {
+            "title": "Closed",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "title",
+          "status",
+          "closed"
+        ],
+        "title": "DependencyRef",
+        "type": "object"
+      },
       "DevBranch": {
         "properties": {
           "author": {
@@ -8438,6 +8472,42 @@
         "title": "TicketCreate",
         "type": "object"
       },
+      "TicketDependencies": {
+        "description": "A single ticket's links (Phase 9 D-02, D-08): what it needs and what needs it, open first,\nthen closed, each by id; `ready` and `blocked_by` as on `TicketReadiness`.",
+        "properties": {
+          "blocked_by": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Blocked By",
+            "type": "array"
+          },
+          "blocks": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DependencyRef"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "needs": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DependencyRef"
+            },
+            "title": "Needs",
+            "type": "array"
+          },
+          "ready": {
+            "default": true,
+            "title": "Ready",
+            "type": "boolean"
+          }
+        },
+        "title": "TicketDependencies",
+        "type": "object"
+      },
       "TicketListResponse": {
         "properties": {
           "items": {
@@ -8567,6 +8637,31 @@
         "title": "TicketPatch",
         "type": "object"
       },
+      "TicketReadiness": {
+        "description": "Whether a ticket can start (Phase 9 D-02, D-17): `ready` when every ticket it needs is\nDONE or WONTFIX (or it needs none); `blocked_by` the open needs' keys by id; `blocks_count`\nhow many tickets need it. Computed on read, never stored.",
+        "properties": {
+          "blocked_by": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Blocked By",
+            "type": "array"
+          },
+          "blocks_count": {
+            "default": 0,
+            "title": "Blocks Count",
+            "type": "integer"
+          },
+          "ready": {
+            "default": true,
+            "title": "Ready",
+            "type": "boolean"
+          }
+        },
+        "title": "TicketReadiness",
+        "type": "object"
+      },
       "TicketRef": {
         "properties": {
           "key": {
@@ -8644,6 +8739,24 @@
             ],
             "title": "Cycle Key"
           },
+          "dependencies": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TicketDependencies"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "depends_on": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Depends On",
+            "type": "array"
+          },
           "doc_links": {
             "default": [],
             "items": {
@@ -8702,6 +8815,9 @@
           "priority": {
             "title": "Priority",
             "type": "string"
+          },
+          "readiness": {
+            "$ref": "#/components/schemas/TicketReadiness"
           },
           "reporter_id": {
             "title": "Reporter Id",
@@ -8851,6 +8967,24 @@
             ],
             "title": "Cycle Key"
           },
+          "dependencies": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TicketDependencies"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "depends_on": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Depends On",
+            "type": "array"
+          },
           "doc_links": {
             "default": [],
             "items": {
@@ -8909,6 +9043,9 @@
           "priority": {
             "title": "Priority",
             "type": "string"
+          },
+          "readiness": {
+            "$ref": "#/components/schemas/TicketReadiness"
           },
           "reporter_id": {
             "title": "Reporter Id",

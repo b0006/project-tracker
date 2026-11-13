@@ -1520,6 +1520,19 @@ export type CycleCounts = {
   tickets: number;
   unassigned: number;
 };
+export type DependencyRef = {
+  closed: boolean;
+  id: number;
+  key: string;
+  status: string;
+  title: string;
+};
+export type TicketDependencies = {
+  blocked_by?: string[];
+  blocks?: DependencyRef[];
+  needs?: DependencyRef[];
+  ready?: boolean;
+};
 export type DocLink = {
   anchor: string | null;
   exists: boolean;
@@ -1538,6 +1551,11 @@ export type PrSummary = {
   review: "none" | "review_required" | "approved" | "changes_requested";
   state: "open" | "draft" | "merged" | "closed";
 };
+export type TicketReadiness = {
+  blocked_by?: string[];
+  blocks_count?: number;
+  ready?: boolean;
+};
 export type TicketTzItem = {
   code: string;
   section: string;
@@ -1554,6 +1572,8 @@ export type TicketResponse = {
   closed_at: string | null;
   created_at: string;
   cycle_key?: string | null;
+  dependencies?: TicketDependencies | null;
+  depends_on?: string[];
   doc_links?: DocLink[];
   due_date: string | null;
   id: number;
@@ -1562,6 +1582,7 @@ export type TicketResponse = {
   phase?: PhaseRef | null;
   pr?: PrSummary | null;
   priority: string;
+  readiness?: TicketReadiness;
   reporter_id: number;
   status: string;
   title: string;
@@ -2697,6 +2718,8 @@ export type TicketWriteResponse = {
   closed_at: string | null;
   created_at: string;
   cycle_key?: string | null;
+  dependencies?: TicketDependencies | null;
+  depends_on?: string[];
   doc_links?: DocLink[];
   due_date: string | null;
   id: number;
@@ -2705,6 +2728,7 @@ export type TicketWriteResponse = {
   phase?: PhaseRef | null;
   pr?: PrSummary | null;
   priority: string;
+  readiness?: TicketReadiness;
   reporter_id: number;
   status: string;
   title: string;

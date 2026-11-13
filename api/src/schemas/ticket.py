@@ -243,6 +243,36 @@ class TicketTzItem(BaseModel):
     status: str
 
 
+class TicketReadiness(BaseModel):
+    """Whether a ticket can start (Phase 9 D-02, D-17): `ready` when every ticket it needs is
+    DONE or WONTFIX (or it needs none); `blocked_by` the open needs' keys by id; `blocks_count`
+    how many tickets need it. Computed on read, never stored."""
+
+    ready: bool = True
+    blocked_by: list[str] = []
+    blocks_count: int = 0
+
+
+class DependencyRef(BaseModel):
+    """A ticket on the other end of a link (Phase 9 D-08). `closed` is DONE or WONTFIX."""
+
+    id: int
+    key: str
+    title: str
+    status: str
+    closed: bool
+
+
+class TicketDependencies(BaseModel):
+    """A single ticket's links (Phase 9 D-02, D-08): what it needs and what needs it, open first,
+    then closed, each by id; `ready` and `blocked_by` as on `TicketReadiness`."""
+
+    needs: list[DependencyRef] = []
+    blocks: list[DependencyRef] = []
+    ready: bool = True
+    blocked_by: list[str] = []
+
+
 class TicketResponse(BaseModel):
     id: int
     key: str  # `UL-{id}`, derived (D-01, D-03)
@@ -280,6 +310,14 @@ class TicketResponse(BaseModel):
     # The same items with their section, text and status, on single-ticket answers (GET, PATCH,
     # create); list rows keep it empty.
     tz_items: list[TicketTzItem] = []
+    # The keys of the tickets this one needs, sorted by id (Phase 9 D-02, D-08), on every row;
+    # [] when none. With `readiness`, two ticket_links queries per response.
+    depends_on: list[str] = []
+    # Ready to start, the open needs and how many tickets need this one (D-17), on every row.
+    readiness: TicketReadiness = Field(default_factory=TicketReadiness)
+    # The needs and blocks with title and status, on single-ticket answers (GET, PATCH, create,
+    # take); null on list rows.
+    dependencies: TicketDependencies | None = None
 
 
 class TicketListResponse(BaseModel):
