@@ -15,6 +15,23 @@ guesses: only the plain `UL-n` items of the needs clause become links, everythin
 3. The clause's head runs up to its first `;` outside parentheses; its items are split at the
    commas outside parentheses. An item is plain when, with its parentheticals removed, it is one
    or more `UL-n` keys joined by ` и ` or `/`. Only plain items' keys are needs.
+4. `Разблокирует` (colon optional) starts the unblocks sentence. Its keys are claims the backfill
+   cross-checks against the needs, never links; ranges (`UL-6…UL-12`, an en or em dash between two keys,
+   `UL-6-UL-12`) are kept as text and never expanded.
+
+Reasons (a stable vocabulary; the report groups by them):
+
+- info (a note, nothing to do): `no_dependency_line` (the body has no anchor), `explicit_none`
+  (`Ничего не ждёт` / `Ничего не нужно`), `key_in_parentheses` (a key inside a plain item's
+  parentheses, as UL-183 in UL-186's `UL-185 (… UL-183)`: UL-183 is not a need),
+  `mentioned_elsewhere` (keys in other sentences of the line, outside the needs clause and the
+  unblocks sentence).
+- ambiguous (never linked; the keys are suggestions for a person): `several_dependency_lines`
+  (two or more anchors: nothing is read), `no_needs_clause` (an anchor line with no capitalised
+  needs word that is not an explicit none), `keys_after_semicolon` (keys in the needs clause after
+  its first `;`), `hedged_item` (an item with `или`, `если`, `желател…`, `лучше`, `по роадмапу`,
+  `опционально`, a negation `не`, `без` or `кроме`, or a range), `no_key_item` (an item with no
+  key), `prose_item` (keys with words around them).
 """
 
 from __future__ import annotations
@@ -31,6 +48,11 @@ EXPLICIT_NONE = re.compile(r"^(?:Ничего не ждёт|Ничего не н
 # is always a small number (a longer run is no ticket key at all).
 KEY = re.compile(r"(?<![A-Za-z0-9])UL-([0-9]{1,9})(?![0-9])")
 _PLAIN_PART = re.compile(r"UL-[0-9]{1,9}")
+RANGE = re.compile(r"UL-[0-9]{1,9}\s*(?:\u2026|\u2013|\u2014|-|\.\.\.?)\s*UL-[0-9]{1,9}(?![0-9])")
+# Words that make an item a judgement call (D-13: never guess).
+HEDGES = re.compile(
+    r"\b(?:или|если|желател\w*|лучше|по роадмапу|опционально|не|без|кроме)\b", re.IGNORECASE
+)
 _JOINERS = re.compile(r"\s+и\s+|\s*/\s*")
 
 # A finding's excerpt is at most this many characters.
@@ -142,6 +164,32 @@ def is_plain(item: str) -> bool:
     return bool(parts) and all(_PLAIN_PART.fullmatch(p) for p in parts)
 
 
+def _blank(text: str, start: int, end: int) -> str:
+    """`text` with `[start, end)` replaced by spaces (positions kept)."""
+    return text[:start] + " " * (end - start) + text[end:]
+
+
+def _classify_item(
+    item: str, needs: list[int], ambiguous: list[Finding], info: list[Finding]
+) -> None:
+    """Put one item of the needs head where it belongs: a plain item's keys into `needs`, any
+    other item into `ambiguous` with its keys (outside parentheses) as suggestions. Keys inside
+    an item's parentheses are never needs (`key_in_parentheses`)."""
+    bare, removed = strip_parentheticals(item)
+    keys = keys_in(bare)
+    if is_plain(item):
+        needs.extend(keys)
+    elif not keys:
+        ambiguous.append(Finding("no_key_item", [], excerpt(item)))
+    elif HEDGES.search(item) or RANGE.search(item):
+        ambiguous.append(Finding("hedged_item", keys, excerpt(item)))
+    else:
+        ambiguous.append(Finding("prose_item", keys, excerpt(item)))
+    in_parens = [k for k in keys_in(removed) if k not in keys]
+    if in_parens:
+        info.append(Finding("key_in_parentheses", in_parens, excerpt(item)))
+
+
 def anchor_lines(body_md: str | None) -> list[str]:
     """The rest of every `**Зависимости.**` line of the body, after the bold anchor."""
     out = []
@@ -169,27 +217,41 @@ def parse_body(body_md: str | None) -> ParsedLine:
         info.append(Finding("explicit_none", [], excerpt(rest)))
     needs: list[int] = []
     clause: str | None = None
+    masked = rest  # the line with the needs clause and the unblocks sentence blanked out
+    u = UNBLOCKS.search(rest)
+    u_end = sentence_end(rest, u.end()) if u is not None else len(rest)
     m = NEEDS.search(rest)
     if m is not None:
         end = sentence_end(rest, m.end())
-        clause = rest[m.end() : end]
-        head = split_top(clause, ";")[0]
+        if u is not None and m.end() <= u.start() < end:
+            end = u.start()  # `Нужны: UL-1; Разблокирует: UL-2.`: the claim is not a need
+        clause = rest[m.end() : end].rstrip(" ;")
+        head, *tails = split_top(clause, ";")
         for raw in split_top(head, ","):
             item = raw.strip()
-            if not item:
-                continue
-            if is_plain(item):
-                needs.extend(keys_in(strip_parentheticals(item)[0]))
-            else:
-                ambiguous.append(Finding("prose_item", keys_in(item), excerpt(item)))
+            if item:
+                _classify_item(item, needs, ambiguous, info)
+        tail = ";".join(tails).strip()
+        if keys_in(tail):
+            ambiguous.append(Finding("keys_after_semicolon", keys_in(tail), excerpt(tail)))
+        masked = _blank(masked, m.start(), end)
     unblocks: list[int] = []
-    u = UNBLOCKS.search(rest)
+    ranges: list[str] = []
     if u is not None:
-        unblocks = keys_in(rest[u.end() : sentence_end(rest, u.end())])
+        part = rest[u.end() : u_end]
+        ranges = [r.group(0) for r in RANGE.finditer(part)]
+        unblocks = keys_in(RANGE.sub(" ", part))
+        masked = _blank(masked, u.start(), u_end)
+    elsewhere = keys_in(masked)
+    if m is None and not EXPLICIT_NONE.match(rest):
+        ambiguous.append(Finding("no_needs_clause", elsewhere, excerpt(rest)))
+    elif elsewhere:
+        info.append(Finding("mentioned_elsewhere", elsewhere, excerpt(masked)))
     return ParsedLine(
         needs=list(dict.fromkeys(needs)),
         ambiguous=ambiguous,
         info=info,
         unblocks=unblocks,
+        unblock_ranges=ranges,
         clause=clause,
     )

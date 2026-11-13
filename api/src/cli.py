@@ -97,6 +97,7 @@ from .services import (
     signin_service,
     telegram_outbox_service,
     telegram_service,
+    ticket_service,
     tz_service,
     user_service,
 )
@@ -766,6 +767,85 @@ def _backfill_from_json(path: Path) -> tuple[dependency_backfill.BackfillPlan, s
     return dependency_backfill.plan_backfill(rows, {}), path.name
 
 
+async def _backfill_dependencies(
+    as_username: str | None, apply: bool
+) -> tuple[dependency_backfill.BackfillPlan, str]:
+    """The plan over the database, applied with `apply` (D-11): per ticket, inside its own
+    savepoint, `update_ticket` with the stored links plus the new ones and `notify=False`, so a
+    link is never removed, nobody is notified and the one `DEPENDENCY_CHANGE` per ticket credits
+    the `--as` lead (SYSTEM when it is left out). A ticket the service still refuses (a backstop:
+    the plan already skipped loops) is reported under the error code and the rest go on; one
+    commit at the end. Answers the plan and the name the links are credited to."""
+    async with SessionLocal() as db:
+        actor = SYSTEM
+        name = "SYSTEM"
+        if as_username is not None:
+            # exclude_system=False: the GitHub account is then refused with `system_user`, which
+            # says why, where `not_found` would mislead (as import-tz does).
+            user = await user_service.get_user_by_username_ci(db, as_username, exclude_system=False)
+            if user is None:
+                raise NotFoundError("not_found", f"No user named {as_username.strip()!r}.")
+            if user.is_system:
+                raise ConflictError("system_user", "The built-in GitHub account can't link.")
+            if not is_lead(user):
+                raise ForbiddenError("forbidden", f"{user.username} is not an active lead.")
+            actor, name = user, user.username
+        rows = [
+            dependency_backfill.BackfillRow(id=i, status=status, body_md=body)
+            for i, status, body in (
+                await db.execute(select(Ticket.id, Ticket.status, Ticket.body_md))
+            ).all()
+        ]
+        stored = await ticket_service.dependency_edges(db)
+        plan = dependency_backfill.plan_backfill(rows, stored)
+        if apply and plan.links:
+            tickets = {
+                t.id: t
+                for t in (
+                    await db.execute(select(Ticket).where(Ticket.id.in_(list(plan.links))))
+                ).scalars()
+            }
+            for ticket_id, adds in sorted(plan.links.items()):
+                try:
+                    async with db.begin_nested():
+                        await ticket_service.update_ticket(
+                            db,
+                            actor=actor,
+                            ticket=tickets[ticket_id],
+                            patch={"depends_on": [*stored.get(ticket_id, []), *adds]},
+                            notify=False,  # 160 tickets must not ring 160 bells (T-09-17)
+                        )
+                except AppError as e:
+                    plan = dependency_backfill.mark_failed(plan, ticket_id, e.code)
+        if apply:
+            await db.commit()
+        return plan, name
+
+
+def _write_backfill_report(
+    target: str, plan: dependency_backfill.BackfillPlan, *, source: str, applied: bool, actor: str
+) -> None:
+    """`--report`: `-` prints the Markdown report, a `.json` path gets JSON, any other path
+    Markdown."""
+    kwargs = {"source": source, "applied": applied, "actor": actor}
+    if target == "-":
+        typer.echo("")
+        typer.echo(dependency_backfill.render_markdown(plan, **kwargs))
+        return
+    path = Path(target)
+    if path.suffix.lower() == ".json":
+        content = json.dumps(
+            dependency_backfill.to_json(plan, **kwargs), ensure_ascii=False, indent=2
+        )
+    else:
+        content = dependency_backfill.render_markdown(plan, **kwargs)
+    try:
+        path.write_text(content + "\n" if not content.endswith("\n") else content, encoding="utf-8")
+    except OSError:
+        raise CommandRefusedError(f"Can't write the report to {path.name!r}.") from None
+    typer.echo(f"Report written to {path.name}.")
+
+
 @app.command("backfill-dependencies")
 def backfill_dependencies(
     apply: bool = typer.Option(False, "--apply", help="write the links (default: preview)"),
@@ -781,9 +861,9 @@ def backfill_dependencies(
 ) -> None:
     """Preview (default) or write the ticket links the bodies' **Зависимости.** lines name
     (Phase 9 D-11). Only the plain UL-n items of the Нужны clause become links; everything else
-    is reported, never guessed. It never edits a body and never removes a link, and a second run
-    adds nothing. --from-json reads a JSON export instead of the database: it is preview only and
-    opens no database."""
+    is reported, never guessed. It never edits a body and never removes a link, notifies nobody,
+    and a second run adds nothing. Without --as the links are credited to SYSTEM. --from-json
+    reads a JSON export instead of the database: it is preview only and opens no database."""
     try:
         if from_json is not None:
             if apply or as_username is not None:
@@ -793,14 +873,19 @@ def backfill_dependencies(
             plan, source = _backfill_from_json(from_json)
             actor, applied = "nobody (a file preview)", False
         else:
-            raise CommandRefusedError("Only --from-json is supported for now.")
+            plan, actor = asyncio.run(_backfill_dependencies(as_username, apply))
+            source, applied = "the database", apply
+        for line in dependency_backfill.summary_lines(
+            plan, source=source, applied=applied, actor=actor
+        ):
+            typer.echo(line)
+        if report is not None:
+            _write_backfill_report(report, plan, source=source, applied=applied, actor=actor)
     except CommandRefusedError as e:
         typer.echo(str(e), err=True)
         raise typer.Exit(1) from None
-    for line in dependency_backfill.summary_lines(
-        plan, source=source, applied=applied, actor=actor
-    ):
-        typer.echo(line)
+    except AppError as e:
+        raise _fail(e) from None
 
 
 async def _seed() -> list[str]:
