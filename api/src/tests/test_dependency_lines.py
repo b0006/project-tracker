@@ -188,3 +188,32 @@ def test_keys_are_whole_and_excerpts_are_short():
     parsed = parse_body("**Зависимости.** Нужны: XUL-12, UL-1234567890, " + "слово " * 60 + "UL-5.")
     assert parsed.needs == []
     assert all(len(f.text) <= 160 for f in parsed.ambiguous)
+
+
+@pytest.mark.parametrize(
+    ("line", "needs", "suggested", "unblocks"),
+    [
+        ("Нужны: UL-7, т. е. UL-8.", [7], [8], []),  # noqa: RUF001
+        ("Нужны: UL-7, т.е. UL-8; Разблокирует: UL-9.", [7], [8], [9]),  # noqa: RUF001
+        ("Нужны: UL-7, см. UL-8. Разблокирует: UL-9.", [7], [8], [9]),
+        ("Нужны: UL-7 и т. д. Потом UL-5.", [7], [5], []),
+    ],
+)
+def test_keys_after_an_abbreviation_are_suggestions_never_needs(
+    line: str, needs: list[int], suggested: list[int], unblocks: list[int]
+):
+    """IN-04: a `.` after `т. д.` or `см.` ends no sentence. The clause stops before the
+    abbreviation, and the keys from there to the real sentence end are ambiguous suggestions,
+    never links and never hidden in the info bucket."""
+    parsed = parse_body(f"**Зависимости.** {line}")
+    assert parsed.needs == needs
+    assert _reasons(parsed.ambiguous) == [("keys_after_abbreviation", suggested)]
+    assert parsed.info == []
+    assert parsed.unblocks == unblocks
+
+
+def test_an_abbreviation_after_the_needs_sentence_changes_nothing():
+    parsed = parse_body("**Зависимости.** Нужны: UL-141. Тексты — см. правило в UL-139.")
+    assert parsed.needs == [141]
+    assert parsed.ambiguous == []
+    assert _reasons(parsed.info) == [("mentioned_elsewhere", [139])]

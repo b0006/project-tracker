@@ -35,7 +35,9 @@ Reasons (a stable vocabulary; the report groups by them):
   `альтернатив…`, a negation `не`, `без` or `кроме`, or a range, anywhere in the item, its
   parentheses included, but not inside «» or backticks, which quote a name; the suggestion names
   every key of the item), `no_key_item` (an item with
-  no key), `prose_item` (keys with words around them).
+  no key), `prose_item` (keys with words around them), `keys_after_abbreviation` (a `.` after an
+  abbreviation such as `т. д.` or `см.` cuts the needs clause there; the keys from the
+  abbreviation to the real sentence end are suggestions).
 """
 
 from __future__ import annotations
@@ -62,6 +64,11 @@ HEDGES = re.compile(
     r"по возможности|при возможности|вместо|взамен|альтернатив\w*|не|без|кроме)\b",
     re.IGNORECASE,
 )
+# An abbreviation right before a `.` (`т. д.`, `см.`): that `.` ends no sentence. One lower-case
+# Cyrillic letter, or a short word from the list, as a whole word; `т.д.` and `т. д.` are one
+# abbreviation.
+_ABBR = r"(?:[а-яё]|см|ср|др|пр|стр|напр|рис|табл|гл|прим)"  # noqa: RUF001
+ABBREVIATION = re.compile(rf"(?<![А-Яа-яЁёA-Za-z0-9])(?:{_ABBR}\.\s?)*{_ABBR}$")  # noqa: RUF001
 # A quoted name (in «» or backticks) is a name, not a hedge: the hedge check skips it.
 _QUOTED = re.compile(r"«[^»]*»|`[^`]*`")
 _JOINERS = re.compile(r"\s+и\s+|\s*/\s*")
@@ -178,6 +185,23 @@ def is_plain(item: str) -> bool:
     return bool(parts) and all(_PLAIN_PART.fullmatch(p) for p in parts)
 
 
+def _abbreviation_cut(text: str, start: int, end: int, stop: int | None) -> tuple[int | None, int]:
+    """When the `.` at `end` closes an abbreviation (`т. д.`, `см.`), the abbreviation's start and
+    the real sentence end after it (never past `stop`, the unblocks sentence); else `(None, end)`.
+    """
+    if end >= len(text) or text[end] != ".":
+        return None, end
+    m = ABBREVIATION.search(text, start, end)
+    if m is None:
+        return None, end
+    cut = m.start()
+    while end < len(text) and text[end] == "." and ABBREVIATION.search(text, start, end):
+        end = sentence_end(text, end + 1)
+    if stop is not None and cut < stop < end:
+        end = stop
+    return cut, end
+
+
 def _blank(text: str, start: int, end: int) -> str:
     """`text` with `[start, end)` replaced by spaces (positions kept)."""
     return text[:start] + " " * (end - start) + text[end:]
@@ -250,7 +274,16 @@ def parse_body(body_md: str | None) -> ParsedLine:
         end = sentence_end(rest, m.end())
         if u is not None and m.end() <= u.start() < end:
             end = u.start()  # `Нужны: UL-1; Разблокирует: UL-2.`: the claim is not a need
-        clause = rest[m.end() : end].rstrip(" ;")
+        cut, end = _abbreviation_cut(rest, m.end(), end, u.start() if u is not None else None)
+        if cut is not None:
+            # `Нужны: UL-7, т. д. UL-8.`: the clause stops before the abbreviation; the keys
+            # from there to the real sentence end are suggestions, never links (IN-04).
+            after = rest[cut:end]
+            if keys_in(after):
+                ambiguous.append(Finding("keys_after_abbreviation", keys_in(after), excerpt(after)))
+        clause = rest[m.end() : cut if cut is not None else end].rstrip(" ,;")
+        if cut is not None:
+            clause = re.sub(r"\s+и$", "", clause)  # `UL-7 и т. д.`: the `и` joins nothing
         head, *tails = split_top(clause, ";")
         for raw in split_top(head, ","):
             item = raw.strip()
