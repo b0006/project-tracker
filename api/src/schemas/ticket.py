@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, WithJsonSchema, field_validator
 
@@ -271,6 +271,34 @@ class TicketDependencies(BaseModel):
     blocks: list[DependencyRef] = []
     ready: bool = True
     blocked_by: list[str] = []
+
+
+class DependencyTreeNode(BaseModel):
+    """A node of the dependency tree (Phase 9 D-03, D-18). `repeat` marks a ticket already shown
+    elsewhere in the tree: a leaf, never expanded again."""
+
+    id: int
+    key: str
+    title: str
+    status: str
+    closed: bool
+    repeat: bool = False
+    children: list[DependencyTreeNode] = []
+
+
+DependencyTreeNode.model_rebuild()
+
+
+class DependencyTree(BaseModel):
+    """`GET /tickets/{ref}/dependencies/tree`: breadth-first from the root, each ticket expanded
+    once, at most `max_depth` levels and `max_nodes` nodes; `truncated` when anything was cut."""
+
+    root: DependencyRef
+    direction: Literal["needs", "blocks"]
+    nodes: list[DependencyTreeNode]
+    truncated: bool
+    max_depth: int
+    max_nodes: int
 
 
 class TicketResponse(BaseModel):

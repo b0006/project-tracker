@@ -1483,6 +1483,98 @@
         "title": "DependencyRef",
         "type": "object"
       },
+      "DependencyTree": {
+        "description": "`GET /tickets/{ref}/dependencies/tree`: breadth-first from the root, each ticket expanded\nonce, at most `max_depth` levels and `max_nodes` nodes; `truncated` when anything was cut.",
+        "properties": {
+          "direction": {
+            "enum": [
+              "needs",
+              "blocks"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "max_depth": {
+            "title": "Max Depth",
+            "type": "integer"
+          },
+          "max_nodes": {
+            "title": "Max Nodes",
+            "type": "integer"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/DependencyTreeNode"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "root": {
+            "$ref": "#/components/schemas/DependencyRef"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "root",
+          "direction",
+          "nodes",
+          "truncated",
+          "max_depth",
+          "max_nodes"
+        ],
+        "title": "DependencyTree",
+        "type": "object"
+      },
+      "DependencyTreeNode": {
+        "description": "A node of the dependency tree (Phase 9 D-03, D-18). `repeat` marks a ticket already shown\nelsewhere in the tree: a leaf, never expanded again.",
+        "properties": {
+          "children": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DependencyTreeNode"
+            },
+            "title": "Children",
+            "type": "array"
+          },
+          "closed": {
+            "title": "Closed",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "repeat": {
+            "default": false,
+            "title": "Repeat",
+            "type": "boolean"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "title",
+          "status",
+          "closed"
+        ],
+        "title": "DependencyTreeNode",
+        "type": "object"
+      },
       "DevBranch": {
         "properties": {
           "author": {
@@ -15680,6 +15772,183 @@
         "summary": "Add Comment",
         "tags": [
           "comments"
+        ]
+      }
+    },
+    "/tickets/{ticket_ref}/dependencies/tree": {
+      "get": {
+        "description": "What the ticket needs transitively (`needs`) or what needs it (`blocks`) (D-03, D-18):\nbreadth-first, each ticket expanded once (later occurrences are leaves with `repeat`), at most\n`max_depth` levels and `max_nodes` nodes, `truncated` when anything was cut.",
+        "operationId": "get_dependency_tree",
+        "parameters": [
+          {
+            "description": "Ticket key like UL-42, or the bare number",
+            "in": "path",
+            "name": "ticket_ref",
+            "required": true,
+            "schema": {
+              "description": "Ticket key like UL-42, or the bare number",
+              "title": "Ticket Ref",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "direction",
+            "required": false,
+            "schema": {
+              "default": "needs",
+              "enum": [
+                "needs",
+                "blocks"
+              ],
+              "title": "Direction",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DependencyTree"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Dependency Tree",
+        "tags": [
+          "tickets"
+        ]
+      }
+    },
+    "/tickets/{ticket_ref}/dependencies/{dep_ref}": {
+      "delete": {
+        "description": "Stop `ticket_ref` needing `dep_ref`; idempotent (a missing link is 204 with nothing\nwritten).",
+        "operationId": "remove_ticket_dependency",
+        "parameters": [
+          {
+            "description": "Ticket key like UL-42, or the bare number",
+            "in": "path",
+            "name": "ticket_ref",
+            "required": true,
+            "schema": {
+              "description": "Ticket key like UL-42, or the bare number",
+              "title": "Ticket Ref",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The needed ticket's key like UL-7, or the bare number",
+            "in": "path",
+            "name": "dep_ref",
+            "required": true,
+            "schema": {
+              "description": "The needed ticket's key like UL-7, or the bare number",
+              "title": "Dep Ref",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Remove Ticket Dependency",
+        "tags": [
+          "tickets"
+        ]
+      },
+      "put": {
+        "description": "Make `ticket_ref` need `dep_ref`; idempotent. Answers `ticket_ref`'s dependencies block.\n422 `unknown_ticket_keys`, `dependency_self`, `dependency_cycle` (`path`) or\n`too_many_dependencies` refuse it with nothing written.",
+        "operationId": "add_ticket_dependency",
+        "parameters": [
+          {
+            "description": "Ticket key like UL-42, or the bare number",
+            "in": "path",
+            "name": "ticket_ref",
+            "required": true,
+            "schema": {
+              "description": "Ticket key like UL-42, or the bare number",
+              "title": "Ticket Ref",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The needed ticket's key like UL-7, or the bare number",
+            "in": "path",
+            "name": "dep_ref",
+            "required": true,
+            "schema": {
+              "description": "The needed ticket's key like UL-7, or the bare number",
+              "title": "Dep Ref",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketDependencies"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Add Ticket Dependency",
+        "tags": [
+          "tickets"
         ]
       }
     },

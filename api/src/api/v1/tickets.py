@@ -1,6 +1,8 @@
-"""/api/v1/tickets — list, create, get, patch, delete, bulk, watch."""
+"""/api/v1/tickets — list, create, get, patch, delete, bulk, watch, dependencies."""
 
 from __future__ import annotations
+
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Path, Query, status
 from sqlalchemy import ColumnElement, and_, delete, false, func, or_, select
@@ -14,18 +16,32 @@ from ...models import ActivityEvent, Attachment, Ticket, TicketAssignee, User, W
 from ...schemas import (
     AttachmentResponse,
     BulkPatchRequest,
+    DependencyTree,
+    DependencyTreeNode,
     EventResponse,
     TicketCreate,
+    TicketDependencies,
     TicketListResponse,
     TicketPatch,
     TicketResponse,
     TicketWriteResponse,
 )
 from ...schemas.wip import wip_warnings_out
-from ...services import cycle_service, roadmap_service, wip_service
+from ...services import cycle_service, dependency_service, roadmap_service, wip_service
 from ...services.attachment_service import attachment_to_response
-from ...services.ticket_service import create_ticket, get_ticket_by_ref, update_ticket
-from .ticket_responses import ticket_response, tickets_to_responses
+from ...services.ticket_service import (
+    add_dependency,
+    create_ticket,
+    get_ticket_by_ref,
+    remove_dependency,
+    update_ticket,
+)
+from .ticket_responses import (
+    dependencies_out,
+    dependency_ref_out,
+    ticket_response,
+    tickets_to_responses,
+)
 
 router = APIRouter()
 
@@ -354,3 +370,93 @@ async def unwatch_ticket(
         )
     )
     await db.commit()
+
+
+# ── Dependencies (Phase 9) ───────────────────────────────────────────────────
+# One link at a time (D-19): the UI's one-click add and remove, so it never sends a whole list for
+# one pick. Both go through `ticket_service.add_dependency` / `remove_dependency`, so the rule and
+# the event are those of the whole `depends_on` list: a real change by a plain member is 403
+# `forbidden`, an existing add or a missing remove writes nothing and is never refused. Adding
+# from the blocks side ("UL-9 needs this one") is a write on the other ticket: the client calls
+# `PUT /tickets/UL-9/dependencies/UL-12`, and the event sits on UL-9. `dep_ref` is parsed by the
+# service (422 `invalid_ticket_key`), so `PUT …/dependencies/tree` simply fails to parse.
+DepRef = Path(description="The needed ticket's key like UL-7, or the bare number")
+
+
+@router.put("/{ticket_ref}/dependencies/{dep_ref}", response_model=TicketDependencies)
+async def add_ticket_dependency(
+    ticket_ref: str = TicketRef,
+    dep_ref: str = DepRef,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> TicketDependencies:
+    """Make `ticket_ref` need `dep_ref`; idempotent. Answers `ticket_ref`'s dependencies block.
+    422 `unknown_ticket_keys`, `dependency_self`, `dependency_cycle` (`path`) or
+    `too_many_dependencies` refuse it with nothing written."""
+    ticket = await get_ticket_by_ref(db, ticket_ref)
+    await add_dependency(db, actor=current_user, ticket=ticket, depends_on_ref=dep_ref)
+    await db.commit()
+    return dependencies_out(await dependency_service.ticket_block(db, ticket.id))
+
+
+@router.delete("/{ticket_ref}/dependencies/{dep_ref}", status_code=status.HTTP_204_NO_CONTENT)
+async def remove_ticket_dependency(
+    ticket_ref: str = TicketRef,
+    dep_ref: str = DepRef,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """Stop `ticket_ref` needing `dep_ref`; idempotent (a missing link is 204 with nothing
+    written)."""
+    ticket = await get_ticket_by_ref(db, ticket_ref)
+    await remove_dependency(db, actor=current_user, ticket=ticket, depends_on_ref=dep_ref)
+    await db.commit()
+
+
+def _tree_node_out(node: dependency_service.TreeNodeView) -> DependencyTreeNode:
+    # Iterative (T-09-09): each output node's children are filled in place.
+    out = DependencyTreeNode(
+        id=node.id,
+        key=node.key,
+        title=node.title,
+        status=node.status,
+        closed=node.closed,
+        repeat=node.repeat,
+    )
+    pending = [(node, out)]
+    while pending:
+        src, dst = pending.pop()
+        for child in src.children:
+            c = DependencyTreeNode(
+                id=child.id,
+                key=child.key,
+                title=child.title,
+                status=child.status,
+                closed=child.closed,
+                repeat=child.repeat,
+            )
+            dst.children.append(c)
+            pending.append((child, c))
+    return out
+
+
+@router.get("/{ticket_ref}/dependencies/tree", response_model=DependencyTree)
+async def get_dependency_tree(
+    ticket_ref: str = TicketRef,
+    direction: Literal["needs", "blocks"] = Query("needs"),
+    _: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> DependencyTree:
+    """What the ticket needs transitively (`needs`) or what needs it (`blocks`) (D-03, D-18):
+    breadth-first, each ticket expanded once (later occurrences are leaves with `repeat`), at most
+    `max_depth` levels and `max_nodes` nodes, `truncated` when anything was cut."""
+    ticket = await get_ticket_by_ref(db, ticket_ref)
+    view = await dependency_service.tree(db, ticket, direction)
+    return DependencyTree(
+        root=dependency_ref_out(view.root),
+        direction=view.direction,
+        nodes=[_tree_node_out(n) for n in view.nodes],
+        truncated=view.truncated,
+        max_depth=view.max_depth,
+        max_nodes=view.max_nodes,
+    )

@@ -9,6 +9,8 @@ read, never stored.
 
 from __future__ import annotations
 
+from itertools import pairwise
+
 from httpx import AsyncClient
 from sqlalchemy import event, select
 
@@ -208,3 +210,89 @@ async def test_patch_answers_with_the_updated_block(client: AsyncClient, lead_au
     body = await _get(client, lead_auth, t)
     assert body["readiness"]["blocked_by"] == [f"UL-{done}"]
     assert body["dependencies"]["needs"][0]["closed"] is False
+
+
+# ── Task 2: the tree (D-03, D-18) ────────────────────────────────────────────
+
+
+def _tree_shape(nodes: list[dict]) -> list:
+    return [(n["key"], n["repeat"], _tree_shape(n["children"])) for n in nodes]
+
+
+async def test_the_tree_in_both_directions(client: AsyncClient, lead_auth, member_auth):
+    # top needs mid1 and mid2; both need base (DONE).
+    base = await _ticket(client, lead_auth, "Base")
+    mid1 = await _ticket(client, lead_auth, "Mid 1")
+    mid2 = await _ticket(client, lead_auth, "Mid 2")
+    top = await _ticket(client, lead_auth, "Top")
+    await _status(client, lead_auth, base, "DONE")
+    await _needs(client, lead_auth, mid1, base)
+    await _needs(client, lead_auth, mid2, base)
+    await _needs(client, lead_auth, top, mid1, mid2)
+
+    r = await client.get(f"{BASE}/tickets/UL-{top}/dependencies/tree", headers=member_auth)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["root"] == _ref(top, "Top", "TODO")
+    assert body["direction"] == "needs"
+    assert body["truncated"] is False
+    assert body["max_depth"] == 30 and body["max_nodes"] == 200
+    assert _tree_shape(body["nodes"]) == [
+        (f"UL-{mid1}", False, [(f"UL-{base}", False, [])]),
+        (f"UL-{mid2}", False, [(f"UL-{base}", True, [])]),
+    ]
+    leaf = body["nodes"][0]["children"][0]
+    assert {k: leaf[k] for k in ("id", "title", "status", "closed")} == {
+        "id": base,
+        "title": "Base",
+        "status": "DONE",
+        "closed": True,
+    }
+
+    r = await client.get(
+        f"{BASE}/tickets/UL-{base}/dependencies/tree?direction=blocks", headers=member_auth
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["direction"] == "blocks"
+    assert _tree_shape(body["nodes"]) == [
+        (f"UL-{mid1}", False, [(f"UL-{top}", False, [])]),
+        (f"UL-{mid2}", False, [(f"UL-{top}", True, [])]),
+    ]
+
+    # A ticket with no links has an empty tree.
+    r = await client.get(
+        f"{BASE}/tickets/UL-{top}/dependencies/tree?direction=blocks", headers=member_auth
+    )
+    assert r.json()["nodes"] == [] and r.json()["truncated"] is False
+
+
+async def test_the_tree_refuses_a_bad_direction_and_a_missing_ticket(
+    client: AsyncClient, member_auth
+):
+    t = await _ticket(client, member_auth)
+    r = await client.get(
+        f"{BASE}/tickets/UL-{t}/dependencies/tree?direction=sideways", headers=member_auth
+    )
+    assert r.status_code == 422 and r.json()["code"] == "invalid_input", r.text
+    r = await client.get(f"{BASE}/tickets/UL-999/dependencies/tree", headers=member_auth)
+    assert r.status_code == 404 and r.json()["code"] == "not_found", r.text
+    r = await client.get(f"{BASE}/tickets/abc/dependencies/tree", headers=member_auth)
+    assert r.status_code == 422 and r.json()["code"] == "invalid_ticket_key", r.text
+
+
+async def test_a_long_chain_is_cut_at_thirty_levels(client: AsyncClient, lead_auth, member_auth):
+    ids = [await _ticket(client, lead_auth, f"Chain {i}") for i in range(35)]
+    for needer, needed in pairwise(ids):
+        await _needs(client, lead_auth, needer, needed)
+
+    r = await client.get(f"{BASE}/tickets/UL-{ids[0]}/dependencies/tree", headers=member_auth)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["truncated"] is True
+    depth, nodes = 0, body["nodes"]
+    while nodes:
+        depth += 1
+        assert len(nodes) == 1
+        nodes = nodes[0]["children"]
+    assert depth == 30

@@ -381,3 +381,118 @@ async def test_the_single_link_helpers(client: AsyncClient, lead, lead_auth, mem
     assert len(events) == 2
     assert events[1].payload_json == {"added": [], "removed": [f"UL-{a}"]}
     assert events[1].actor_id is None
+
+
+# ── 09-02 Task 2: the single-link REST pair (D-07, D-19) ─────────────────────
+
+
+def _dep_url(ticket_id: int, dep: object) -> str:
+    return f"{BASE}/tickets/UL-{ticket_id}/dependencies/{dep}"
+
+
+async def test_put_and_delete_one_link(client: AsyncClient, lead, lead_auth):
+    needed = await _ticket(client, lead_auth, "Needed")
+    t = await _ticket(client, lead_auth, "Needs it")
+
+    r = await client.put(_dep_url(t, f"UL-{needed}"), headers=lead_auth)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert [n["key"] for n in body["needs"]] == [f"UL-{needed}"]
+    assert body["needs"][0]["title"] == "Needed"
+    assert body["blocks"] == []
+    assert body["ready"] is False and body["blocked_by"] == [f"UL-{needed}"]
+    assert await _links(t) == [(t, needed)]
+    events = await _events(t)
+    assert len(events) == 1
+    assert events[0].payload_json == {"added": [f"UL-{needed}"], "removed": []}
+
+    # Again: the same answer, no new event.
+    r = await client.put(_dep_url(t, needed), headers=lead_auth)
+    assert r.status_code == 200, r.text
+    assert [n["key"] for n in r.json()["needs"]] == [f"UL-{needed}"]
+    assert len(await _events(t)) == 1
+
+    r = await client.delete(_dep_url(t, f"UL-{needed}"), headers=lead_auth)
+    assert r.status_code == 204, r.text
+    assert await _links(t) == []
+    events = await _events(t)
+    assert len(events) == 2
+    assert events[1].payload_json == {"added": [], "removed": [f"UL-{needed}"]}
+
+    # A missing link: 204, no event.
+    r = await client.delete(_dep_url(t, f"UL-{needed}"), headers=lead_auth)
+    assert r.status_code == 204, r.text
+    assert len(await _events(t)) == 2
+
+
+async def test_adding_from_the_blocks_side_writes_on_the_other_ticket(
+    client: AsyncClient, lead_auth, sub_lead, sub_lead_auth
+):
+    page = await _ticket(client, lead_auth, "The page's ticket")
+    other = await _ticket(client, lead_auth, "Will need it")
+    # From the page of `page`, "other needs this one" is a write on `other`.
+    r = await client.put(_dep_url(other, f"UL-{page}"), headers=sub_lead_auth)
+    assert r.status_code == 200, r.text
+    assert await _links(other) == [(other, page)]
+    assert await _events(page) == []
+    events = await _events(other)
+    assert len(events) == 1 and events[0].actor_id == sub_lead.id
+
+    # The page's ticket now lists it under blocks.
+    r = await client.get(f"{BASE}/tickets/UL-{page}", headers=sub_lead_auth)
+    assert [b["key"] for b in r.json()["dependencies"]["blocks"]] == [f"UL-{other}"]
+
+
+async def test_a_member_may_only_send_no_ops(client: AsyncClient, lead_auth, member_auth):
+    a = await _ticket(client, lead_auth, "A")
+    b = await _ticket(client, lead_auth, "B")
+    t = await _ticket(client, lead_auth, "T")
+    r = await client.put(_dep_url(t, a), headers=lead_auth)
+    assert r.status_code == 200, r.text
+
+    r = await client.put(_dep_url(t, b), headers=member_auth)
+    assert r.status_code == 403 and r.json()["code"] == "forbidden", r.text
+    r = await client.delete(_dep_url(t, a), headers=member_auth)
+    assert r.status_code == 403 and r.json()["code"] == "forbidden", r.text
+    assert await _links(t) == [(t, a)]
+    assert len(await _events(t)) == 1
+
+    # An existing link and a missing removal are no-ops: never refused.
+    r = await client.put(_dep_url(t, a), headers=member_auth)
+    assert r.status_code == 200, r.text
+    assert [n["key"] for n in r.json()["needs"]] == [f"UL-{a}"]
+    r = await client.delete(_dep_url(t, b), headers=member_auth)
+    assert r.status_code == 204, r.text
+    assert len(await _events(t)) == 1
+
+
+async def test_the_pair_refuses_with_the_usual_codes(client: AsyncClient, lead_auth):
+    a = await _ticket(client, lead_auth, "A")
+    t = await _ticket(client, lead_auth, "T")
+
+    r = await client.put(_dep_url(t, "abc"), headers=lead_auth)
+    assert r.status_code == 422 and r.json()["code"] == "invalid_ticket_key", r.text
+    r = await client.delete(_dep_url(t, "abc"), headers=lead_auth)
+    assert r.status_code == 422 and r.json()["code"] == "invalid_ticket_key", r.text
+    # `tree` is not a ticket key.
+    r = await client.put(_dep_url(t, "tree"), headers=lead_auth)
+    assert r.status_code == 422 and r.json()["code"] == "invalid_ticket_key", r.text
+
+    r = await client.put(f"{BASE}/tickets/UL-999/dependencies/UL-{a}", headers=lead_auth)
+    assert r.status_code == 404 and r.json()["code"] == "not_found", r.text
+    r = await client.delete(f"{BASE}/tickets/UL-999/dependencies/UL-{a}", headers=lead_auth)
+    assert r.status_code == 404 and r.json()["code"] == "not_found", r.text
+
+    r = await client.put(_dep_url(t, "UL-999"), headers=lead_auth)
+    assert r.status_code == 422 and r.json()["code"] == "unknown_ticket_keys", r.text
+    assert r.json()["keys"] == ["UL-999"]
+
+    r = await client.put(_dep_url(t, f"UL-{t}"), headers=lead_auth)
+    assert r.status_code == 422 and r.json()["code"] == "dependency_self", r.text
+
+    r = await client.put(_dep_url(t, a), headers=lead_auth)
+    assert r.status_code == 200, r.text
+    r = await client.put(_dep_url(a, t), headers=lead_auth)
+    assert r.status_code == 422 and r.json()["code"] == "dependency_cycle", r.text
+    assert r.json()["path"] == [f"UL-{a}", f"UL-{t}", f"UL-{a}"]
+    assert await _links() == [(t, a)]

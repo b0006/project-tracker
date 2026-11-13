@@ -15,10 +15,12 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from typing import Literal
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..core.dep_graph import TREE_MAX_DEPTH, TREE_MAX_NODES, TreeNode, capped_tree
 from ..core.enums import CLOSED_STATUSES
 from ..core.ticket_keys import format_ticket_key
 from ..models import Ticket, TicketLink
@@ -135,4 +137,96 @@ async def ticket_block(db: AsyncSession, ticket_id: int) -> TicketDepsView:
         blocks=_open_first(blocks),
         ready=not blocked_by,
         blocked_by=blocked_by,
+    )
+
+
+# ── The tree (D-03, D-18) ────────────────────────────────────────────────────
+
+Direction = Literal["needs", "blocks"]
+
+
+@dataclass(frozen=True)
+class TreeNodeView:
+    id: int
+    key: str
+    title: str
+    status: str
+    closed: bool
+    repeat: bool
+    children: list[TreeNodeView]
+
+
+@dataclass(frozen=True)
+class TreeView:
+    root: DepRefView
+    direction: Direction
+    nodes: list[TreeNodeView]
+    truncated: bool
+    max_depth: int = TREE_MAX_DEPTH
+    max_nodes: int = TREE_MAX_NODES
+
+
+async def tree(db: AsyncSession, ticket: Ticket, direction: Direction) -> TreeView:
+    """The tickets `ticket` needs transitively (`needs`) or that need it (`blocks`), as a capped,
+    expand-once tree (`core/dep_graph.capped_tree`, `TREE_MAX_DEPTH` levels, `TREE_MAX_NODES`
+    nodes). Two statements: every link (the graph is a few hundred rows), then the id, title and
+    status of every ticket in the result."""
+    edges: dict[int, list[int]] = {}
+    for ticket_id, dep_id in (
+        await db.execute(select(TicketLink.ticket_id, TicketLink.depends_on_id))
+    ).all():
+        if direction == "needs":
+            edges.setdefault(ticket_id, []).append(dep_id)
+        else:
+            edges.setdefault(dep_id, []).append(ticket_id)
+    for children in edges.values():
+        children.sort()
+    nodes, truncated = capped_tree(
+        ticket.id, edges, max_depth=TREE_MAX_DEPTH, max_nodes=TREE_MAX_NODES
+    )
+
+    ids: set[int] = set()
+    stack = list(nodes)
+    while stack:
+        n = stack.pop()
+        ids.add(n.node)
+        stack.extend(n.children)
+    info: dict[int, tuple[str, str]] = {}
+    if ids:
+        info = {
+            i: (title, status)
+            for i, title, status in (
+                await db.execute(
+                    select(Ticket.id, Ticket.title, Ticket.status).where(Ticket.id.in_(ids))
+                )
+            ).all()
+        }
+
+    def view(n: TreeNode[int]) -> TreeNodeView:
+        title, status = info[n.node]
+        ref = _ref(n.node, title, status)
+        return TreeNodeView(
+            id=ref.id,
+            key=ref.key,
+            title=ref.title,
+            status=ref.status,
+            closed=ref.closed,
+            repeat=n.repeat,
+            children=[],
+        )
+
+    # Map iteratively (no recursion, T-09-09): each view's children list is filled in place.
+    out = [view(n) for n in nodes]
+    pending = list(zip(nodes, out, strict=True))
+    while pending:
+        n, v = pending.pop()
+        for child in n.children:
+            cv = view(child)
+            v.children.append(cv)
+            pending.append((child, cv))
+    return TreeView(
+        root=_ref(ticket.id, ticket.title, ticket.status),
+        direction=direction,
+        nodes=out,
+        truncated=truncated,
     )
