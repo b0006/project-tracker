@@ -2,14 +2,14 @@
 gsd_state_version: "1.0"
 current_phase: 8
 status: complete
-stopped_at: Completed 09-03-PLAN.md
-last_updated: "2026-11-13T03:08:23.329Z"
-state_head: 866be9754ade9b8f37ede40a0f8be5a6e3edebd8
+stopped_at: Completed 09-04-PLAN.md
+last_updated: "2026-11-13T03:25:51.562Z"
+state_head: 5e70306ddecf269230d5351ecea2dc9c7ec86c1b
 progress:
   total_phases: 13
   completed_phases: 12
   total_plans: 169
-  completed_plans: 164
+  completed_plans: 165
   percent: 92
 last_activity: 2026-11-10
 last_activity_desc: Phase 7 (Meeting Calendar and Time Zones) complete — deployed in release 20261110-114314-6c1afadd and verified (production public checks + signed-in walk-through on a local copy of the same commit)
@@ -176,6 +176,7 @@ Decided 2026-11-08 (lead): phases 5.1–5.4 inserted (5.1 = sign-in and registra
 | Phase 09 P01 | 18min | 3 tasks | 18 files |
 | Phase 9 P02 | 18min | 3 tasks | 13 files |
 | Phase 09 P03 | 17min | 3 tasks | 7 files |
+| Phase 09 P04 | 16min | 3 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -369,6 +370,7 @@ Recent decisions affecting current work:
 - [Phase 9]: 09-02: DependencyTree types are only in openapi.json (tickets tag not generated); 09-05 hand-writes them
 - [Phase 09]: Backfill links only plain UL-n items of the Нужны clause; every other shape is reported with suggested keys (dry run: 423 links on 163 tickets, 16 ambiguous findings)
 - [Phase 09]: backfill-dependencies --from-json is preview only and opens no database; --apply goes through update_ticket(notify=False) per ticket in a savepoint, one commit
+- [Phase 09]: 09-04: MCP depends_on keeps null as unchanged and [] clears (tz_refs pattern); dependency rows carry only key, wrapped title, status, closed
 
 ### Pending Todos
 
@@ -393,6 +395,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-13T03:08:21.479Z
-Stopped at: Completed 09-03-PLAN.md
+Last session: 2026-11-13T03:25:49.793Z
+Stopped at: Completed 09-04-PLAN.md
 Resume file: None
