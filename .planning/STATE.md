@@ -2,14 +2,14 @@
 gsd_state_version: "1.0"
 current_phase: 8
 status: complete
-stopped_at: Phase 9 planned (8 plans, 5 waves)
-last_updated: "2026-11-13T02:06:17.241Z"
-state_head: 188d1f97e0591cae22fff1aee345da1f8bc89085
+stopped_at: Completed 09-01-PLAN.md
+last_updated: "2026-11-13T02:27:00.156Z"
+state_head: d79bde052e973381b33a5f100bd5d3032276c677
 progress:
   total_phases: 13
   completed_phases: 12
   total_plans: 169
-  completed_plans: 161
+  completed_plans: 162
   percent: 92
 last_activity: 2026-11-10
 last_activity_desc: Phase 7 (Meeting Calendar and Time Zones) complete — deployed in release 20261110-114314-6c1afadd and verified (production public checks + signed-in walk-through on a local copy of the same commit)
@@ -173,6 +173,7 @@ Decided 2026-11-08 (lead): phases 5.1–5.4 inserted (5.1 = sign-in and registra
 | Phase 08 P03 | 14min | 2 tasks | 13 files |
 | Phase 08 P04 | 15min | 3 tasks | 11 files |
 | Phase 08 P05 | 12min | 2 tasks | 8 files |
+| Phase 09 P01 | 18min | 3 tasks | 18 files |
 
 ## Accumulated Context
 
@@ -358,6 +359,9 @@ Recent decisions affecting current work:
 - [Phase 08]: Phase 8 08-04: every bulk patch catches failures (selection kept, onDone skipped); any assignee forbidden toasts ASSIGNEES_FORBIDDEN and rereads /auth/me once via useLazyMeQuery
 - [Phase 08]: Phase 8 08-05: ADR 0026 amends ADR 0010 (two roles, no catalog, plus one lead-set capability flag); 0010 stays accepted and unedited
 - [Phase 08]: Phase 8 08-05: the assignment check is the one row-dependent exception to authorization-before-existence (404 before 403), recorded in ADR 0026, ARCHITECTURE rule 2/34 and CLAUDE.md
+- [Phase 09]: Phase 9 links: update order is parse, equal-set no-op, rights (403), self, cap 30, existence, loop; create checks rights before any id is taken
+- [Phase 09]: DEPENDENCY_CHANGE is always notify=False; core/dep_graph.find_cycle is shared by roadmap and ticket links
+- [Phase 09]: Migration tests are pinned to their own revisions (CAL_REV, SUB_REV) so HEAD moves never break table-set asserts
 
 ### Pending Todos
 
@@ -382,6 +386,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-13T02:06:15.264Z
-Stopped at: Phase 9 planned (8 plans, 5 waves)
-Resume file: .planning/phases/09-ticket-dependencies/09-01-PLAN.md
+Last session: 2026-11-13T02:26:58.391Z
+Stopped at: Completed 09-01-PLAN.md
+Resume file: None
