@@ -433,13 +433,13 @@ Add/remove are idempotent (an existing link → 200 with no event; a missing one
 | A6 | Parse-before-rights (malformed key from a member is 422, not 403) | Pattern 2 | A test expecting 403 for a malformed list would disagree |
 | A7 | A preview-only `--from-json` CLI input is acceptable for the dry-run deliverable | Backfill | Otherwise the dry run needs a restored DB copy |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
-1. **Prose and `;`-clause keys in the backfill** — What we know: 4 prose-item keys and 13 keys after `;` (some clearly real: UL-110 → UL-76/UL-77, UL-115 → UL-164; some clearly not: UL-120 "если он сделан", UL-116 "по роадмапу"). Recommendation: link plain items only; the report lists the rest with suggested keys for the lead to add in the UI (≈ 2 clicks each).
-2. **"Blocked by" wording vs the BLOCKED status** — Recommendation: keep "Blocked by" (the lead's words), visually distinct from status tags; the planner's UI-SPEC decides the icon/colour.
-3. **Readiness column on the Cycles page too?** — D-10 says yes if the component is shared (it is). Recommendation: on, via the same rows.
-4. **Rights for ticket deletion** — any member can delete a ticket and so drop its links (no event). Same as ТЗ links; recommend documenting, not changing.
-5. **MCP `get_phase` rows** — cheap to add `ready`/`blocked_by`/`blocks_count` to its ticket rows (D-09 "planner decides, cheap only"); recommend yes for `get_phase`, no for `list_tickets`/`board`/`my_work` (token cost).
+1. **Prose and `;`-clause keys in the backfill** — What we know: 4 prose-item keys and 13 keys after `;` (some clearly real: UL-110 → UL-76/UL-77, UL-115 → UL-164; some clearly not: UL-120 "если он сделан", UL-116 "по роадмапу"). Recommendation: link plain items only; the report lists the rest with suggested keys for the lead to add in the UI (≈ 2 clicks each). **RESOLVED: D-13, plan 09-03.**
+2. **"Blocked by" wording vs the BLOCKED status** — Recommendation: keep "Blocked by" (the lead's words), visually distinct from status tags; the planner's UI-SPEC decides the icon/colour. **RESOLVED: D-16, UI-SPEC.**
+3. **Readiness column on the Cycles page too?** — D-10 says yes if the component is shared (it is). Recommendation: on, via the same rows. **RESOLVED: D-17.**
+4. **Rights for ticket deletion** — any member can delete a ticket and so drop its links (no event). Same as ТЗ links; recommend documenting, not changing. **RESOLVED: D-20 (ADR 0027).**
+5. **MCP `get_phase` rows** — cheap to add `ready`/`blocked_by`/`blocks_count` to its ticket rows (D-09 "planner decides, cheap only"); recommend yes for `get_phase`, no for `list_tickets`/`board`/`my_work` (token cost). **RESOLVED: D-17.**
 
 ## Environment Availability
 
