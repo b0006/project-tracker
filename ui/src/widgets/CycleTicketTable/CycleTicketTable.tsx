@@ -5,6 +5,7 @@ import { MinusCircleOutlined, UndoOutlined } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
 import { TicketBadges, TicketKey, type TicketPriority, type TicketStatus } from '@/entities/Ticket'
 import { getRouteTicket } from '@/shared/const/router'
+import { DIFFICULTY_COLOR, difficultyOf } from '@/shared/lib/tickets/difficulty'
 import { PRIORITY_COLOR, STATUS_COLOR } from '@/shared/lib/tickets/display'
 import { useUsersById } from '@/shared/lib/tickets/useUsersById'
 import { UserAvatar } from '@/shared/ui/UserAvatar'
@@ -124,6 +125,15 @@ export const CycleTicketTable = ({ tickets, loading = false, planRemove, onToggl
       render: (_, t) => (
         <Tag color={PRIORITY_COLOR[t.priority as TicketPriority] ?? 'default'}>{t.priority}</Tag>
       ),
+    },
+    {
+      key: 'difficulty',
+      title: 'Difficulty',
+      width: 104,
+      render: (_, t) => {
+        const d = difficultyOf(t.labels)
+        return d ? <Tag color={DIFFICULTY_COLOR[d]}>{d}</Tag> : <Text type="secondary">—</Text>
+      },
     },
     {
       key: 'assignees',

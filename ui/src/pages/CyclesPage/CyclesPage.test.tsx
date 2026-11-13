@@ -196,7 +196,9 @@ describe('CyclesPage: this week, next week, unknown keys', () => {
     // TODO (URGENT, then LOW) → IN_PROGRESS → DONE.
     expect(keys).toEqual(['UL-9', 'UL-5', 'UL-7', 'UL-3'])
     const unassignedRow = screen.getAllByRole('row').find((r) => r.textContent?.includes('UL-9'))!
-    expect(within(unassignedRow).getByText('—')).toBeInTheDocument()
+    const headers = screen.getAllByRole('columnheader').map((h) => h.textContent)
+    const cells = within(unassignedRow).getAllByRole('cell')
+    expect(cells[headers.indexOf('Assignees')]).toHaveTextContent(/^—$/)
     expect(within(unassignedRow).getByRole('link', { name: 'Ticket 9' })).toHaveAttribute(
       'href',
       '/tickets/UL-9',

@@ -185,7 +185,7 @@ describe('PhasePage', () => {
       'href',
       '/tickets/UL-42',
     )
-    for (const col of ['Key', 'Title', 'Status', 'Priority', 'Assignees']) {
+    for (const col of ['Key', 'Title', 'Status', 'Priority', 'Difficulty', 'Assignees']) {
       expect(within(table).getByRole('columnheader', { name: col })).toBeInTheDocument()
     }
     expect(screen.getByText('1 / 3 done · 2 open tickets')).toBeInTheDocument()

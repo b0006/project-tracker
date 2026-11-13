@@ -9,6 +9,8 @@ export interface CycleTableTicket {
   status: string
   priority: string
   assignees: number[]
+  // Difficulty comes from the `size:*` label (shared/lib/tickets/difficulty).
+  labels?: string[]
   // Badge fields (optional: every ticket response carries them, but the table works without).
   cycle_key?: string | null
   added_mid_cycle?: boolean

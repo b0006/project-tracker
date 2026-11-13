@@ -82,18 +82,31 @@ describe('CycleTicketTable', () => {
     expect(within(rowOf('Ticket 3')).queryByText(/Mid-cycle|Carried/)).not.toBeInTheDocument()
   })
 
-  it('reserves 260px for Title: the table is 808px wide and scrolls on narrow screens', () => {
+  it('shows Difficulty from the size label after Priority, and a dash without one', () => {
+    renderTable({
+      tickets: [row(1, { labels: ['spec:login', 'size:M'] }), row(2, { labels: ['bug'] })],
+    })
+    const headers = screen.getAllByRole('columnheader').map((h) => h.textContent)
+    expect(headers.indexOf('Difficulty')).toBe(headers.indexOf('Priority') + 1)
+    const rowOf = (title: string) =>
+      screen.getByRole('link', { name: title }).closest('tr') as HTMLElement
+    expect(within(rowOf('Ticket 1')).getByText('M')).toHaveClass('ant-tag-blue')
+    const cells = within(rowOf('Ticket 2')).getAllByRole('cell')
+    expect(cells[headers.indexOf('Difficulty')]).toHaveTextContent('—')
+  })
+
+  it('reserves 260px for Title: the table is 912px wide and scrolls on narrow screens', () => {
     renderTable()
     const { table, cols, remainder } = geometry()
-    expect(table).toHaveStyle({ tableLayout: 'fixed', width: '808px' })
+    expect(table).toHaveStyle({ tableLayout: 'fixed', width: '912px' })
     expect(remainder).toBe(260)
     expect(cols[1].style.width).toBe('')
   })
 
-  it('in Plan mode the Remove column widens the table to 920px and Title still keeps 260px', () => {
+  it('in Plan mode the Remove column widens the table to 1024px and Title still keeps 260px', () => {
     renderTable({ onToggleRemove: vi.fn() })
     const { table, cols, remainder } = geometry()
-    expect(table).toHaveStyle({ tableLayout: 'fixed', width: '920px' })
+    expect(table).toHaveStyle({ tableLayout: 'fixed', width: '1024px' })
     expect(remainder).toBe(260)
     expect(cols[1].style.width).toBe('')
   })
