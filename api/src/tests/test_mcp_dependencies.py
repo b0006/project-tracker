@@ -325,6 +325,13 @@ async def test_get_phase_rows_carry_readiness(
     )
     assert "needs" not in low and "blocks" not in low  # rows stay short (D-17)
 
+    # WR-04: a closed dependant no longer counts.
+    as_user(lead)
+    await m.update_ticket(ticket=also, status="DONE")
+    as_user(member)
+    rows = {t["key"]: t for t in (await m.get_phase("5"))["tickets"]}
+    assert rows[format_ticket_key(need)]["blocks_count"] == 1
+
 
 async def test_history_shows_the_change_with_plain_keys(as_user, lead, pair):
     need, ticket = pair

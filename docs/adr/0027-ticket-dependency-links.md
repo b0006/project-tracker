@@ -21,7 +21,7 @@ deciders: Andrew (lead), Claude
 
 ## Decision
 - **Storage:** `ticket_links` (migration `0022_ticket_links`, create-table only): one row means "`ticket_id` needs `depends_on_id`". CHECK `ck_ticket_links_not_self`, both FKs to `tickets` with ON DELETE CASCADE. "Blocks" is the inverse and is never stored.
-- **Computed on read:** readiness (a ticket is ready when every ticket it needs is DONE or WONTFIX, or it needs none), blocks, the tree and the phase graph depths (`dependency_service`, `core/dep_graph`). A WONTFIX need counts as closed and shows a "won't fix" tag.
+- **Computed on read:** readiness (a ticket is ready when every ticket it needs is DONE or WONTFIX, or it needs none), blocks (the list names every ticket that needs it; `blocks_count`, the `Blocks n` tag, counts only the open ones), the tree and the phase graph depths (`dependency_service`, `core/dep_graph`). A WONTFIX need counts as closed and shows a "won't fix" tag.
 - **One write path in `ticket_service`:** `depends_on` (the whole list) on create, patch and bulk, and the single-link pair `PUT`/`DELETE /tickets/{ref}/dependencies/{dep_ref}` for the UI. Order on update: parse (422 `invalid_ticket_key`), compare sets (an equal set is never refused and writes nothing), rights, then self, cap, existence and loop.
 - **Rights:** `authz.ensure_dependency_change_allowed` lets only an active lead, a sub-lead and `SYSTEM` change the set (403 `forbidden`, nothing written). It sits where ADR 0026's check sits: after the adapter loaded the ticket, before any write or `ensure_current`; on create, before an id is taken.
 - **Codes:** 422 `dependency_self`, `dependency_cycle` (`path`), `too_many_dependencies`, `unknown_ticket_keys` (`keys`), `invalid_ticket_key`; 403 `forbidden`.

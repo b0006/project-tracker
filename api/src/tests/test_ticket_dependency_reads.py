@@ -371,6 +371,40 @@ async def test_the_phase_graph_lays_tickets_out_by_depth(
     }
 
 
+async def test_blocks_count_counts_only_open_dependants(
+    client: AsyncClient, lead_auth, member_auth
+):
+    """WR-04: `Blocks n` names work still held up, so a DONE or WONTFIX dependant is not counted
+    on REST rows, the phase graph or MCP get_phase; the Blocks list still names every one."""
+    phase_id = await _phase(client, lead_auth, "6")
+    needed = await _ticket(client, lead_auth, "Needed")
+    done = await _ticket(client, lead_auth, "Done dependant")
+    dropped = await _ticket(client, lead_auth, "Dropped dependant")
+    waiting = await _ticket(client, lead_auth, "Open dependant")
+    await _into_phase(phase_id, needed, done, waiting)
+    for dependant in (done, dropped, waiting):
+        await _needs(client, lead_auth, dependant, needed)
+    await _status(client, lead_auth, done, "DONE")
+    await _status(client, lead_auth, dropped, "WONTFIX")
+
+    body = await _get(client, member_auth, needed)
+    assert body["readiness"]["blocks_count"] == 1
+    assert [b["id"] for b in body["dependencies"]["blocks"]] == [waiting, done, dropped]
+
+    r = await client.get(f"{BASE}/phases/6", headers=member_auth)
+    rows = {row["key"]: row["readiness"] for row in r.json()["tickets"]}
+    assert rows[f"UL-{needed}"]["blocks_count"] == 1
+    r = await client.get(f"{BASE}/phases/6/graph", headers=member_auth)
+    graph = {t["key"]: t["readiness"] for t in r.json()["tickets"]}
+    assert graph[f"UL-{needed}"]["blocks_count"] == 1
+
+    await _status(client, lead_auth, waiting, "DONE")
+    assert (await _get(client, member_auth, needed))["readiness"]["blocks_count"] == 0
+    r = await client.get(f"{BASE}/phases/6/graph", headers=member_auth)
+    graph = {t["key"]: t["readiness"] for t in r.json()["tickets"]}
+    assert graph[f"UL-{needed}"]["blocks_count"] == 0
+
+
 async def test_the_phase_graph_refuses_a_bad_or_unknown_number(
     client: AsyncClient, lead_auth, member_auth
 ):

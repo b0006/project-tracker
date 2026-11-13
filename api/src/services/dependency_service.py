@@ -34,7 +34,9 @@ from ..models import Ticket, TicketLink
 
 @dataclass(frozen=True)
 class RowDeps:
-    """A row's dependency summary: the needs' keys (by id), readiness, and how many need it."""
+    """A row's dependency summary: the needs' keys (by id), readiness, and `blocks_count`, how
+    many open tickets (not DONE or WONTFIX) need it, so `Blocks n` names only work still held up
+    (WR-04). The ticket page's Blocks list still names every ticket that needs it."""
 
     depends_on: list[str] = field(default_factory=list)
     ready: bool = True
@@ -91,12 +93,16 @@ async def row_summaries(db: AsyncSession, ticket_ids: Sequence[int]) -> dict[int
         )
     ).all():
         needs.setdefault(ticket_id, []).append((dep_id, status))
-    blocks: dict[int, int] = {
+    blocks: dict[int, int] = {  # open dependants only (WR-04)
         dep_id: count
         for dep_id, count in (
             await db.execute(
                 select(TicketLink.depends_on_id, func.count())
-                .where(TicketLink.depends_on_id.in_(ids))
+                .join(Ticket, Ticket.id == TicketLink.ticket_id)
+                .where(
+                    TicketLink.depends_on_id.in_(ids),
+                    Ticket.status.notin_(CLOSED_STATUSES),
+                )
                 .group_by(TicketLink.depends_on_id)
             )
         ).all()
@@ -309,7 +315,8 @@ async def phase_graph(db: AsyncSession, *, tickets: list[Ticket]) -> PhaseGraphV
     blocks_count: dict[int, int] = {}
     for ticket_id, dep_id in links:
         needs.setdefault(ticket_id, []).append(dep_id)
-        blocks_count[dep_id] = blocks_count.get(dep_id, 0) + 1
+        if status[ticket_id] not in CLOSED_STATUSES:  # open dependants only (WR-04)
+            blocks_count[dep_id] = blocks_count.get(dep_id, 0) + 1
     for lst in needs.values():
         lst.sort()
 

@@ -8875,7 +8875,7 @@
         "type": "object"
       },
       "TicketReadiness": {
-        "description": "Whether a ticket can start (Phase 9 D-02, D-17): `ready` when every ticket it needs is\nDONE or WONTFIX (or it needs none); `blocked_by` the open needs' keys by id; `blocks_count`\nhow many tickets need it. Computed on read, never stored.",
+        "description": "Whether a ticket can start (Phase 9 D-02, D-17): `ready` when every ticket it needs is\nDONE or WONTFIX (or it needs none); `blocked_by` the open needs' keys by id; `blocks_count`\nhow many open tickets (not DONE or WONTFIX) need it. Computed on read, never stored.",
         "properties": {
           "blocked_by": {
             "default": [],

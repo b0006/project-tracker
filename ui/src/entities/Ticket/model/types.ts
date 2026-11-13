@@ -59,7 +59,7 @@ export interface Ticket {
 export interface TicketReadiness {
   ready?: boolean          // no open need
   blocked_by?: string[]    // the open needs' keys, in key order
-  blocks_count?: number    // how many open tickets need this one
+  blocks_count?: number    // how many open tickets (not DONE or WONTFIX) need this one
 }
 
 // One linked ticket in the Needs or Blocks list (D-17). Mirrors the generated `DependencyRef`.

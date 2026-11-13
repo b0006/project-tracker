@@ -107,8 +107,8 @@ async def get_phase(phase: PhaseNumInput) -> dict[str, Any]:
     updated_at, the cycle badges `cycle`, `added_mid_cycle` and `carry_count`, `pr` (the PR
     summary `{count, state, review, ci}`, or null without a driving PR), url and `phase`, plus
     the readiness of Phase 9 (D-17): `ready` (every ticket it needs is DONE or WONTFIX, or it
-    needs none), `blocked_by` (the keys of its open needs) and `blocks_count` (how many tickets
-    need it)). Open a ticket with get_ticket(key) to see what it needs and blocks.
+    needs none), `blocked_by` (the keys of its open needs) and `blocks_count` (how many open
+    tickets need it)). Open a ticket with get_ticket(key) to see what it needs and blocks.
 
     - phase: the phase number as a string, like "5", "5.2" or "999.4" (never a JSON number:
       5.2 is refused). A malformed number is `invalid_phase_num`, an unknown one `not_found`.

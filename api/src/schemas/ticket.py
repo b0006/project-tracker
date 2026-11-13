@@ -246,7 +246,7 @@ class TicketTzItem(BaseModel):
 class TicketReadiness(BaseModel):
     """Whether a ticket can start (Phase 9 D-02, D-17): `ready` when every ticket it needs is
     DONE or WONTFIX (or it needs none); `blocked_by` the open needs' keys by id; `blocks_count`
-    how many tickets need it. Computed on read, never stored."""
+    how many open tickets (not DONE or WONTFIX) need it. Computed on read, never stored."""
 
     ready: bool = True
     blocked_by: list[str] = []
