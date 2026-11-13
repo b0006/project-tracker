@@ -62,19 +62,19 @@ describe('DependencyTree (Phase 9 D-03, UI-SPEC P13, Contract 3)', () => {
     })
   })
 
-  it('expands level 1, marks the repeat (see above), gives it no expander and explains it once', () => {
+  it('expands level 1, marks the repeat (shown elsewhere), gives it no expander and explains it once', () => {
     render(<Host data={DAG} />)
     expect(screen.getByRole('tree')).toBeInTheDocument()
     // Level 1 expanded: both UL-4 rows show, UL-2 (level 3) does not yet.
     expect(screen.getAllByText('UL-4')).toHaveLength(2)
     expect(screen.queryByText('UL-2')).not.toBeInTheDocument()
-    const seeAbove = screen.getByText('(see above)')
+    const seeAbove = screen.getByText('(shown elsewhere)')
     const repeatRow = seeAbove.closest('.ant-tree-treenode') as HTMLElement
     expect(within(repeatRow).getByText('UL-4')).toBeInTheDocument()
     expect(repeatRow.querySelector('.ant-tree-switcher-noop')).not.toBeNull()
     expect(
       screen.getAllByText(
-        'Tickets marked (see above) appear earlier in the tree; their own links are shown there.',
+        'Tickets marked (shown elsewhere) are shown in full elsewhere in this tree, with their own links.',
       ),
     ).toHaveLength(1)
   })
@@ -108,7 +108,16 @@ describe('DependencyTree (Phase 9 D-03, UI-SPEC P13, Contract 3)', () => {
         'Showing the first 200 tickets, up to 30 levels deep. Open a ticket in the tree to see the rest from there.',
       ),
     ).toBeInTheDocument()
-    expect(screen.queryByText(/appear earlier in the tree/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/shown in full elsewhere/)).not.toBeInTheDocument()
+  })
+
+  it("the truncation notice names the answer's own caps (IN-01)", () => {
+    render(<Host data={tree([node(7)], { truncated: true, max_nodes: 50, max_depth: 4 })} />)
+    expect(
+      screen.getByText(
+        'Showing the first 50 tickets, up to 4 levels deep. Open a ticket in the tree to see the rest from there.',
+      ),
+    ).toBeInTheDocument()
   })
 
   it('an empty direction shows its line and no tree', () => {

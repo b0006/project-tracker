@@ -61,7 +61,7 @@ export const DependencyTree = ({ tree, direction, expandedKeys, onExpand }: Prop
       {node.status === 'WONTFIX' && <WontFixTag />}
       {node.repeat && (
         <Text type="secondary" style={{ ...small, whiteSpace: 'nowrap' }}>
-          (see above)
+          (shown elsewhere)
         </Text>
       )}
     </Flex>
@@ -88,14 +88,15 @@ export const DependencyTree = ({ tree, direction, expandedKeys, onExpand }: Prop
       </div>
       {hasRepeat(tree.nodes) && (
         <Text type="secondary" style={small}>
-          Tickets marked (see above) appear earlier in the tree; their own links are shown there.
+          Tickets marked (shown elsewhere) are shown in full elsewhere in this tree, with their own
+          links.
         </Text>
       )}
       {tree.truncated && (
         <Text type="secondary" style={small}>
           <InfoCircleOutlined aria-hidden />{' '}
-          Showing the first 200 tickets, up to 30 levels deep. Open a ticket in the tree to see the rest
-          from there.
+          Showing the first {tree.max_nodes} tickets, up to {tree.max_depth} levels deep. Open a ticket
+          in the tree to see the rest from there.
         </Text>
       )}
     </Flex>
