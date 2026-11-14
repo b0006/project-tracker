@@ -283,6 +283,64 @@ async def test_a_failure_keeps_the_last_good_page_and_records_the_code(
     assert run.error == f"DbSchemaRefreshError: {code}"
 
 
+async def test_an_uncoded_failure_is_internal_error_and_spends_the_request(
+    monkeypatch, fake: FakeGitHub, client: AsyncClient, lead_auth
+):
+    """Review WR-01: a failure with no code (a lock, a renderer bug) still marks the request
+    handled, so a later push or Resync asks again and the Resync button is not stuck."""
+    before = await good_run(monkeypatch, fake)
+    fake.commit(SHA2)
+
+    def broken_render(*_args, **_kwargs):
+        raise RuntimeError("renderer bug")
+
+    monkeypatch.setattr(schema_doc, "render", broken_render)
+    await request_refresh(LATER)
+    outcomes = await run_due(LATER, only_schema=True, monkeypatch=monkeypatch)
+    assert [(o.period_key, o.status) for o in outcomes] == [("r:1", "failed")]
+    assert await page_facts() == before
+    st = await schema_state()
+    assert st is not None
+    assert (st.outcome, st.error, st.checked_at) == ("error", "internal_error", LATER)
+    assert st.handled_seq == st.request_seq == 1
+    run = (await schema_runs())[-1]
+    assert run.error is not None and run.error.startswith("RuntimeError")
+
+    # Nothing is pending, so the lead's status shows the code and a new Resync asks again.
+    r = await client.get("/api/v1/github/status", headers=lead_auth)
+    assert r.status_code == 200, r.text
+    block = r.json()["db_schema"]
+    assert (block["pending"], block["outcome"], block["error"]) == (
+        False,
+        "error",
+        "internal_error",
+    )
+    await set_requested_at(NOW - timedelta(days=1))  # past the 30 s floor, whatever the clock
+    r = await client.post(RESYNC, headers=lead_auth)
+    assert r.status_code == 202, r.text
+    assert r.json()["pending"] is True
+    assert await seqs() == (2, 1)
+
+
+async def test_an_uncoded_failure_that_cannot_be_recorded_still_raises_the_original(
+    monkeypatch, fake: FakeGitHub
+):
+    """If even the error record fails, the run fails with the original exception (retried)."""
+
+    def broken_render(*_args, **_kwargs):
+        raise RuntimeError("renderer bug")
+
+    async def locked(*_args, **_kwargs):
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(schema_doc, "render", broken_render)
+    monkeypatch.setattr(db_schema_service, "record_error", locked)
+    outcomes = await run_due(only_schema=True, monkeypatch=monkeypatch)
+    assert [(o.period_key, o.status) for o in outcomes] == [("n:2026-11-11", "failed")]
+    run = (await schema_runs())[-1]
+    assert run.error == "RuntimeError: renderer bug"
+
+
 async def test_a_team_page_at_the_path_is_page_path_taken_and_stays(monkeypatch, fake):
     async with SessionLocal() as db:
         page = DocPage(

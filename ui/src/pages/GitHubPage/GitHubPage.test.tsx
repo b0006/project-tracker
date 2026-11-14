@@ -712,6 +712,7 @@ describe('GitHubPage: Status card', () => {
       ['github_unavailable', 'GitHub could not be reached'],
       ['github_token_rejected', 'GitHub refused the server token'],
       ['page_path_taken', 'another page already uses generated/db-schema'],
+      ['internal_error', 'the check hit an unexpected error; see the worker logs'],
     ])('says the last check failed for %s in words, in the error color', async (code, words) => {
       serveStatus({ db_schema: { ...DB_SCHEMA_OK, outcome: 'error', error: code } })
       renderPage()

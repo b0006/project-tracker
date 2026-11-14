@@ -142,6 +142,7 @@ const SCHEMA_ERROR_WORDS: Record<NonNullable<DbSchemaStatus['error']>, string> =
   github_unavailable: 'GitHub could not be reached',
   github_token_rejected: 'GitHub refused the server token',
   page_path_taken: 'another page already uses generated/db-schema',
+  internal_error: 'the check hit an unexpected error; see the worker logs',
 }
 
 /** "with <path> at <short sha> (<commit time>)", or less when the last good check had no commit

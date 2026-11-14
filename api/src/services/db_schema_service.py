@@ -55,6 +55,8 @@ ERROR_CODES = (
     "github_token_rejected",
     "github_unavailable",
     "page_path_taken",
+    # A failure with no code of its own (a lock, a bug): recorded so the request is spent (WR-01).
+    "internal_error",
 )
 
 Outcome = Literal["updated", "unchanged"]
@@ -280,7 +282,7 @@ async def record_error(db: AsyncSession, *, plan: CheckPlan, code: str, now: dat
     commit facts stay as they are; the request is handled (the nightly run tries again). Only
     flushes."""
     if code not in ERROR_CODES:
-        code = "github_unavailable"
+        code = "internal_error"
     st = await state(db)
     st.checked_at = now
     st.outcome = "error"

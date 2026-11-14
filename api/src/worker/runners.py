@@ -753,7 +753,13 @@ async def refresh_db_schema(
     A failure never touches the page: a fresh short session records the code in
     `db_schema_state` (`record_error`), one warning line names the code, and
     `DbSchemaRefreshError(code)` is raised (its text is the code only), so the scheduled run is
-    `failed` without any GitHub text, URL or token. `Interrupted` (SIGTERM) propagates as is."""
+    `failed` without any GitHub text, URL or token. `Interrupted` (SIGTERM) propagates as is.
+
+    An unexpected exception (a lock, a bug in the renderer: no code of its own) is recorded as
+    `internal_error` and then re-raised as it is, so its traceback is logged. Recording it marks
+    the request handled (review WR-01): otherwise `handled_seq` would stay below `request_seq`,
+    later pushes and Resyncs would be dropped as "already pending" and the button would stay
+    disabled until a nightly check succeeded."""
     async with session_factory() as db:
         plan = await db_schema_service.begin_check(db)
         await db.commit()
@@ -764,12 +770,29 @@ async def refresh_db_schema(
     except Exception as exc:
         code = _db_schema_code(exc)
         if code is None:
+            await _record_uncoded_failure(session_factory, plan, now=now)
             raise
     async with session_factory() as db:
         await db_schema_service.record_error(db, plan=plan, code=code, now=now)
         await db.commit()
     log.warning("db schema check failed: %s", code)
     raise db_schema_service.DbSchemaRefreshError(code)
+
+
+async def _record_uncoded_failure(
+    session_factory: SessionFactory, plan: db_schema_service.CheckPlan, *, now: datetime
+) -> None:
+    """Record `internal_error` for a failure that has no code, so the request is spent. Best
+    effort: if even this write fails (the database is still locked), it is logged by class only
+    and the caller re-raises the original exception; the run's retry then tries again."""
+    try:
+        async with session_factory() as db:
+            await db_schema_service.record_error(db, plan=plan, code="internal_error", now=now)
+            await db.commit()
+    except Exception as record_exc:  # the original exception is the one to raise
+        log.warning("db schema check: could not record the failure: %s", type(record_exc).__name__)
+    else:
+        log.warning("db schema check failed: internal_error")
 
 
 async def _check_db_schema(

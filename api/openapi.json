@@ -1365,7 +1365,7 @@
         "type": "object"
       },
       "DbSchemaStatus": {
-        "description": "The database schema page (Phase 11, D-07, D-16), also the answer of\n`POST /github/schema/resync`. `enabled` is whether `DB_SCHEMA_REPO` is set; `repo`, `path`\nand `branch` are the configured public names (null while off; `branch` null = the\nrepository's default branch); `page_path` is the Docs page it writes. `pending` is a check\nasked for (by a push or a Resync) that the worker has not run yet; `requested_at` is the last\nrequest. The last check: `checked_at`, `outcome` and, for `error`, one of seven codes; the\ncommit of the last good check (`commit_sha`, `commit_at`) and its time (`ok_at`). Never a\ntoken, a URL or GitHub's text.",
+        "description": "The database schema page (Phase 11, D-07, D-16), also the answer of\n`POST /github/schema/resync`. `enabled` is whether `DB_SCHEMA_REPO` is set; `repo`, `path`\nand `branch` are the configured public names (null while off; `branch` null = the\nrepository's default branch); `page_path` is the Docs page it writes. `pending` is a check\nasked for (by a push or a Resync) that the worker has not run yet; `requested_at` is the last\nrequest. The last check: `checked_at`, `outcome` and, for `error`, one of eight codes; the\ncommit of the last good check (`commit_sha`, `commit_at`) and its time (`ok_at`). Never a\ntoken, a URL or GitHub's text.",
         "properties": {
           "branch": {
             "anyOf": [
@@ -1427,7 +1427,8 @@
                   "github_rate_limited",
                   "github_token_rejected",
                   "github_unavailable",
-                  "page_path_taken"
+                  "page_path_taken",
+                  "internal_error"
                 ],
                 "type": "string"
               },
