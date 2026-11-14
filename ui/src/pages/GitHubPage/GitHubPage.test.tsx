@@ -708,7 +708,10 @@ describe('GitHubPage: Status card', () => {
       ['schema_not_found', 'the schema file was not found on the branch'],
       ['schema_too_large', 'the schema file is over 512 KB'],
       ['schema_not_text', 'the schema file is not UTF-8 text'],
-      ['github_rate_limited', "GitHub's rate limit is used up; it tries again tonight"],
+      [
+        'github_rate_limited',
+        "GitHub's rate limit is used up; the next push, Resync or nightly check tries again",
+      ],
       ['github_unavailable', 'GitHub could not be reached'],
       ['github_token_rejected', 'GitHub refused the server token'],
       ['page_path_taken', 'another page already uses generated/db-schema'],

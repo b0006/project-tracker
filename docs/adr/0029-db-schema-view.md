@@ -91,7 +91,7 @@ deciders: Andrew (lead), Claude
 - `doc_pages` is now a table that a migration has rebuilt while other tables reference it. Any later rebuild must repeat the same three checks and the migration test (`_docs/MIGRATIONS.md`).
 - Safari before 17.4 cannot run mermaid 12's code and sees the code block with the "could not be loaded" line.
 - Multi-file Prisma schemas (a `prisma/schema/` folder) are not supported. The configured path then answers 404 and records `schema_not_found`.
-- Without `GITHUB_TOKEN` the checks share GitHub's anonymous quota of 60 requests an hour per IP with nothing else. Coalesced requests, skipping the fetch when the commit is unchanged and the 30 s Resync floor keep it to a few a day. A shared IP can still run out, which records `github_rate_limited` until the hour resets.
+- Without `GITHUB_TOKEN` the checks share GitHub's anonymous quota of 60 requests an hour per IP with nothing else. Coalesced requests, skipping the fetch when the commit is unchanged and the 30 s Resync floor keep it to a few a day. A shared IP can still run out, which records `github_rate_limited` until the hour resets. A rate-limited run is not retried 60 s later (that would spend more of the same hour's quota); the next push, Resync or nightly check tries again.
 - The UI's contract test (`mermaid.contract.test.ts`) parses the generator's goldens from `api/src/tests/fixtures/prisma/`. A change that touches only the generator and its goldens does not run the CI `ui` job, so run `npm --prefix ui test -- mermaid.contract` locally after any generator change.
 - The bundle grows by the lazy mermaid chunks, and only pages with a diagram load them.
 

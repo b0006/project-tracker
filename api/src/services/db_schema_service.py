@@ -61,6 +61,11 @@ ERROR_CODES = (
     "internal_error",
 )
 
+# Codes whose scheduled run is not retried 60 s later (review IN-03): a retry inside the same
+# rate-limit hour only spends more of the anonymous quota. The next push, Resync or nightly
+# period tries again.
+NO_RETRY_CODES = frozenset({"github_rate_limited"})
+
 Outcome = Literal["updated", "unchanged"]
 
 # The lead's Resync floor (D-16): with nothing pending, a new request this soon after the last one

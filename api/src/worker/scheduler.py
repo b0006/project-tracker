@@ -11,7 +11,9 @@ new transaction as `failed` with `attempts + 1` and a sanitised, truncated error
 (`errors.describe_error`, the inbox's rule: no SQL parameters, no payload text). A `failed` row is
 re-claimed no sooner than `RETRY_AFTER` after it *finished* (`finished_at` is the real end of the
 run, `_finished_at`, never the tick's start) and only while `attempts < MAX_ATTEMPTS`, so a
-broken job runs at most three times per period.
+broken job runs at most three times per period. A `db_schema_refresh` run that hit GitHub's rate
+limit (`db_schema_service.NO_RETRY_CODES`) is not retried at all: its period's attempts are used
+up, and the next push, Resync or nightly period tries again.
 
 A network job (D-22, D-23) must never hold the database while it waits on GitHub, so it claims
 differently: the claim writes the row as `running` and commits; the job then runs with no session
@@ -528,7 +530,17 @@ async def _finish_network(
     now: datetime,
     *,
     error: str | None,
+    final: bool = False,
 ) -> None:
+    """Mark the claimed row `done` or `failed`. A `final` failure also uses up the period's
+    attempts, so it is never retried (a rate limit: a retry would only spend more quota)."""
+    values: dict[str, Any] = {
+        "status": "failed" if error else "done",
+        "finished_at": now,
+        "error": error,
+    }
+    if final:
+        values["attempts"] = MAX_ATTEMPTS
     async with session_factory() as db:
         await db.execute(
             update(ScheduledRun)
@@ -537,7 +549,7 @@ async def _finish_network(
                 ScheduledRun.period_key == period_key,
                 ScheduledRun.status == "running",
             )
-            .values(status="failed" if error else "done", finished_at=now, error=error)
+            .values(**values)
             .execution_options(synchronize_session=False)
         )
         await db.commit()
@@ -584,15 +596,21 @@ async def _run_network_job(
     except Exception as exc:
         # GitHub errors carry a code and a status only, never a token, header or body.
         error = describe_error(exc)
+        final = False
         if isinstance(exc, Interrupted):
             # SIGTERM: `failed`, so the next worker retries after RETRY_AFTER (one attempt used).
             log.info("job %s interrupted for %s: the worker is stopping", job.name, period_key)
         elif isinstance(exc, db_schema_service.DbSchemaRefreshError):
             # A coded failure the runner already logged: no traceback (it would only repeat it).
             log.info("job %s failed for %s (%s)", job.name, period_key, exc.code)
+            # Review IN-03: a retry 60 s later falls in the same rate-limit hour and only spends
+            # more of the anonymous quota. The next push, Resync or nightly period tries again.
+            final = exc.code in db_schema_service.NO_RETRY_CODES
         else:
             log.exception("job %s failed for %s", job.name, period_key)
-        await _finish_network(session_factory, job.name, period_key, _finished_at(now), error=error)
+        await _finish_network(
+            session_factory, job.name, period_key, _finished_at(now), error=error, final=final
+        )
         return RunOutcome(job=job.name, period_key=period_key, status="failed", error=error)
     await _finish_network(session_factory, job.name, period_key, _finished_at(now), error=None)
     _log_done(job, period_key)

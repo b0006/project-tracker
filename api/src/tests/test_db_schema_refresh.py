@@ -406,6 +406,38 @@ async def test_a_first_run_that_fails_leaves_no_page(monkeypatch, fake: FakeGitH
     )
 
 
+async def test_a_rate_limited_nightly_run_is_not_retried_but_other_failures_are(
+    monkeypatch, fake: FakeGitHub
+):
+    """Review IN-03: a rate limit spends the period (no retry 60 s later inside the same hour);
+    a 5xx is still retried. The next push or Resync asks again."""
+    fake.answer("commits", status=429, json={})
+    outcomes = await run_due(only_schema=True, monkeypatch=monkeypatch)
+    assert [(o.period_key, o.status) for o in outcomes] == [("n:2026-11-11", "failed")]
+    run = (await schema_runs())[-1]
+    assert run.attempts == scheduler.MAX_ATTEMPTS
+    fake.reset()
+    retry_at = NOW + scheduler.RETRY_AFTER + timedelta(minutes=1)
+    assert await run_due(retry_at, only_schema=True, monkeypatch=monkeypatch) == []
+    assert fake.requests == []
+
+    # A push afterwards is a new request, so it runs (and here succeeds).
+    await request_refresh(retry_at)
+    outcomes = await run_due(retry_at, only_schema=True, monkeypatch=monkeypatch)
+    assert [(o.period_key, o.status) for o in outcomes] == [("r:1", "done")]
+
+
+async def test_a_5xx_nightly_run_is_retried(monkeypatch, fake: FakeGitHub):
+    fake.answer("commits", status=500, json={})
+    outcomes = await run_due(only_schema=True, monkeypatch=monkeypatch)
+    assert [o.status for o in outcomes] == ["failed"]
+    assert (await schema_runs())[-1].attempts == 1
+    fake.reset()
+    retry_at = NOW + scheduler.RETRY_AFTER + timedelta(minutes=1)
+    outcomes = await run_due(retry_at, only_schema=True, monkeypatch=monkeypatch)
+    assert [(o.period_key, o.status) for o in outcomes] == [("n:2026-11-11", "done")]
+
+
 async def test_the_token_travels_only_in_the_header_and_never_reaches_a_log(
     monkeypatch, fake: FakeGitHub, caplog
 ):

@@ -330,7 +330,7 @@ It prints the outcome or the code only, never the token, a URL or GitHub's text.
 | `schema_not_found` | No such repo, branch or file (a schema folder lands here too) | Check `DB_SCHEMA_REPO`, `DB_SCHEMA_BRANCH` and `DB_SCHEMA_PATH` against the repository; fix the env and recreate the worker. |
 | `schema_too_large` | The file is over 512 KB | Nothing on the box; the page keeps its last version. Raise it with the product team if the schema really grew that large. |
 | `schema_not_text` | Not a file, or not UTF-8 text | Check that the path names the `.prisma` file itself. |
-| `github_rate_limited` | GitHub's quota is used up (anonymous: 60 an hour per IP) | Wait for the next hour or the nightly check; set `GITHUB_TOKEN` if it repeats. |
+| `github_rate_limited` | GitHub's quota is used up (anonymous: 60 an hour per IP) | The run is not retried (a retry inside the same hour would only spend more quota). The next push, a Resync after the hour or the nightly check tries again; set `GITHUB_TOKEN` if it repeats. |
 | `github_token_rejected` | GitHub refused `GITHUB_TOKEN` (401) or refused access (403) | Rotate the token ("Optional `GITHUB_TOKEN`" above), or remove the line to read anonymously; anonymous and still 403: check the repository is still public. |
 | `github_unavailable` | GitHub answered 5xx, timed out or could not be reached | Nothing; the next push, the nightly check or a Resync tries again. |
 | `page_path_taken` | A team or repo page already sits at `generated/db-schema` | Should not happen (the root is reserved); look at the page in Docs and tell the maintainer. The generator never overwrites it. |
