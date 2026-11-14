@@ -726,6 +726,20 @@ describe('GitHubPage: Status card', () => {
       expect(dbSchemaLine().textContent).not.toContain(code)
     })
 
+    it('words a refused request as anonymous, not the server token, when no token is set', async () => {
+      serveStatus({
+        token_configured: false,
+        db_schema: { ...DB_SCHEMA_OK, outcome: 'error', error: 'github_token_rejected' },
+      })
+      renderPage()
+      expect(
+        await screen.findByText(
+          'DB schema page: the last check failed (GitHub refused the anonymous request, likely a rate limit or blocked access). The page keeps its last good version.',
+        ),
+      ).toBeInTheDocument()
+      expect(dbSchemaLine().textContent).not.toContain('server token')
+    })
+
     it('asks for a check with one click, says it is queued and refetches the status', async () => {
       serve()
       renderPage()

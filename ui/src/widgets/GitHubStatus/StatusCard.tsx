@@ -146,6 +146,16 @@ const SCHEMA_ERROR_WORDS: Record<NonNullable<DbSchemaStatus['error']>, string> =
   internal_error: 'the check hit an unexpected error; see the worker logs',
 }
 
+/** Without GITHUB_TOKEN the check is anonymous, so a 403 is GitHub refusing the anonymous request
+ * (a secondary rate limit or blocked access), never "the server token" (review IN-01). */
+const ANONYMOUS_REFUSED = 'GitHub refused the anonymous request, likely a rate limit or blocked access'
+
+const schemaErrorWords = (code: DbSchemaStatus['error'], tokenConfigured: boolean): string => {
+  if (!code) return 'GitHub could not be reached'
+  if (code === 'github_token_rejected' && !tokenConfigured) return ANONYMOUS_REFUSED
+  return SCHEMA_ERROR_WORDS[code]
+}
+
 /** "with <path> at <short sha> (<commit time>)", or less when the last good check had no commit
  * (the dev CLI's local file). */
 const schemaSource = (s: DbSchemaStatus): string => {
@@ -161,7 +171,13 @@ const schemaSource = (s: DbSchemaStatus): string => {
  * page keeps its last good version). The row wraps, so at 320 px the button drops below the
  * words instead of scrolling sideways.
  */
-const DbSchemaLine = ({ schema }: { schema: DbSchemaStatus }) => {
+const DbSchemaLine = ({
+  schema,
+  tokenConfigured,
+}: {
+  schema: DbSchemaStatus
+  tokenConfigured: boolean
+}) => {
   const { token } = theme.useToken()
   let color: string = token.colorTextSecondary
   let words: ReactNode
@@ -171,7 +187,7 @@ const DbSchemaLine = ({ schema }: { schema: DbSchemaStatus }) => {
     words = 'DB schema page: checking for changes…'
   } else if (schema.outcome === 'error') {
     color = token.colorError
-    const why = schema.error ? SCHEMA_ERROR_WORDS[schema.error] : 'GitHub could not be reached'
+    const why = schemaErrorWords(schema.error, tokenConfigured)
     words = `DB schema page: the last check failed (${why}). The page keeps its last good version.`
   } else if (schema.outcome && schema.checked_at) {
     color = token.colorSuccess
@@ -293,7 +309,7 @@ const Lines = ({ status }: { status: GithubStatusResponse }) => {
       )}
       <EmailLine email={status.email} />
       <TelegramLine telegram={status.telegram} />
-      <DbSchemaLine schema={status.db_schema} />
+      <DbSchemaLine schema={status.db_schema} tokenConfigured={status.token_configured} />
     </Flex>
   )
 }
