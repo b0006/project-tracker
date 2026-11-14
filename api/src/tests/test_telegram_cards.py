@@ -112,6 +112,39 @@ def test_safe_leaves_no_ascii_at_sign():
     assert "@" not in safe("@@a @ b@")
 
 
+@pytest.mark.parametrize(
+    "hidden",
+    [
+        "\u061c",  # ARABIC LETTER MARK (bidi)
+        "\u200b",  # ZERO WIDTH SPACE
+        "\u2060",  # WORD JOINER
+        "\u2061",
+        "\u2062",
+        "\u2063",
+        "\u2064",  # INVISIBLE PLUS
+        "\ufeff",  # BOM / ZERO WIDTH NO-BREAK SPACE
+        "\ufff9",  # INTERLINEAR ANNOTATION ANCHOR
+        "\ufffb",  # INTERLINEAR ANNOTATION TERMINATOR
+    ],
+)
+def test_safe_drops_the_hidden_characters_the_meeting_title_rule_refuses(hidden: str):
+    """Review IN-01: the same hidden set as `meeting_service._TITLE_HIDDEN`, so two titles never
+    look alike and no mark reorders a line; an `@` behind one is still neutralised."""
+    assert safe(f"UL{hidden}-1 a{hidden}b {hidden}@ivan") == f"UL-1 ab {AT}ivan"
+
+
+def test_safe_keeps_the_zero_width_joiner_and_non_joiner():
+    joined = "\N{WOMAN}\u200d\N{PERSONAL COMPUTER}"  # an emoji sequence needs the joiner
+    assert safe(f"{joined} a\u200cb") == f"{joined} a\u200cb"
+
+
+def test_safe_drops_every_character_of_the_meeting_title_deny_list():
+    from src.services.meeting_service import _TITLE_HIDDEN
+
+    for ch in _TITLE_HIDDEN:
+        assert safe(f"a{ch}b") == "ab", hex(ord(ch))
+
+
 # ── size_of (mirrors ui/src/shared/lib/tickets/difficulty.ts) ────────────────
 
 

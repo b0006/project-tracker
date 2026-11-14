@@ -6,7 +6,8 @@ Answers are plain text: no parse mode, so nothing is escaped and no markup can b
 every people-written string (a ticket title, a display name) goes through `safe`, so a title like
 "ask @ivan" never pings anyone and "run /stop" never becomes a tappable command (D-24): `@` turns
 into the full-width at sign (U+FF20), a `/` that starts a word into the full-width solidus
-(U+FF0F), control and bidi characters are dropped and whitespace is folded. The bot's own copy (keys, statuses, usage and
+(U+FF0F), control, bidi and hidden format characters are dropped (the zero-width joiner and
+non-joiner stay) and whitespace is folded. The bot's own copy (keys, statuses, usage and
 help lines) is not passed through `safe`.
 
 Lengths are measured in UTF-16 code units (`telegram_format.u16`) against the budget the caller
@@ -73,9 +74,17 @@ CI_WORDS = {"pending": "CI running", "success": "CI passing", "failure": "CI fai
 FULLWIDTH_AT = "\N{FULLWIDTH COMMERCIAL AT}"
 FULLWIDTH_SLASH = "\N{FULLWIDTH SOLIDUS}"
 
-# C0 and C1 controls (but the ASCII whitespace `\t\n\v\f\r`, folded below) and the bidi
-# controls: LRM, RLM, the embeddings and overrides U+202A..U+202E, the isolates U+2066..U+2069.
-_CONTROLS = re.compile("[\x00-\x08\x0e-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]")
+# C0 and C1 controls (but the ASCII whitespace `\t\n\v\f\r`, folded below), the bidi
+# controls (the Arabic letter mark U+061C, LRM, RLM, the embeddings and overrides
+# U+202A..U+202E, the isolates U+2066..U+2069) and the hidden format characters: the zero-width
+# space U+200B, the word joiner and invisible operators U+2060..U+2064, the BOM U+FEFF and the
+# interlinear annotation marks U+FFF9..U+FFFB. The same set the meeting-title rule refuses
+# (`meeting_service._TITLE_HIDDEN`, review IN-01); the zero-width joiner and non-joiner
+# (U+200C, U+200D) stay, as there, since emoji and some scripts need them.
+_CONTROLS = re.compile(
+    "[\x00-\x08\x0e-\x1f\x7f-\x9f\u061c\u200b\u200e\u200f\u202a-\u202e"
+    "\u2060-\u2064\u2066-\u2069\ufeff\ufff9-\ufffb]"
+)
 # A `/` that starts a word (not after a word character or another `/`) followed by what a bot
 # command name starts with.
 _COMMAND_SLASH = re.compile(r"(?<![\w/])/(?=[A-Za-z0-9_])")
