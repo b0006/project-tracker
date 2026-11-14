@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { slugify } from '@/shared/lib/docAnchor'
 import {
   __resetMermaidForTests,
   __setMermaidImporterForTests,
@@ -96,10 +97,20 @@ describe('loadMermaid', () => {
 })
 
 describe('nextDiagramId', () => {
-  it('counts up from mmd-1 and restarts after a reset', () => {
-    expect(nextDiagramId()).toBe('mmd-1')
-    expect(nextDiagramId()).toBe('mmd-2')
+  it('counts up from mermaidSvg-1 and restarts after a reset', () => {
+    expect(nextDiagramId()).toBe('mermaidSvg-1')
+    expect(nextDiagramId()).toBe('mermaidSvg-2')
     __resetMermaidForTests()
-    expect(nextDiagramId()).toBe('mmd-1')
+    expect(nextDiagramId()).toBe('mermaidSvg-1')
+  })
+
+  it('is never a heading slug, nor are the d/i ids mermaid also removes (WR-02)', () => {
+    for (let n = 0; n < 5; n += 1) {
+      const id = nextDiagramId()
+      for (const removed of [id, `d${id}`, `i${id}`]) {
+        expect(slugify(removed)).not.toBe(removed)
+        expect(removed).not.toBe(removed.toLowerCase())
+      }
+    }
   })
 })

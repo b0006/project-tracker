@@ -127,9 +127,14 @@ export const loadMermaid = async (dark: boolean): Promise<Mermaid> => {
   return mermaid
 }
 
-/** A page-unique id for `mermaid.render` (`mmd-<n>`); mermaid selects it as a CSS `#id`, which
- * React's generated ids would break. */
-export const nextDiagramId = (): string => `mmd-${++counter}`
+/**
+ * A page-unique id for `mermaid.render` (`mermaidSvg-<n>`); mermaid selects it as a CSS `#id`,
+ * which React's generated ids would break. Before drawing, mermaid removes any element in the
+ * whole document whose id is this id, `d<id>` or `i<id>`, so the id must never equal a Docs
+ * heading anchor (review WR-02): slugs are lower-case, so the upper-case `S` keeps all three
+ * out of the slugger's reach.
+ */
+export const nextDiagramId = (): string => `mermaidSvg-${++counter}`
 
 /** Tests only: replace the dynamic import (a rejecting one simulates a failed chunk load). */
 export const __setMermaidImporterForTests = (fn: Importer): void => {

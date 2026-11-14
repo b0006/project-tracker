@@ -68,8 +68,25 @@ describe('MermaidBlock', () => {
     expect(screen.getByRole('img', { name: 'Diagram' })).toContainElement(svg)
     expect(mermaidMock.render).toHaveBeenCalledTimes(1)
     const [id, source] = mermaidMock.render.mock.calls[0]
-    expect(id).toMatch(/^mmd-\d+$/)
+    expect(id).toMatch(/^mermaidSvg-\d+$/)
     expect(source).toBe(ER_TEXT)
+  })
+
+  it('never removes a heading whose anchor looks like a diagram id (WR-02)', async () => {
+    // What mermaid.render does first: drop every element in the document with the id it is
+    // given, `d` + id and `i` + id (removeExistingElements).
+    mermaidMock.render.mockImplementation(async (id: string) => {
+      for (const gone of [id, `d${id}`, `i${id}`]) document.getElementById(gone)?.remove()
+      return svgOf('mmd')
+    })
+    const { container, unmount } = renderDocs(
+      `# mmd 1\n\n## dmmd 1\n\n## mermaidsvg 1\n\n## dmermaidsvg 1\n\n${ER}`,
+    )
+    await screen.findByTestId('mmd')
+    for (const id of ['mmd-1', 'dmmd-1', 'mermaidsvg-1', 'dmermaidsvg-1']) {
+      expect(container.querySelector(`[id="${id}"]`)).not.toBeNull()
+    }
+    expect(() => unmount()).not.toThrow()
   })
 
   it('initialises mermaid strictly, on dagre and the classic look, in the light theme', async () => {
@@ -207,7 +224,7 @@ describe('MermaidBlock live preview', () => {
     await waitFor(() => expect(screen.getAllByTestId('mmd')).toHaveLength(2))
     const ids = mermaidMock.render.mock.calls.map(([id]) => id)
     expect(ids).toHaveLength(2)
-    ids.forEach((id) => expect(id).toMatch(/^mmd-\d+$/))
+    ids.forEach((id) => expect(id).toMatch(/^mermaidSvg-\d+$/))
     expect(new Set(ids).size).toBe(2)
   })
 })
