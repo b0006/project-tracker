@@ -44,6 +44,7 @@ DOT = " · "
 READY_MARK = "\N{CHECK MARK}"
 WAITING_MARK = "\N{BALLOT X}"
 STUCK_MARK = "\N{WARNING SIGN}"
+# The carry mark of the week part: "Week 2026-W46 (carried ×2)".  # noqa: RUF003
 TIMES = "\N{MULTIPLICATION SIGN}"
 
 USAGE_T = "Usage: /t UL-123 (up to 3 tickets, e.g. /t UL-12 UL-15)"
