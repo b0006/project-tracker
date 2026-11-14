@@ -33,9 +33,13 @@ The poll sub-step (long polling, never a webhook, D-14):
    is logged as a WARNING at most hourly and makes the next tick clear the webhook again;
 5. one session applies the batch and stores the new offset (`telegram_service.apply_updates`)
    and commits: the bindings and the offset are one transaction (Pitfall 9);
-6. after the commit, with no session open, the batch's query intents are answered
-   (`telegram_queries.compute`, Phase 10, ADR 0028): one short session of their own that commits
-   and closes before any send;
+6. after the commit, with no session open, the batch's query intents join the in-memory per-chat
+   queue (`telegram_queries.admit`, D-18), and the questions due now are taken from it
+   (`take_due`: one per chat, none for a chat that gets a reply in step 7, spaced per chat, at
+   most `MAX_ANSWERS_PER_TICK`) and answered (`telegram_queries.compute`, Phase 10, ADR 0028) in
+   one short session of their own that commits and closes before any send. This runs on every
+   poll, also after a 409 or an empty batch, so a follow-up question waiting in its chat's queue
+   is answered on a later tick even when nothing new arrives;
 7. then at most `MAX_REPLIES_PER_TICK` replies and at most `telegram_queries.MAX_ANSWERS_PER_TICK`
    answers go out with `sendMessage`, best effort (their outcome is ignored), checking `stop`
    between them, all inside `REPLY_BUDGET_SECONDS` (3 s) so slow replies never starve the
@@ -194,25 +198,29 @@ async def _poll(
     got = await _call_until(client, deadline, "getUpdates", payload, read_timeout=POLL_TIMEOUT + 10)
     if got is None:
         return
+    applied = telegram_service.ApplyResult(replies=[], intents=[])
     if got.outcome == "conflict":
         # Another poller or a webhook took the updates (F7, F26): bind nothing, keep the offset,
-        # and clear the webhook again before the next poll (Pitfall 6).
+        # and clear the webhook again before the next poll (Pitfall 6). The questions already
+        # waiting are still served below.
         _log_conflict(now)
         _webhook_cleared = False
-        return
-    if got.outcome != "ok" or not isinstance(got.result, list) or not got.result:
-        return
-    async with session_factory() as db:  # [one txn] every binding and the new offset
-        applied = await telegram_service.apply_updates(db, got.result, now=now)
-        await db.commit()
-    # [own txn, closed before any send] the answers to the batch's query commands (ADR 0028)
-    answers = await telegram_queries.compute(
-        session_factory, applied.intents, now=now, deadline=deadline
+    elif got.outcome == "ok" and isinstance(got.result, list) and got.result:
+        async with session_factory() as db:  # [one txn] every binding and the new offset
+            applied = await telegram_service.apply_updates(db, got.result, now=now)
+            await db.commit()
+    replies = applied.replies[:MAX_REPLIES_PER_TICK]
+    # [no txn] the waiting questions (D-07, D-18): this batch's join the per-chat queue, and the
+    # ones due now are taken, one per chat, none for a chat that gets a reply this tick
+    telegram_queries.admit(applied.intents)
+    due = telegram_queries.take_due(
+        busy={r.chat_id for r in replies}, cap=telegram_queries.MAX_ANSWERS_PER_TICK
     )
+    # [own txn, closed before any send] their answers (ADR 0028); no session when none is due
+    answers = await telegram_queries.compute(session_factory, due, now=now, deadline=deadline)
     # [no txn] best-effort replies after the commit (D-14), inside their own small budget so
     # a slow Telegram cannot spend the fan-out's and the sender's time on them (core IN-05):
     # confirmations first, then the answers, then the help texts
-    replies = applied.replies[:MAX_REPLIES_PER_TICK]
     ordered = [
         *(r for r in replies if r.rank > telegram_service.RANK_HELP),
         *answers,

@@ -215,7 +215,9 @@ async def test_a_failing_answers_session_never_stops_the_batch(ticket_key, monke
     assert "no batch" not in caplog.text
 
 
-async def test_at_most_five_answers_per_tick(ticket_key):
+async def test_the_team_chat_gets_one_answer_per_tick(ticket_key):
+    """D-07, D-18: the rest wait in the chat's queue (`test_telegram_query_limits.py`); the
+    tick-wide cap of `MAX_ANSWERS_PER_TICK` is shared by all chats."""
     await bind_team_chat()
     api = FakeBotApi()
     api.updates = [
@@ -224,7 +226,9 @@ async def test_at_most_five_answers_per_tick(ticket_key):
 
     assert (await tick(api)).ok is True
 
-    assert len(api.sent_to(TEAM_CHAT)) == telegram_queries.MAX_ANSWERS_PER_TICK == 5
+    (body,) = api.sent_to(TEAM_CHAT)
+    assert body["reply_parameters"]["message_id"] == 90
+    assert telegram_queries.MAX_ANSWERS_PER_TICK == 5
     assert await _offset() == 97
 
 
