@@ -233,6 +233,7 @@ async def _truncate(_init_db):
             "outbound_telegram",  # Phase 6: the Telegram outbox, tokens and state, before users
             "telegram_link_tokens",
             "telegram_state",
+            "db_schema_state",  # Phase 11: the schema refresh state (one row, no FK)
             # Phase 5.4: the lead's WIP settings, history and overrides, before users (FKs).
             "team_settings_changes",
             "team_settings_overrides",

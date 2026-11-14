@@ -7,6 +7,7 @@ from .base import Base
 from .comment import Comment
 from .cycle import Cycle, CycleTicket
 from .daily import DailyPost, DailyPostTicket
+from .db_schema import DbSchemaState
 from .doc import DocComment, DocPage, DocPageVersion, DocSection
 from .event import ActivityEvent
 from .github import GithubDelivery, GithubUnmappedAccount, TicketGitLink
@@ -48,6 +49,7 @@ __all__ = [
     "CycleTicket",
     "DailyPost",
     "DailyPostTicket",
+    "DbSchemaState",
     "DocComment",
     "DocPage",
     "DocPageVersion",
