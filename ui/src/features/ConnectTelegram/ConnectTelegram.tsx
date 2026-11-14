@@ -40,6 +40,8 @@ export const WAIT_POLL_MS = 3000
 export const WAIT_WINDOW_MS = 120_000
 
 const SAVE_FAILED = "Couldn't save. Check your connection and try again."
+/** Phase 10 (D-16, ADR 0028): the bot answers questions; static copy, shown while Telegram is on. */
+const COMMAND_HINT = 'In the team chat: /t UL-123, /who, /week… — /help for all.'
 
 /** The one-time deep link, held in component state only (UI-SPEC "Secrets in the browser"). */
 interface DeepLink {
@@ -475,7 +477,16 @@ export const ConnectTelegram = () => {
   return (
     <>
       {live}
-      {body}
+      {me?.enabled ? (
+        <Flex vertical gap={16}>
+          {body}
+          <Text type="secondary" style={{ fontSize: token.fontSizeSM, overflowWrap: 'anywhere' }}>
+            {COMMAND_HINT}
+          </Text>
+        </Flex>
+      ) : (
+        body
+      )}
     </>
   )
 }
