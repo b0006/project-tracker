@@ -35,6 +35,7 @@ from ..models import Ticket, User
 from ..schemas.github import PrSummary
 from . import (
     cycle_service,
+    daily_service,
     dependency_service,
     github_service,
     roadmap_service,
@@ -197,6 +198,75 @@ async def _who(db: AsyncSession, intent: QueryIntent, batch: Batch) -> str | Non
     )
 
 
+def _names_of(users: list[User]) -> tuple[str, ...]:
+    return tuple(sorted((u.name for u in users), key=str.casefold))
+
+
+async def _stuck(db: AsyncSession, intent: QueryIntent, batch: Batch) -> str | None:
+    """`/stuck` (D-11): the Team page's stuck list, with the age and the daily blocker reasons."""
+    status = await batch.team_status(db)
+    lines = []
+    for row in status.stuck:
+        blocker = row.daily_blocker if "daily_blocker" in row.reasons else None
+        lines.append(
+            telegram_cards.StuckLine(
+                ref=telegram_cards.TicketRef(key=row.key, title=row.title, status=row.status),
+                days=row.stuck_days if "age" in row.reasons else None,
+                blocker_by=blocker.user_name if blocker is not None else None,
+                blocker_day=blocker.day.isoformat() if blocker is not None else None,
+                assignees=_names_of(row.assignees),
+            )
+        )
+    return telegram_cards.render_stuck(
+        lines, link=f"{batch.base_url}/team", budget=settings.TELEGRAM_TEXT_BUDGET
+    )
+
+
+async def _review(db: AsyncSession, intent: QueryIntent, batch: Batch) -> str | None:
+    """`/review` (D-11): the review queue against its limit and the PRs waiting for a review."""
+    status = await batch.team_status(db)
+    queue = status.wip.review
+    view = telegram_cards.ReviewView(
+        count=queue.count,
+        limit=queue.limit,
+        full=queue.full,
+        over=queue.over,
+        prs=tuple(
+            telegram_cards.PrRow(
+                keys=pr.ticket_keys,
+                title=pr.title,
+                author=pr.author.name or pr.author.login,
+                review=pr.review_state,
+                ci=pr.ci_state,
+            )
+            for pr in status.prs_waiting_review
+        ),
+    )
+    return telegram_cards.render_review(
+        view, link=f"{batch.base_url}/team", budget=settings.TELEGRAM_TEXT_BUDGET
+    )
+
+
+async def _daily(db: AsyncSession, intent: QueryIntent, batch: Batch) -> str | None:
+    """`/daily` (D-04): today in TEAM_TZ. Only the names, whether each posted, and the Blocker
+    texts leave this function: never a post's Progress or Help."""
+    day = await daily_service.day_view(db, day=None, now=batch.now)
+    view = telegram_cards.DailyView(
+        day=day.day.isoformat(),
+        posted=day.posted,
+        expected=day.expected,
+        missing=tuple(p.user.name for p in day.people if p.post is None),
+        blockers=tuple(
+            (p.user.name, p.post.blocker)
+            for p in day.people
+            if p.post is not None and p.post.blocker.strip()
+        ),
+    )
+    return telegram_cards.render_daily(
+        view, link=f"{batch.base_url}/daily", budget=settings.TELEGRAM_TEXT_BUDGET
+    )
+
+
 async def _help(db: AsyncSession, intent: QueryIntent, batch: Batch) -> str | None:
     """`/help` (D-11): the command list for the asking chat."""
     return telegram_cards.help_text(intent.scope, batch.bot_username)
@@ -205,6 +275,9 @@ async def _help(db: AsyncSession, intent: QueryIntent, batch: Batch) -> str | No
 HANDLERS: dict[str, Handler] = {
     "t": _ticket_card,
     "who": _who,
+    "stuck": _stuck,
+    "review": _review,
+    "daily": _daily,
     "help": _help,
 }
 

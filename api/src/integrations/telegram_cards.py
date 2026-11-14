@@ -383,3 +383,117 @@ def render_who(week_key: str, people: Sequence[PersonLine], *, link: str, budget
         link=link,
         budget=budget,
     )
+
+
+# A daily's Blocker in `/daily`, in characters at most (D-04).
+BLOCKER_MAX = 120
+# The "Not posted yet" names line of `/daily`, in characters at most.
+MISSING_MAX = 600
+
+
+@dataclass(frozen=True)
+class StuckLine:
+    """One row of `/stuck` (`team_status.stuck`): `days` only when stuck by age, the daily
+    blocker's author and day (`YYYY-MM-DD`) when named in one."""
+
+    ref: TicketRef
+    days: int | None = None
+    blocker_by: str | None = None
+    blocker_day: str | None = None
+    assignees: tuple[str, ...] = ()
+
+
+def _stuck_row(line: StuckLine) -> str:
+    parts = [short(line.ref), line.ref.status]
+    if line.days is not None:
+        parts.append("stuck " + _plural(line.days, "day"))
+    if line.blocker_by is not None:
+        parts.append(f"daily blocker ({safe(line.blocker_by)}, {line.blocker_day})")
+    parts.append(_names(line.assignees))
+    return DOT.join(parts)
+
+
+def render_stuck(lines: Sequence[StuckLine], *, link: str, budget: int) -> str:
+    """`/stuck` (D-11): the Team page's stuck list in its order, with the days and the reasons."""
+    if not lines:
+        return empty_answer("Nothing is stuck.", link)
+    return fit_lines(
+        "Stuck tickets", [_stuck_row(x) for x in lines], cap=LIST_CAP, link=link, budget=budget
+    )
+
+
+@dataclass(frozen=True)
+class PrRow:
+    """A PR waiting for review: its ticket keys, title, author (name, else the login) and the
+    review and CI states. Never the PR number, repo or URL."""
+
+    keys: tuple[str, ...]
+    title: str | None
+    author: str | None
+    review: str
+    ci: str
+
+
+@dataclass(frozen=True)
+class ReviewView:
+    """The team's review queue (`team_status.wip.review`) and `prs_waiting_review`."""
+
+    count: int
+    limit: int
+    full: bool
+    over: bool
+    prs: tuple[PrRow, ...] = ()
+
+
+def _review_row(pr: PrRow) -> str:
+    title = cut_words(safe(pr.title), TITLE_IN_LIST) if pr.title and pr.title.strip() else ""
+    parts = [
+        ", ".join(pr.keys),
+        title or "(no title)",
+        safe(pr.author) if pr.author else "unknown author",
+    ]
+    if pr.review in REVIEW_WORDS:
+        parts.append(REVIEW_WORDS[pr.review])
+    if pr.ci in CI_WORDS:
+        parts.append(CI_WORDS[pr.ci])
+    return DOT.join(parts)
+
+
+def render_review(view: ReviewView, *, link: str, budget: int) -> str:
+    """`/review` (D-11): the queue against its limit, as the Team page words it, then the PRs."""
+    header = f"Review queue: {view.count} of {view.limit}"
+    if view.over:
+        header += f"{DOT}over the limit"
+    elif view.full:
+        header += f"{DOT}full"
+    if not view.prs:
+        return f"{header}\nNo PRs waiting for review.\n{link}"
+    return fit_lines(
+        header, [_review_row(pr) for pr in view.prs], cap=LIST_CAP, link=link, budget=budget
+    )
+
+
+@dataclass(frozen=True)
+class DailyView:
+    """Today's daily (D-04): the team's posted of expected, who has not posted and each
+    non-empty Blocker as `(name, text)`. Never the Progress or Help text."""
+
+    day: str
+    posted: int
+    expected: int
+    missing: tuple[str, ...] = ()
+    blockers: tuple[tuple[str, str], ...] = ()
+
+
+def render_daily(view: DailyView, *, link: str, budget: int) -> str:
+    """`/daily` (D-04): one cut line per Blocker, under a "Blockers:" heading when any."""
+    header = [f"Daily{DOT}{view.day}{DOT}posted {view.posted} of {view.expected}"]
+    if view.missing:
+        names = ", ".join(safe(n) for n in view.missing)
+        header.append("Not posted yet: " + cut_words(names, MISSING_MAX))
+    rows = tuple(
+        f"{safe(name)}: {cut_words(safe(text), BLOCKER_MAX)}" for name, text in view.blockers
+    )
+    return fit_sections(
+        "\n".join(header), [Section("Blockers:", rows)], cap=LIST_CAP, link=link, budget=budget
+    )

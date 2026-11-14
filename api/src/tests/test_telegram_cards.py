@@ -10,19 +10,27 @@ from __future__ import annotations
 import pytest
 
 from src.integrations.telegram_cards import (
+    BLOCKER_MAX,
     CARD_TITLE_MAX,
     LIST_CAP,
     MORE_REFS,
     TITLE_IN_LIST,
     CardView,
+    DailyView,
     PersonLine,
     PrLine,
+    PrRow,
+    ReviewView,
     Section,
+    StuckLine,
     TicketRef,
     fit_lines,
     fit_sections,
     not_found,
     render_cards,
+    render_daily,
+    render_review,
+    render_stuck,
     render_who,
     safe,
     short,
@@ -376,3 +384,102 @@ def test_render_who_stays_within_the_budget_with_emoji_titles():
     text = render_who("2026-W46", people, link=LIST_LINK, budget=BUDGET)
     assert u16(text) <= BUDGET
     assert text.split("\n")[-1].startswith("…and ")
+
+
+def test_render_stuck_rows_and_reasons():
+    lines = [
+        StuckLine(_ref(5, "Old"), days=4, assignees=("Alice",)),
+        StuckLine(_ref(6, "One"), days=1, assignees=("Alice", "Bob")),
+        StuckLine(
+            _ref(7, "Named", "TODO"), blocker_by="Bob @x", blocker_day="2026-11-11", assignees=()
+        ),
+        StuckLine(_ref(8, "Both"), days=5, blocker_by="Bob", blocker_day="2026-11-10"),
+    ]
+    text = render_stuck(lines, link=LIST_LINK, budget=BUDGET)
+    assert text.split("\n") == [
+        "Stuck tickets",
+        "UL-5 Old · IN_PROGRESS · stuck 4 days · Alice",
+        "UL-6 One · IN_PROGRESS · stuck 1 day · Alice, Bob",
+        f"UL-7 Named · TODO · daily blocker (Bob {AT}x, 2026-11-11) · Unassigned",
+        "UL-8 Both · IN_PROGRESS · stuck 5 days · daily blocker (Bob, 2026-11-10) · Unassigned",
+        LIST_LINK,
+    ]
+    assert render_stuck([], link=LIST_LINK, budget=BUDGET) == f"Nothing is stuck.\n{LIST_LINK}"
+
+
+def test_render_review_header_words_and_rows():
+    pr = PrRow(("UL-7", "UL-8"), "Fix @ops /deploy", "ivan-gh", "changes_requested", "pending")
+    view = ReviewView(count=3, limit=5, full=False, over=False, prs=(pr,))
+    assert render_review(view, link=LIST_LINK, budget=BUDGET).split("\n") == [
+        "Review queue: 3 of 5",
+        f"UL-7, UL-8 · Fix {AT}ops {SLASH}deploy · ivan-gh · changes requested · CI running",
+        LIST_LINK,
+    ]
+    bare = PrRow(("UL-9",), "  ", None, "none", "none")
+    view = ReviewView(count=5, limit=5, full=True, over=False, prs=(bare,))
+    assert render_review(view, link=LIST_LINK, budget=BUDGET).split("\n")[:2] == [
+        "Review queue: 5 of 5 · full",
+        "UL-9 · (no title) · unknown author",
+    ]
+
+
+def test_render_daily_cuts_blockers_and_skips_the_heading_without_any():
+    long = "waiting on @devops for UL-9 deploy access, see /stop " + "word " * 40
+    view = DailyView(
+        day="2026-11-10",
+        posted=2,
+        expected=3,
+        missing=("Carol @c",),
+        blockers=(("Alice", long),),
+    )
+    lines = render_daily(view, link=LIST_LINK, budget=BUDGET).split("\n")
+    assert lines[:3] == [
+        "Daily · 2026-11-10 · posted 2 of 3",
+        f"Not posted yet: Carol {AT}c",
+        "Blockers:",
+    ]
+    cut = lines[3].removeprefix("Alice: ")
+    assert cut.startswith(f"waiting on {AT}devops for UL-9 deploy access, see {SLASH}stop word")
+    assert len(cut) <= BLOCKER_MAX and cut.endswith("…")
+    assert lines[4] == LIST_LINK
+    quiet = DailyView(day="2026-11-10", posted=3, expected=3)
+    assert render_daily(quiet, link=LIST_LINK, budget=BUDGET) == (
+        f"Daily · 2026-11-10 · posted 3 of 3\n{LIST_LINK}"
+    )
+
+
+def _emoji(i: int) -> str:
+    return f"{EMOJI * 70} @x{i}"
+
+
+@pytest.mark.parametrize("which", ["stuck", "review", "daily"])
+def test_forty_emoji_rows_stay_within_the_budget(which: str):
+    if which == "stuck":
+        text = render_stuck(
+            [StuckLine(_ref(i, _emoji(i)), days=9, assignees=(_emoji(i),) * 3) for i in range(40)],
+            link=LIST_LINK,
+            budget=BUDGET,
+        )
+    elif which == "review":
+        prs = tuple(
+            PrRow((f"UL-{i}",), _emoji(i), _emoji(i), "review_required", "failure")
+            for i in range(40)
+        )
+        text = render_review(
+            ReviewView(count=40, limit=5, full=True, over=True, prs=prs),
+            link=LIST_LINK,
+            budget=BUDGET,
+        )
+    else:
+        view = DailyView(
+            day="2026-11-10",
+            posted=40,
+            expected=80,
+            missing=tuple(_emoji(i) for i in range(40)),
+            blockers=tuple((_emoji(i), _emoji(i) * 3) for i in range(40)),
+        )
+        text = render_daily(view, link=LIST_LINK, budget=BUDGET)
+    assert u16(text) <= BUDGET
+    last = text.split("\n")[-1]
+    assert last.startswith("…and ") and last.endswith(f" more → {LIST_LINK}")
+    assert "@" not in text
