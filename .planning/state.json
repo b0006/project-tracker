@@ -67,12 +67,17 @@
       "number": "9",
       "name": "Ticket Dependencies",
       "status": "complete"
+    },
+    {
+      "number": "10",
+      "name": "Telegram Bot Queries",
+      "status": "pending"
     }
   ],
   "next": {
-    "command": "/gsd-new-milestone",
-    "label": "Start a new milestone",
-    "reason": "All phases complete — start a new milestone"
+    "command": "/gsd-progress --next",
+    "label": "Advance to the next step (verify)",
+    "reason": "Phase 14 of 15 · 93% · ready to verify"
   },
-  "updated_at": "2026-11-14T05:23:05.015Z"
+  "updated_at": "2026-11-14T18:21:17.230Z"
 }
