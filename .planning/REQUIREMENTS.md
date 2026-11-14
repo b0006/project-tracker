@@ -196,7 +196,7 @@ Cross-cutting rule for every requirement:
 - [x] **BOTQ-03**: The ticket card (`/t`, up to 3 keys): key, title, status, area, size from the `size:*` label, assignees by name, phase, cycle and carry count, readiness and blocked_by with statuses, blocks count, PR summary and the ticket link; plain text, no parse mode, no body text, link previews off; an unknown key answers "not found".
 - [x] **BOTQ-04**: The team and plan answers reuse the existing read models (`team_query_service`, `cycle_service`, `dependency_service`, `roadmap_service`, `tz_service`, `meeting_service`, `search_service`): who does what, my work (linked sender only), the week by status with progress, free ready tickets, stuck, blocked, the review queue, today's daily, upcoming meetings (team-audience only and no call link in the group; the user's own visibility in private), phase, roadmap, ТЗ coverage, ticket search; no per-person counts, nothing lead-only; lists capped with "…and N more" and a link; each message within `TELEGRAM_TEXT_BUDGET`.
 - [x] **BOTQ-05**: Read-only and isolated: no tracker write, no Notification, no message text in logs; per-chat and per-user rate limits in the one worker (silent drop); a query failure is caught per update and never blocks the offset, the bind or the other sub-steps; the reply cap and budget still bound the tick; `setMyCommands` publishes the menu once per process and daily.
-- [ ] **BOTQ-06**: ADR 0028 (amending ADR 0023 D-18), `docs/ARCHITECTURE.md` (flow, rule), `CLAUDE.md`, `deploy/README.md` "Telegram", the Settings → Telegram hint and `CHANGELOG.md` describe the feature; full api and ui suites green locally.
+- [x] **BOTQ-06**: ADR 0028 (amending ADR 0023 D-18), `docs/ARCHITECTURE.md` (flow, rule), `CLAUDE.md`, `deploy/README.md` "Telegram", the Settings → Telegram hint and `CHANGELOG.md` describe the feature; full api and ui suites green locally.
 
 ### MCP & API
 
@@ -374,7 +374,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | BOTQ-03 | Phase 10 | Complete |
 | BOTQ-04 | Phase 10 | Complete |
 | BOTQ-05 | Phase 10 | Complete |
-| BOTQ-06 | Phase 10 | Pending |
+| BOTQ-06 | Phase 10 | Complete |
 | PLAT-01 | Phase 1 | Complete |
 | PLAT-02 | Phase 1 | Complete |
 | PLAT-03 | Phase 1 | Complete |
