@@ -62,3 +62,6 @@ The product team (planktonic monorepo, `ulbi-project-group-12/planktonic`, publi
 - **D-16: Resync and status.** `POST /github/schema/resync` (lead-only, `require_lead` first, 202; 409 `db_schema_off` when off) and a `schema` block on `GET /github/status` (last check time, commit, ok/error code); the `/github` Status card shows it with a Resync button. OpenAPI + codegen committed.
 - **D-17: CLI.** `db-schema-preview --file <path>` (prints the generated Markdown, no DB) and `db-schema-refresh` (runs the job once) for UAT while planktonic has no models.
 - **D-18: Caps.** 512 KB file cap checked before decoding; 50,000-character diagram cap; above ~45,000 characters the diagram drops field lists (entities and relations only) and says so.
+
+## Plan check (2026-11-14)
+1 blocker (research open questions not marked RESOLVED — fixed: each cites D-12..D-18), 1 warning (11-04, 11-05, 11-06 touch 15-19 files, mostly tests and generated contract files — accepted; 3 tasks each), 1 info (11-04/11-05 coupling through `schema_doc` — moot: `workflow.use_worktrees` is false, so plans run one at a time in plan order, 11-04 before 11-05; 11-05's executor re-runs 11-04's tests after changing the generator).

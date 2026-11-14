@@ -697,14 +697,16 @@ Dark detection must not import `app/` from `shared/ui`; derive it from the antd 
 | A7 | React `useId()` output is not a valid CSS id selector for mermaid | Anti-patterns | None if the counter is used anyway |
 | A8 | planktonic keeps a single-file schema at the configured path | Pitfall 11 | 404 → error shown, page kept |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
-1. **Page path.** CONTEXT suggests `planktonic/schema`; recommendation: a reserved root `generated/` with `generated/db-schema` (title "planktonic DB schema"), reserved in `check_team_path` like `REPO_ROOTS`. Alternative: `product/db-schema/generated` next to the draft (better discoverability, but only the exact path can be reserved). Planner picks; both are one constant.
-2. **Mermaid in tickets and comments too?** Recommendation: yes, one rule in `MdPre` for every mode (lazy, strict). Test one comment-mode case.
-3. **Env key names.** Recommendation: `DB_SCHEMA_REPO` (default `ulbi-project-group-12/planktonic`; empty = feature off), `DB_SCHEMA_BRANCH` (default empty = the repo's default branch), `DB_SCHEMA_PATH` (default `apps/api/prisma/schema.prisma`); validators like `GITHUB_HOOK_SCOPE` (`_REPO_RE`, a relative path of `[A-Za-z0-9._-]` segments, no `..`, ≤ 255; a branch through `_quote_ref` rules). Also update the `GITHUB_TOKEN` comment in config.py:204-208 ("Empty means the tracker never calls GitHub" stops being true).
-4. **Resync route shape.** Recommendation: its own route `POST /api/v1/github/schema/resync` → 202 with the schema status block (lead only; 409 `db_schema_off` when `DB_SCHEMA_REPO` is empty); the status block goes into `GET /github/status` as `schema {...}`. One OpenAPI change, one codegen.
-5. **A CLI helper.** Optional but useful for UAT while planktonic has no models: `python -m src.cli db-schema-preview --file <path>` (pure, prints Markdown, no DB) and `db-schema-refresh` (runs the runner once). Planner decides.
-6. **Caps.** File 512 KB (D-05) before decoding; diagram source 50,000 characters (mermaid default, D-06); generated body has no team-page cap (`DOC_BODY_MAX` 200,000 applies to team writes only) — consider refusing a generated body over ~1,000,000 characters as `schema_too_large`.
+All resolved in 11-CONTEXT.md D-12..D-18.
+
+1. RESOLVED (D-12): **Page path.** CONTEXT suggests `planktonic/schema`; recommendation: a reserved root `generated/` with `generated/db-schema` (title "planktonic DB schema"), reserved in `check_team_path` like `REPO_ROOTS`. Alternative: `product/db-schema/generated` next to the draft (better discoverability, but only the exact path can be reserved). Planner picks; both are one constant.
+2. RESOLVED (D-13): **Mermaid in tickets and comments too?** Recommendation: yes, one rule in `MdPre` for every mode (lazy, strict). Test one comment-mode case.
+3. RESOLVED (D-15): **Env key names.** Recommendation: `DB_SCHEMA_REPO` (default `ulbi-project-group-12/planktonic`; empty = feature off), `DB_SCHEMA_BRANCH` (default empty = the repo's default branch), `DB_SCHEMA_PATH` (default `apps/api/prisma/schema.prisma`); validators like `GITHUB_HOOK_SCOPE` (`_REPO_RE`, a relative path of `[A-Za-z0-9._-]` segments, no `..`, ≤ 255; a branch through `_quote_ref` rules). Also update the `GITHUB_TOKEN` comment in config.py:204-208 ("Empty means the tracker never calls GitHub" stops being true).
+4. RESOLVED (D-16): **Resync route shape.** Recommendation: its own route `POST /api/v1/github/schema/resync` → 202 with the schema status block (lead only; 409 `db_schema_off` when `DB_SCHEMA_REPO` is empty); the status block goes into `GET /github/status` as `schema {...}`. One OpenAPI change, one codegen.
+5. RESOLVED (D-17): **A CLI helper.** Optional but useful for UAT while planktonic has no models: `python -m src.cli db-schema-preview --file <path>` (pure, prints Markdown, no DB) and `db-schema-refresh` (runs the runner once). Planner decides.
+6. RESOLVED (D-18): **Caps.** File 512 KB (D-05) before decoding; diagram source 50,000 characters (mermaid default, D-06); generated body has no team-page cap (`DOC_BODY_MAX` 200,000 applies to team writes only) — consider refusing a generated body over ~1,000,000 characters as `schema_too_large`.
 
 ## Environment Availability
 
