@@ -620,3 +620,50 @@ async def test_a_missing_section_error_never_echoes_the_anchor(as_user, synced, 
         message = str(e.value)
         assert "(code: not_found)" in message
         assert "ignore" not in message.lower() and "set_user_role" not in message, message
+
+
+# ── Generated pages (Phase 11, 11-03: D-09, D-12) ────────────────────────────
+
+GENERATED_PATH = "generated/db-schema"
+GENERATED_BODY = "# Database schema (planktonic)\n\n## Diagram\n\nzebradiagram\n"
+
+
+@pytest.fixture
+async def generated_page(_truncate) -> None:
+    from datetime import UTC, datetime
+
+    async with SessionLocal() as db:
+        await docs_service.write_generated_page(
+            db,
+            path=GENERATED_PATH,
+            title="Database schema (planktonic)",
+            body_md=GENERATED_BODY,
+            source_ref="0123456789abcdef0123456789abcdef01234567",
+            now=datetime(2026, 11, 14, tzinfo=UTC),
+        )
+        await db.commit()
+
+
+async def test_list_and_get_doc_show_the_generated_page(as_user, generated_page, member):
+    as_user(member)
+    row = next(r for r in await m.list_docs() if r["path"] == GENERATED_PATH)
+    assert row["source"] == "generated" and row["visibility"] == "team"
+    assert row["url"] == f"{UI}/docs/{GENERATED_PATH}"
+    out = await m.get_doc(GENERATED_PATH)
+    assert out["source"] == "generated"
+    assert out["author"] == "Generator"
+    assert _wrapped(out["body"]) == GENERATED_BODY
+    assert _wrapped(out["title"]) == "Database schema (planktonic)"
+
+
+async def test_save_doc_refuses_the_generated_page_and_root(as_user, generated_page, lead):
+    as_user(lead)
+    for confirm in (False, True):
+        with pytest.raises(m.ToolError, match=re.escape("(code: doc_read_only)")) as e:
+            await m.save_doc(GENERATED_PATH, body_md="x", revision=1, confirm=confirm)
+        assert "generated" in str(e.value)
+        with pytest.raises(m.ToolError, match=re.escape("(code: invalid_doc_path)")):
+            await m.save_doc("generated/new-page", title="X", body_md="x", confirm=confirm)
+    page = await _page(GENERATED_PATH)
+    assert (page.current_version, page.revision) == (1, 1)
+    assert await _page("generated/new-page") is None

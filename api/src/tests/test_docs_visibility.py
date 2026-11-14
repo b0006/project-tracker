@@ -293,3 +293,109 @@ async def test_lead_only_history_stays_hidden_after_the_page_becomes_team(
         "Written while lead-only.",
         "Written after the switch.",
     ]
+
+
+# ── Phase 11: the generated page is team-visible everywhere and writable nowhere ─────────────
+
+GENERATED_PATH = "generated/db-schema"
+GENERATED_TITLE = "Database schema (planktonic)"
+GENERATED_WORD = "zebradiagram"
+GENERATED_BODY = f"# {GENERATED_TITLE}\n\n## Diagram\n\nThe {GENERATED_WORD} lives here.\n"
+
+
+@pytest.fixture
+async def generated(client, member, login) -> dict:
+    """The generated page (written by its one writer) and a member's ticket linking to it."""
+    from datetime import UTC, datetime
+
+    async with SessionLocal() as db:
+        await docs_service.write_generated_page(
+            db,
+            path=GENERATED_PATH,
+            title=GENERATED_TITLE,
+            body_md=GENERATED_BODY,
+            source_ref="0123456789abcdef0123456789abcdef01234567",
+            now=datetime(2026, 11, 14, tzinfo=UTC),
+        )
+        await db.commit()
+        view = await docs_service.get_page(
+            db, actor=await db.get(User, member.id), path=GENERATED_PATH
+        )
+        page_id = view.page.id
+    auth = await login(client, member.username)
+    r = await client.post(
+        f"{API}/tickets",
+        headers=auth,
+        json={
+            "title": "Schema question",
+            "area": "BACKEND",
+            "type": "TASK",
+            "body_md": f"See /docs/{GENERATED_PATH}#diagram first.",
+        },
+    )
+    assert r.status_code == 201, r.text
+    return {"page_id": page_id, "ticket": r.json()["key"], "auth": auth}
+
+
+async def test_generated_page_is_team_visible_and_read_only_everywhere(
+    client, generated, lead, member, login, as_user
+):
+    auth, pid = generated["auth"], generated["page_id"]
+
+    # ── REST reads, as a member ──
+    tree = (await _get(client, auth, "/docs/tree")).json()["pages"]
+    assert next(p for p in tree if p["path"] == GENERATED_PATH)["source"] == "generated"
+    page = await _get(client, auth, f"/docs/pages/by-path/{GENERATED_PATH}")
+    assert page.status_code == 200, page.text
+    assert page.json()["source"] == "generated" and page.json()["visibility"] == "team"
+    for suffix in ("/versions", "/versions/1", "/comments", "/linked-from"):
+        r = await _get(client, auth, f"/docs/pages/{pid}{suffix}")
+        assert r.status_code == 200, (suffix, r.text)
+    hits = (await _get(client, auth, f"/docs/search?q={GENERATED_WORD}")).json()["hits"]
+    assert [(h["path"], h["anchor"]) for h in hits] == [(GENERATED_PATH, "diagram")]
+    r = await client.post(
+        f"{API}/docs/pages/{pid}/comments", headers=auth, json={"body_md": "Looks right."}
+    )
+    assert r.status_code == 201, r.text
+    comments = (await _get(client, auth, f"/docs/pages/{pid}/comments")).json()["items"]
+    assert [c["body_md"] for c in comments] == ["Looks right."]
+    linked = (await _get(client, auth, f"/docs/pages/{pid}/linked-from")).json()["items"]
+    assert [t["key"] for t in linked] == [generated["ticket"]]
+    ticket = (await _get(client, auth, f"/tickets/{generated['ticket']}")).json()
+    assert ticket["doc_links"] == [
+        {
+            "path": GENERATED_PATH,
+            "anchor": "diagram",
+            "page_title": GENERATED_TITLE,
+            "section_heading": "Diagram",
+            "exists": True,
+        }
+    ]
+
+    # ── MCP reads, as a member ──
+    as_user(member)
+    assert GENERATED_PATH in {r["path"] for r in await m.list_docs()}
+    out = await m.get_doc(GENERATED_PATH, section="diagram")
+    assert GENERATED_WORD in _unwrap(out["section"]["text"])
+    assert out["author"] == "Generator" and out["source"] == "generated"
+    assert {r["path"] for r in await m.search(GENERATED_WORD, scope="docs")} == {GENERATED_PATH}
+
+    # ── Writes: a member is 403 before any read-only answer, a lead 409 ──
+    lead_auth = await login(client, lead.username)
+    put = {"revision": 1, "body_md": "x"}
+    r = await client.put(f"{API}/docs/pages/{pid}", headers=auth, json=put)
+    assert (r.status_code, r.json()["code"]) == (403, "forbidden"), r.text
+    r = await client.put(f"{API}/docs/pages/{pid}", headers=lead_auth, json=put)
+    assert (r.status_code, r.json()["code"]) == (409, "doc_read_only"), r.text
+    for action in ("archive", "unarchive"):
+        r = await client.post(f"{API}/docs/pages/{pid}/{action}", headers=auth)
+        assert (r.status_code, r.json()["code"]) == (403, "forbidden"), r.text
+        r = await client.post(f"{API}/docs/pages/{pid}/{action}", headers=lead_auth)
+        assert (r.status_code, r.json()["code"]) == (409, "doc_read_only"), r.text
+    for who in (member, lead):
+        as_user(who)
+        code = "forbidden" if who is member else "doc_read_only"
+        with pytest.raises(m.ToolError, match=rf"\(code: {code}\)"):
+            await m.save_doc(GENERATED_PATH, body_md="x", revision=1, confirm=True)
+    page = await _get(client, auth, f"/docs/pages/by-path/{GENERATED_PATH}")
+    assert (page.json()["version"], page.json()["revision"]) == (1, 1)

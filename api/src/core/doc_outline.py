@@ -217,6 +217,9 @@ REPO_ROOTS = ("conventions", "tracker", "guides")
 # Phase 11 (D-12): the root of the generated pages (the database schema page,
 # `generated/db-schema`), written only by `docs_service.write_generated_page`.
 GENERATED_ROOT = "generated"
+# Roots no team page may use: the repo docs and the generated pages (D-12). The UI mirrors the
+# list in `ui/src/shared/lib/docAnchor.ts`.
+RESERVED_ROOTS = (*REPO_ROOTS, GENERATED_ROOT)
 
 
 def is_valid_path(path: str) -> bool:

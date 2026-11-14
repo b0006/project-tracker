@@ -478,10 +478,15 @@ async def write_generated_page(
 
 
 async def rebuild_team_sections(db: AsyncSession) -> int:
-    """Rebuild the derived sections of every team page from its current version (the CLI runs
-    this after an outline-code change, Pitfall 6). Versions are never touched. Returns the
-    number of pages rebuilt."""
-    pages = (await db.execute(select(DocPage).where(DocPage.source == "team"))).scalars().all()
+    """Rebuild the derived sections of every team and generated page from its current version
+    (the docs_sync job and the docs-sync CLI run this, so an outline-code change re-derives their
+    anchors, Pitfall 6; repo pages are rebuilt by the sync itself). Versions are never touched.
+    Returns the number of pages rebuilt."""
+    pages = (
+        (await db.execute(select(DocPage).where(DocPage.source.in_(("team", GENERATED_SOURCE)))))
+        .scalars()
+        .all()
+    )
     for page in pages:
         version = await _current_version(db, page)
         await _rebuild_sections(db, page, version.body_md if version else "")
@@ -617,14 +622,20 @@ def _actor_id(actor: Actor) -> int | None:
     return None if isinstance(actor, SystemActor) else actor.id
 
 
+def _reserved_roots_text() -> str:
+    roots = [r + "/" for r in doc_outline.RESERVED_ROOTS]
+    return f"{', '.join(roots[:-1])} and {roots[-1]}"
+
+
 def check_team_path(path: str) -> None:
-    """A team page path: the D-03 path rule, and never under a repo root (a team page can never
-    impersonate a repo page). `project/`, `lead/`, `product/` and every other root are open."""
+    """A team page path: the D-03 path rule, and never under a reserved root (a team page can
+    never impersonate a repo or generated page, D-12). `project/`, `lead/`, `product/` and every
+    other root are open."""
     check_path(path)
-    if path.split("/", 1)[0] in doc_outline.REPO_ROOTS:
+    if path.split("/", 1)[0] in doc_outline.RESERVED_ROOTS:
         raise UnprocessableError(
             "invalid_doc_path",
-            f"The roots {', '.join(r + '/' for r in doc_outline.REPO_ROOTS)} hold the repo docs; "
+            f"The roots {_reserved_roots_text()} are reserved for repo and generated docs; "
             "pick another root, such as product/.",
         )
 
