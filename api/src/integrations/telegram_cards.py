@@ -27,6 +27,8 @@ The inputs are plain frozen dataclasses built by `telegram_query_service`, never
 - `render_who`, `render_stuck`, `render_review`, `render_daily`, `render_week`, `render_free`,
   `render_blocked`: the team answers (D-04, D-11), from the Team, Cycles and Daily pages' read
   models. No per-person count, score or ranking, and never a daily's Progress or Help text.
+- `render_meetings`: the coming meetings (D-11, D-23); the times arrive worded by the service, so
+  this module needs no zone rule. Never a call link, a doc or notes path, an RSVP or an id.
 - `help_text(scope, bot_username)`: the command list (`bot_commands.COMMANDS`). In the team chat
   the commands carry `@<bot>`, because with privacy mode on a group delivers a bare command only
   when this bot posted last; a linked private chat's list ends with how to disconnect.
@@ -601,6 +603,38 @@ def render_blocked(view: BlockedView, *, link: str, budget: int) -> str:
         f"Blocked and waiting{DOT}Week {view.week_key}",
         [Section("Blocked", blocked), Section("Waiting on other tickets", waiting)],
         cap=LIST_CAP,
+        link=link,
+        budget=budget,
+    )
+
+
+# ── Meetings (D-11, D-23) ────────────────────────────────────────────────────
+
+# Occurrences `/meetings` lists at most, and the days it looks ahead.
+MEETINGS_CAP = 10
+MEETINGS_DAYS = 7
+NO_MEETINGS = f"No meetings in the next {MEETINGS_DAYS} days."
+
+
+@dataclass(frozen=True)
+class MeetingRow:
+    """One coming occurrence: `when` is worded by the service (`core/meeting_time`), ready to
+    show; the title is people-written. Never a call link, a doc or notes path, an RSVP or an
+    id."""
+
+    when: str
+    title: str
+
+
+def render_meetings(rows: Sequence[MeetingRow], *, header: str, link: str, budget: int) -> str:
+    """`/meetings` (D-11): `<when> · <title>` per occurrence, in start order, at most
+    `MEETINGS_CAP`."""
+    if not rows:
+        return empty_answer(NO_MEETINGS, link)
+    return fit_lines(
+        header,
+        [f"{r.when}{DOT}{cut_words(safe(r.title), TITLE_IN_LIST)}" for r in rows],
+        cap=MEETINGS_CAP,
         link=link,
         budget=budget,
     )

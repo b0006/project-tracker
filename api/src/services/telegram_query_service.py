@@ -3,10 +3,12 @@
 The worker's poll records `telegram_service.QueryIntent`s in its transaction; after that commit
 `worker/telegram_queries.py` opens one short session per batch and asks this module for the
 answers. Everything here reads through the existing read models (`cycle_service`,
-`daily_service`, `dependency_service`, `github_service`, `roadmap_service`,
-`team_query_service`), so the bot says what the Team, Cycles, Daily and ticket pages say. It only flushes, never commits, never writes a
-tracker row (no `log_event`, no `notify_user`, no `ticket_service` call) and never imports the
-Telegram client. The team chat has no actor: no visibility rule is ever given `SYSTEM`.
+`daily_service`, `dependency_service`, `github_service`, `meeting_service`, `roadmap_service`,
+`team_query_service`), so the bot says what the Team, Cycles, Daily, Meetings and ticket pages
+say. It only flushes, never commits, never writes a tracker row (no `log_event`, no
+`notify_user`, no `ticket_service` call) and never imports the Telegram client. The team chat has
+no actor: no visibility rule is ever given `SYSTEM` (its meetings come from
+`meeting_service.team_upcoming`, team meetings only, D-23), and no handler reads a call link.
 
 - `open_batch(db, now=...)`: the per-batch context (the cached bot name, the link base and a memo
   for one `team_status` per batch).
@@ -21,14 +23,16 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..core import timezones
 from ..core.bot_commands import parse_refs
 from ..core.config import settings
 from ..core.enums import CLOSED_STATUSES
+from ..core.meeting_time import describe_for, format_when, zone_label
 from ..core.ticket_keys import format_ticket_key
 from ..integrations import telegram_cards
 from ..models import Ticket, User
@@ -38,6 +42,7 @@ from . import (
     daily_service,
     dependency_service,
     github_service,
+    meeting_service,
     roadmap_service,
     team_query_service,
     telegram_service,
@@ -101,6 +106,8 @@ async def still_allowed(db: AsyncSession, intent: QueryIntent) -> bool:
             return False
     return True
 
+
+DOT = telegram_cards.DOT
 
 Handler = Callable[[AsyncSession, QueryIntent, Batch], Awaitable[str | None]]
 
@@ -343,6 +350,57 @@ async def _blocked(db: AsyncSession, intent: QueryIntent, batch: Batch) -> str |
     )
 
 
+# The occurrences a meetings list shows: skipped and cancelled ones are not coming calls.
+_LISTED_MEETINGS = frozenset({"scheduled", "moved"})
+
+
+async def _meetings(db: AsyncSession, intent: QueryIntent, batch: Batch) -> str | None:
+    """`/meetings` (D-11, D-23): the next 7 days, at most 10 occurrences, never a call link.
+
+    The team chat reads `meeting_service.team_upcoming` (team meetings only, in TEAM_TZ): the
+    group has no actor and never gets `visible_clause(SYSTEM)`, so a 1:1 never reaches it, even
+    when its attendee asks. A linked private chat reads `list_occurrences` as its owner (what
+    their Meetings page shows), worded in their zone with the organizer's time when it differs."""
+    link = f"{batch.base_url}/meetings"
+    days = telegram_cards.MEETINGS_DAYS
+    rows: list[telegram_cards.MeetingRow]
+    if intent.scope == "team":
+        zone = settings.TEAM_TZ
+        rows = [
+            telegram_cards.MeetingRow(
+                when=f"{format_when(o.start, zone, now=batch.now)} {zone_label(zone, o.start)}",
+                title=o.title,
+            )
+            for o in await meeting_service.team_upcoming(
+                db, now=batch.now, days=days, limit=telegram_cards.MEETINGS_CAP
+            )
+        ]
+        header = f"Team meetings{DOT}next {days} days"
+    else:
+        user = await db.get(User, intent.user_id) if intent.user_id is not None else None
+        if user is None:
+            return None
+        zone = timezones.effective(user.timezone)[0]
+        views = await meeting_service.list_occurrences(
+            db,
+            actor=user,
+            from_raw=batch.now.isoformat(timespec="seconds"),
+            to_raw=(batch.now + timedelta(days=days)).isoformat(timespec="seconds"),
+            now=batch.now,
+        )
+        listed = [v for v in views if v.status in _LISTED_MEETINGS][: telegram_cards.MEETINGS_CAP]
+        rows = [
+            telegram_cards.MeetingRow(
+                when=describe_for(v.start, zone, v.tz, now=batch.now), title=v.title
+            )
+            for v in listed
+        ]
+        header = f"Your meetings{DOT}next {days} days"
+    return telegram_cards.render_meetings(
+        rows, header=header, link=link, budget=settings.TELEGRAM_TEXT_BUDGET
+    )
+
+
 async def _help(db: AsyncSession, intent: QueryIntent, batch: Batch) -> str | None:
     """`/help` (D-11): the command list for the asking chat."""
     return telegram_cards.help_text(intent.scope, batch.bot_username)
@@ -357,6 +415,7 @@ HANDLERS: dict[str, Handler] = {
     "week": _week,
     "free": _free,
     "blocked": _blocked,
+    "meetings": _meetings,
     "help": _help,
 }
 

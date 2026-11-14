@@ -25,6 +25,7 @@ from src.core.db import SessionLocal
 from src.models import Ticket, TicketGitLink, User
 from src.services import (
     cycle_service,
+    meeting_service,
     roadmap_service,
     team_query_service,
     telegram_query_service,
@@ -39,6 +40,7 @@ from .telegram_query_helpers import (
     ask,
     bind_team_chat,
     fresh_process_state,
+    link,
     tick,
 )
 from .test_reports import _travel
@@ -624,3 +626,155 @@ async def test_blocked_empty(lead: User):
 def test_all_seven_team_commands_are_registered():
     for command in ("who", "stuck", "review", "daily", "week", "free", "blocked"):
         assert command in telegram_query_service.HANDLERS
+
+
+# ── Meetings (D-11, D-23) ────────────────────────────────────────────────────
+
+CALL = "https://meet.example.com/thursday-sync"
+MEETING = {
+    "title": "Thursday sync",
+    "kind": "sync",
+    "tz": "Europe/Moscow",
+    "start_local": "2026-11-05T20:00",
+    "duration_min": 60,
+    "recurrence": "weekly",
+    "audience": "team",
+    "call_url": CALL,
+}
+
+
+async def _meeting(lead: User, **fields: Any) -> int:
+    with _travel(NOW):
+        async with SessionLocal() as db:
+            actor = await db.get(User, lead.id)
+            meeting = await meeting_service.create_meeting(
+                db, actor=actor, data=dict(MEETING, **fields), now=NOW
+            )
+            await db.commit()
+            return meeting.id
+
+
+async def _one_on_one(lead: User, bob: User) -> int:
+    return await _meeting(
+        lead,
+        title="1:1 Bob",
+        kind="one_on_one",
+        audience="selected",
+        attendee_ids=[lead.id, bob.id],
+    )
+
+
+async def _private(command: str, user: User, *args: str, at: datetime = NOW) -> str | None:
+    """The answer to `/<command>` asked in `user`'s linked private chat."""
+    intent = QueryIntent(
+        chat_id=5000 + user.id,
+        thread_id=None,
+        reply_to=1,
+        scope="private",
+        asker=5000 + user.id,
+        user_id=user.id,
+        command=command,
+        args=tuple(args),
+        raw=" ".join(args),
+    )
+    with _travel(at):
+        async with SessionLocal() as db:
+            await cycle_service.ensure_current(db, at)
+            batch = await telegram_query_service.open_batch(db, now=at)
+            text = await telegram_query_service.answer(db, intent, batch=batch)
+            await db.commit()
+            return text
+
+
+async def test_tracer_meetings_in_the_team_chat_lists_team_meetings_only(
+    lead: User, mk_user, tmp_path, monkeypatch
+):
+    fresh_process_state(monkeypatch, tmp_path)
+    bob = await mk_user("bob", "Bob")
+    await link(bob, 4343)
+    await _one_on_one(lead, bob)
+    await _meeting(lead)
+    await bind_team_chat()
+    api = FakeBotApi()
+    # bob attends the 1:1, and still the group never sees it.
+    api.updates = [ask(61, "/meetings@ulbi_test_bot", from_id=4343)]
+
+    result = await tick(api)
+
+    assert result.ok is True
+    (body,) = api.sent_to(TEAM_CHAT)
+    assert body["text"].split("\n") == [
+        "Team meetings · next 7 days",
+        "Thu 12 Nov 20:00 MSK · Thursday sync",
+        f"{BASE}/meetings",
+    ]
+    assert "1:1" not in body["text"]
+    assert "meet.example.com" not in body["text"]
+    assert body["reply_parameters"]["message_id"] == 61
+
+
+async def test_team_upcoming_skips_cancelled_series_and_skipped_occurrences(lead: User):
+    weekly = await _meeting(lead)
+    retro = await _meeting(lead, title="Retro", kind="retro", start_local="2026-11-13T10:00")
+    with _travel(NOW):
+        async with SessionLocal() as db:
+            actor = await db.get(User, lead.id)
+            await meeting_service.set_exception(
+                db, actor=actor, meeting_id=weekly, date_raw="2026-11-12", action="skip", now=NOW
+            )
+            await meeting_service.cancel_meeting(db, actor=actor, meeting_id=retro, now=NOW)
+            await db.commit()
+    assert await _query("meetings") == f"No meetings in the next 7 days.\n{BASE}/meetings"
+
+
+async def test_team_upcoming_keeps_the_first_ten_by_start(lead: User):
+    for hour in range(21, 9, -1):  # twelve one-off calls on Thursday, created latest first
+        await _meeting(
+            lead, title=f"Call {hour}", recurrence="once", start_local=f"2026-11-12T{hour}:00"
+        )
+    async with SessionLocal() as db:
+        rows = await meeting_service.team_upcoming(db, now=NOW)
+    assert [r.title for r in rows] == [f"Call {h}" for h in range(10, 20)]
+
+    text = await _query("meetings")
+
+    assert text is not None
+    lines = text.split("\n")
+    assert lines[1] == "Thu 12 Nov 10:00 MSK · Call 10"
+    assert len(lines) == 12 and lines[-1] == f"{BASE}/meetings"
+
+
+async def test_a_meeting_title_never_pings(lead: User):
+    await _meeting(lead, title="standup @team /stop")
+    text = await _query("meetings")
+    assert text is not None
+    assert f"Thu 12 Nov 20:00 MSK · standup {AT}team {SLASH}stop" in text
+    assert "@" not in text
+
+
+async def test_private_meetings_follow_the_askers_own_visibility_and_zone(lead: User, mk_user):
+    alice = await mk_user("alice", "Alice")
+    bob = await mk_user("bob", "Bob")
+    await _one_on_one(lead, bob)
+    await _meeting(lead)
+    async with SessionLocal() as db:
+        (await db.get(User, alice.id)).timezone = "Europe/Berlin"
+        await db.commit()
+
+    bob_text = await _private("meetings", bob)
+    alice_text = await _private("meetings", alice)
+
+    assert bob_text is not None and alice_text is not None
+    assert bob_text.split("\n") == [
+        "Your meetings · next 7 days",
+        "Thu 12 Nov 20:00 · 1:1 Bob",
+        "Thu 12 Nov 20:00 · Thursday sync",
+        f"{BASE}/meetings",
+    ]
+    assert alice_text.split("\n") == [
+        "Your meetings · next 7 days",
+        "Thu 12 Nov 18:00 (your time) · 20:00 MSK · Thursday sync",
+        f"{BASE}/meetings",
+    ]
+    for text in (bob_text, alice_text):
+        assert "meet.example.com" not in text
