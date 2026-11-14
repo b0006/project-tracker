@@ -774,6 +774,12 @@ describe('DocView 404 Create this page', () => {
     expect(screen.queryByRole('link', { name: 'Create this page' })).toBeNull()
   })
 
+  it('offers nothing under the generated root (D-12)', async () => {
+    renderAs('lead', 'generated/notes', {})
+    expect(await screen.findByText('No page here')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Create this page' })).toBeNull()
+  })
+
   it('offers a member nothing', async () => {
     renderAs('member', 'product/new-thing', {})
     expect(await screen.findByText('No page here')).toBeInTheDocument()

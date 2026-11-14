@@ -194,7 +194,11 @@ describe('docForm', () => {
     expect(validateDocForm({ ...base, path: 'a/b/c/d/e' }, 'create').path).toMatch(/up to 4 parts/)
     expect(validateDocForm({ ...base, path: 'product/' }, 'create').path).toMatch(/up to 4 parts/)
     expect(validateDocForm({ ...base, path: 'tracker/x' }, 'create').path).toBe(
-      'conventions/, tracker/ and guides/ are kept for the repo docs. Pick another path, like product/…',
+      'conventions/, tracker/, guides/ and generated/ are kept for the repo and generated docs. Pick another path, like product/…',
+    )
+    // The generated root is reserved too (D-12), with the same message naming it.
+    expect(validateDocForm({ ...base, path: 'generated/notes' }, 'create').path).toBe(
+      'conventions/, tracker/, guides/ and generated/ are kept for the repo and generated docs. Pick another path, like product/…',
     )
     // Edit never checks the (read-only) path.
     expect(validateDocForm({ ...base, path: 'tracker/x' }, 'edit')).toEqual({})

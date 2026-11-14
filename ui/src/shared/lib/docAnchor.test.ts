@@ -8,7 +8,10 @@ import {
   DOC_PATH_RE,
   SLUG_MAX,
   createSlugger,
+  GENERATED_ROOT,
   isReservedDocPath,
+  REPO_ROOTS,
+  RESERVED_ROOTS,
   isValidDocPath,
   pathSlug,
   slugify,
@@ -85,6 +88,15 @@ describe('doc paths', () => {
     expect(isReservedDocPath('guides/new')).toBe(true)
     expect(isReservedDocPath('team/tracker')).toBe(false)
     expect(isReservedDocPath('trackers')).toBe(false)
+  })
+
+  it('reserves the generated root like the repo roots (D-12)', () => {
+    expect(isReservedDocPath('generated/db-schema')).toBe(true)
+    expect(isReservedDocPath('generated')).toBe(true)
+    expect(isReservedDocPath('product/db-schema')).toBe(false)
+    expect(isReservedDocPath('product/generated')).toBe(false)
+    expect(RESERVED_ROOTS).toEqual([...REPO_ROOTS, GENERATED_ROOT])
+    expect(GENERATED_ROOT).toBe('generated')
   })
 
   it.each([
