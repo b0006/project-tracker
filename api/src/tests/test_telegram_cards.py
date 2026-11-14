@@ -15,8 +15,11 @@ from src.integrations.telegram_cards import (
     LIST_CAP,
     MORE_REFS,
     TITLE_IN_LIST,
+    BlockedRow,
+    BlockedView,
     CardView,
     DailyView,
+    FreeRow,
     PersonLine,
     PrLine,
     PrRow,
@@ -24,13 +27,18 @@ from src.integrations.telegram_cards import (
     Section,
     StuckLine,
     TicketRef,
+    WeekRow,
+    WeekView,
     fit_lines,
     fit_sections,
     not_found,
+    render_blocked,
     render_cards,
     render_daily,
+    render_free,
     render_review,
     render_stuck,
+    render_week,
     render_who,
     safe,
     short,
@@ -481,5 +489,95 @@ def test_forty_emoji_rows_stay_within_the_budget(which: str):
         text = render_daily(view, link=LIST_LINK, budget=BUDGET)
     assert u16(text) <= BUDGET
     last = text.split("\n")[-1]
+    assert last.startswith("…and ") and last.endswith(f" more → {LIST_LINK}")
+    assert "@" not in text
+
+
+def test_render_week_groups_and_empty_groups_left_out():
+    view = WeekView(
+        key="2026-W46",
+        done=2,
+        total=9,
+        groups=(
+            ("IN_PROGRESS", (WeekRow(_ref(1, "Build"), ("Alice", "Bob @b")),)),
+            ("IN_REVIEW", ()),
+            ("BLOCKED", (WeekRow(_ref(2, "Held", "BLOCKED")),)),
+            ("TODO", ()),
+        ),
+    )
+    assert render_week(view, link=LIST_LINK, budget=BUDGET).split("\n") == [
+        "Week 2026-W46 · 2 of 9 done",
+        "IN_PROGRESS",
+        f"UL-1 Build · Alice, Bob {AT}b",
+        "BLOCKED",
+        "UL-2 Held · Unassigned",
+        LIST_LINK,
+    ]
+    empty = WeekView(key="2026-W46", done=0, total=0)
+    assert render_week(empty, link=LIST_LINK, budget=BUDGET) == (
+        f"Week 2026-W46 · 0 of 0 done\nNo open tickets this week.\n{LIST_LINK}"
+    )
+
+
+def test_render_free_rows_and_empty():
+    rows = [
+        FreeRow(_ref(20, "Ready", "TODO"), size="M"),
+        FreeRow(_ref(21, "Waits", "TODO"), ready=False, blocked_by=("UL-3", "UL-4")),
+    ]
+    assert render_free("2026-W46", rows, link=LIST_LINK, budget=BUDGET).split("\n") == [
+        "Unassigned tickets · Week 2026-W46",
+        "UL-20 Ready · size M · \N{CHECK MARK} ready",
+        "UL-21 Waits · \N{BALLOT X} waits for UL-3, UL-4",
+        LIST_LINK,
+    ]
+    assert render_free("2026-W46", [], link=LIST_LINK, budget=BUDGET) == (
+        f"No unassigned tickets this week.\n{LIST_LINK}"
+    )
+
+
+def test_render_blocked_sections_and_empty():
+    view = BlockedView(
+        week_key="2026-W46",
+        blocked=(
+            BlockedRow(_ref(1, "Held", "BLOCKED"), ("Alice",), ("UL-9",)),
+            BlockedRow(_ref(2, "Stopped", "BLOCKED")),
+        ),
+        waiting=(BlockedRow(_ref(3, "Next", "TODO"), blocked_by=("UL-8",)),),
+    )
+    assert render_blocked(view, link=LIST_LINK, budget=BUDGET).split("\n") == [
+        "Blocked and waiting · Week 2026-W46",
+        "Blocked",
+        "UL-1 Held · Alice · waits for UL-9",
+        "UL-2 Stopped · Unassigned",
+        "Waiting on other tickets",
+        "UL-3 Next · TODO · waits for UL-8",
+        LIST_LINK,
+    ]
+    only_waiting = BlockedView(week_key="2026-W46", waiting=view.waiting)
+    assert "Blocked\n" not in render_blocked(only_waiting, link=LIST_LINK, budget=BUDGET)
+    assert render_blocked(BlockedView(week_key="2026-W46"), link=LIST_LINK, budget=BUDGET) == (
+        f"Nothing is blocked this week.\n{LIST_LINK}"
+    )
+
+
+@pytest.mark.parametrize("which", ["week", "free", "blocked"])
+def test_forty_emoji_cycle_rows_stay_within_the_budget(which: str):
+    refs = [_ref(i, _emoji(i)) for i in range(40)]
+    if which == "week":
+        rows = tuple(WeekRow(r, (_emoji(0),) * 4) for r in refs)
+        view = WeekView("2026-W46", 0, 40, (("IN_PROGRESS", rows[:20]), ("TODO", rows[20:])))
+        text = render_week(view, link=LIST_LINK, budget=BUDGET)
+    elif which == "free":
+        rows_f = [FreeRow(r, "XL", False, tuple(f"UL-{n}" for n in range(30))) for r in refs]
+        text = render_free("2026-W46", rows_f, link=LIST_LINK, budget=BUDGET)
+    else:
+        rows_b = tuple(BlockedRow(r, (_emoji(0),) * 4, ("UL-1", "UL-2")) for r in refs)
+        text = render_blocked(
+            BlockedView("2026-W46", rows_b[:20], rows_b[20:]), link=LIST_LINK, budget=BUDGET
+        )
+    assert u16(text) <= BUDGET
+    lines = text.split("\n")
+    assert len([line for line in lines if line.startswith("UL-")]) <= LIST_CAP
+    last = lines[-1]
     assert last.startswith("…and ") and last.endswith(f" more → {LIST_LINK}")
     assert "@" not in text

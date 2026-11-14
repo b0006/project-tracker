@@ -3,8 +3,8 @@
 The worker's poll records `telegram_service.QueryIntent`s in its transaction; after that commit
 `worker/telegram_queries.py` opens one short session per batch and asks this module for the
 answers. Everything here reads through the existing read models (`cycle_service`,
-`dependency_service`, `github_service`, `roadmap_service`, `team_query_service`), so the bot
-says what the Team page and the ticket page say. It only flushes, never commits, never writes a
+`daily_service`, `dependency_service`, `github_service`, `roadmap_service`,
+`team_query_service`), so the bot says what the Team, Cycles, Daily and ticket pages say. It only flushes, never commits, never writes a
 tracker row (no `log_event`, no `notify_user`, no `ticket_service` call) and never imports the
 Telegram client. The team chat has no actor: no visibility rule is ever given `SYSTEM`.
 
@@ -267,6 +267,82 @@ async def _daily(db: AsyncSession, intent: QueryIntent, batch: Batch) -> str | N
     )
 
 
+def _ticket_ref(ticket: Ticket) -> telegram_cards.TicketRef:
+    return telegram_cards.TicketRef(
+        key=format_ticket_key(ticket.id), title=ticket.title, status=ticket.status
+    )
+
+
+async def _week(db: AsyncSession, intent: QueryIntent, batch: Batch) -> str | None:
+    """`/week` (D-11): the Cycles page's current week, its progress and its open tickets by
+    status."""
+    detail = await cycle_service.cycle_detail(db, "current", batch.now)
+    progress = await team_query_service.cycle_progress(db, detail.view.cycle)
+    groups = tuple(
+        (
+            status,
+            tuple(
+                telegram_cards.WeekRow(ref=_ticket_ref(t), assignees=_sorted_names(t))
+                for t in detail.tickets
+                if t.status == status
+            ),
+        )
+        for status in telegram_cards.WEEK_GROUPS
+    )
+    view = telegram_cards.WeekView(
+        key=progress.key, done=progress.done, total=progress.total, groups=groups
+    )
+    return telegram_cards.render_week(
+        view, link=f"{batch.base_url}/cycles", budget=settings.TELEGRAM_TEXT_BUDGET
+    )
+
+
+async def _free(db: AsyncSession, intent: QueryIntent, batch: Batch) -> str | None:
+    """`/free` (D-11): the week's unassigned open tickets, ready first, then by id. Read-only:
+    nothing is taken."""
+    cycle, tickets = await cycle_service.cycle_unassigned(db, "current", batch.now)
+    deps = await dependency_service.row_summaries(db, [t.id for t in tickets])
+    tickets = sorted(tickets, key=lambda t: (not deps[t.id].ready, t.id))
+    rows = [
+        telegram_cards.FreeRow(
+            ref=_ticket_ref(t),
+            size=telegram_cards.size_of(t.label_list),
+            ready=deps[t.id].ready,
+            blocked_by=tuple(deps[t.id].blocked_by),
+        )
+        for t in tickets
+    ]
+    return telegram_cards.render_free(
+        cycle.key, rows, link=f"{batch.base_url}/cycles", budget=settings.TELEGRAM_TEXT_BUDGET
+    )
+
+
+async def _blocked(db: AsyncSession, intent: QueryIntent, batch: Batch) -> str | None:
+    """`/blocked` (D-11): the week's BLOCKED tickets, then its other open tickets that are not
+    ready (readiness from `row_summaries`, as the Cycles page's Readiness column)."""
+    detail = await cycle_service.cycle_detail(db, "current", batch.now)
+    open_tickets = [t for t in detail.tickets if t.status not in CLOSED_STATUSES]
+    deps = await dependency_service.row_summaries(db, [t.id for t in open_tickets])
+    blocked: list[telegram_cards.BlockedRow] = []
+    waiting: list[telegram_cards.BlockedRow] = []
+    for t in open_tickets:
+        row = telegram_cards.BlockedRow(
+            ref=_ticket_ref(t),
+            assignees=_sorted_names(t),
+            blocked_by=tuple(deps[t.id].blocked_by),
+        )
+        if t.status == "BLOCKED":
+            blocked.append(row)
+        elif not deps[t.id].ready:
+            waiting.append(row)
+    view = telegram_cards.BlockedView(
+        week_key=detail.view.cycle.key, blocked=tuple(blocked), waiting=tuple(waiting)
+    )
+    return telegram_cards.render_blocked(
+        view, link=f"{batch.base_url}/cycles", budget=settings.TELEGRAM_TEXT_BUDGET
+    )
+
+
 async def _help(db: AsyncSession, intent: QueryIntent, batch: Batch) -> str | None:
     """`/help` (D-11): the command list for the asking chat."""
     return telegram_cards.help_text(intent.scope, batch.bot_username)
@@ -278,6 +354,9 @@ HANDLERS: dict[str, Handler] = {
     "stuck": _stuck,
     "review": _review,
     "daily": _daily,
+    "week": _week,
+    "free": _free,
+    "blocked": _blocked,
     "help": _help,
 }
 

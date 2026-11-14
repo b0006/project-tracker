@@ -497,3 +497,110 @@ def render_daily(view: DailyView, *, link: str, budget: int) -> str:
     return fit_sections(
         "\n".join(header), [Section("Blockers:", rows)], cap=LIST_CAP, link=link, budget=budget
     )
+
+
+# The `/week` groups, in this order (D-11). DONE and WONTFIX are counted in the header only.
+WEEK_GROUPS = ("IN_PROGRESS", "IN_REVIEW", "BLOCKED", "TODO")
+
+
+@dataclass(frozen=True)
+class WeekRow:
+    ref: TicketRef
+    assignees: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class WeekView:
+    """The active cycle (`cycle_progress` and its tickets by status, `WEEK_GROUPS` order)."""
+
+    key: str
+    done: int
+    total: int
+    groups: tuple[tuple[str, tuple[WeekRow, ...]], ...] = ()
+
+
+def render_week(view: WeekView, *, link: str, budget: int) -> str:
+    """`/week` (D-11): `Week <key> · D of T done`, then the open tickets under their status."""
+    header = f"Week {view.key}{DOT}{view.done} of {view.total} done"
+    sections = [
+        Section(status, tuple(f"{short(r.ref)}{DOT}{_names(r.assignees)}" for r in rows))
+        for status, rows in view.groups
+        if rows
+    ]
+    if not sections:
+        return f"{header}\nNo open tickets this week.\n{link}"
+    return fit_sections(header, sections, cap=LIST_CAP, link=link, budget=budget)
+
+
+def _waits(blocked_by: Sequence[str]) -> str:
+    return "waits for " + ", ".join(blocked_by)
+
+
+@dataclass(frozen=True)
+class FreeRow:
+    """An unassigned open ticket of the week with its size and readiness (`row_summaries`)."""
+
+    ref: TicketRef
+    size: str | None = None
+    ready: bool = True
+    blocked_by: tuple[str, ...] = ()
+
+
+def _free_row(row: FreeRow) -> str:
+    parts = [short(row.ref)]
+    if row.size is not None:
+        parts.append(f"size {row.size}")
+    ready = row.ready or not row.blocked_by
+    parts.append(f"{READY_MARK} ready" if ready else f"{WAITING_MARK} {_waits(row.blocked_by)}")
+    return DOT.join(parts)
+
+
+def render_free(week_key: str, rows: Sequence[FreeRow], *, link: str, budget: int) -> str:
+    """`/free` (D-11): read-only, in the order given (ready first)."""
+    if not rows:
+        return empty_answer("No unassigned tickets this week.", link)
+    return fit_lines(
+        f"Unassigned tickets{DOT}Week {week_key}",
+        [_free_row(r) for r in rows],
+        cap=LIST_CAP,
+        link=link,
+        budget=budget,
+    )
+
+
+@dataclass(frozen=True)
+class BlockedRow:
+    ref: TicketRef
+    assignees: tuple[str, ...] = ()
+    blocked_by: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class BlockedView:
+    """The week's BLOCKED tickets, then its other open tickets that are not ready."""
+
+    week_key: str
+    blocked: tuple[BlockedRow, ...] = ()
+    waiting: tuple[BlockedRow, ...] = ()
+
+
+def render_blocked(view: BlockedView, *, link: str, budget: int) -> str:
+    """`/blocked` (D-11): two sections; a ticket appears once."""
+    if not view.blocked and not view.waiting:
+        return empty_answer("Nothing is blocked this week.", link)
+    blocked = tuple(
+        DOT.join(
+            [short(r.ref), _names(r.assignees)] + ([_waits(r.blocked_by)] if r.blocked_by else [])
+        )
+        for r in view.blocked
+    )
+    waiting = tuple(
+        DOT.join([short(r.ref), r.ref.status, _waits(r.blocked_by)]) for r in view.waiting
+    )
+    return fit_sections(
+        f"Blocked and waiting{DOT}Week {view.week_key}",
+        [Section("Blocked", blocked), Section("Waiting on other tickets", waiting)],
+        cap=LIST_CAP,
+        link=link,
+        budget=budget,
+    )
