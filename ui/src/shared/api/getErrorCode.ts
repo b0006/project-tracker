@@ -68,6 +68,8 @@ const ERROR_COPY: Record<string, string> = {
   github_login_taken: 'Another account already has this GitHub handle.',
   unmapped_account_not_found: 'That account was already mapped or dismissed.',
   system_user: "The GitHub account is built in and can't be changed.",
+  // The lead's DB schema Resync on /github (Phase 11, D-16) while DB_SCHEMA_REPO is empty.
+  db_schema_off: 'The DB schema page is off on this server (DB_SCHEMA_REPO is empty).',
   // Sign-in links, registration and contact details (Phase 5.1). `invalid_link` is one line for
   // every cause (unknown, used, expired, wrong code), so it never tells which (D-07).
   invalid_link: 'This sign-in link or code is invalid or has expired. Ask for a new one.',

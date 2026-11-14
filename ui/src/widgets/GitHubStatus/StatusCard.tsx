@@ -4,6 +4,7 @@ import {
   ApiOutlined,
   CheckCircleOutlined,
   ClockCircleOutlined,
+  DatabaseOutlined,
   DisconnectOutlined,
   KeyOutlined,
   MailOutlined,
@@ -13,8 +14,13 @@ import {
   WarningOutlined,
 } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
-import { useGetGithubStatusQuery, type GithubStatusResponse } from '@/entities/GitHub'
-import { getRouteUsers } from '@/shared/const/router'
+import {
+  useGetGithubStatusQuery,
+  type DbSchemaStatus,
+  type GithubStatusResponse,
+} from '@/entities/GitHub'
+import { ResyncSchemaButton } from '@/features/ResyncGitHub'
+import { getRouteDoc, getRouteUsers } from '@/shared/const/router'
 import { formatAge } from '@/shared/lib/formatAge'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
 import { plural } from '@/shared/lib/plural'
@@ -127,6 +133,68 @@ const TelegramLine = ({ telegram }: { telegram: GithubStatusResponse['telegram']
   )
 }
 
+/** A failed check's code in words (D-07); the code itself never shows. */
+const SCHEMA_ERROR_WORDS: Record<NonNullable<DbSchemaStatus['error']>, string> = {
+  schema_not_found: 'the schema file was not found on the branch',
+  schema_too_large: 'the schema file is over 512 KB',
+  schema_not_text: 'the schema file is not UTF-8 text',
+  github_rate_limited: "GitHub's rate limit is used up; it tries again tonight",
+  github_unavailable: 'GitHub could not be reached',
+  github_token_rejected: 'GitHub refused the server token',
+  page_path_taken: 'another page already uses generated/db-schema',
+}
+
+/** "with <path> at <short sha> (<commit time>)", or less when the last good check had no commit
+ * (the dev CLI's local file). */
+const schemaSource = (s: DbSchemaStatus): string => {
+  if (!s.commit_sha) return ''
+  const at = s.commit_at ? ` (${formatTimestamp(s.commit_at)})` : ''
+  return ` with ${s.path ?? 'the schema'} at ${s.commit_sha.slice(0, 7)}${at}`
+}
+
+/**
+ * The DB schema page line (Phase 11, D-07, D-16), after the Telegram line, with the lead's
+ * Resync schema button beside it. Off and never checked are valid states, so secondary; a check
+ * waiting for the worker is secondary too and disables the button; a failure is in words (the
+ * page keeps its last good version). The row wraps, so at 320 px the button drops below the
+ * words instead of scrolling sideways.
+ */
+const DbSchemaLine = ({ schema }: { schema: DbSchemaStatus }) => {
+  const { token } = theme.useToken()
+  let color: string = token.colorTextSecondary
+  let words: ReactNode
+  if (!schema.enabled) {
+    words = 'DB schema page: off. Set DB_SCHEMA_REPO on the server to generate it.'
+  } else if (schema.pending) {
+    words = 'DB schema page: checking for changes…'
+  } else if (schema.outcome === 'error') {
+    color = token.colorError
+    const why = schema.error ? SCHEMA_ERROR_WORDS[schema.error] : 'GitHub could not be reached'
+    words = `DB schema page: the last check failed (${why}). The page keeps its last good version.`
+  } else if (schema.outcome && schema.checked_at) {
+    color = token.colorSuccess
+    words = (
+      <>
+        {`DB schema page: up to date${schemaSource(schema)}, checked ${formatTimestamp(schema.checked_at)}.`}{' '}
+        <Link to={getRouteDoc(schema.page_path)}>Open the page</Link>
+      </>
+    )
+  } else {
+    words =
+      'DB schema page: not checked yet. It is checked nightly, after a push that changes the schema, and on Resync.'
+  }
+  return (
+    <Flex wrap align="baseline" gap={8}>
+      <div style={{ flex: '1 1 16rem', minWidth: 0 }}>
+        <Line icon={DatabaseOutlined} color={color}>
+          {words}
+        </Line>
+      </div>
+      <ResyncSchemaButton disabled={!schema.enabled || schema.pending} />
+    </Flex>
+  )
+}
+
 const Lines = ({ status }: { status: GithubStatusResponse }) => {
   const { token } = theme.useToken()
   const age = status.worker.age_seconds
@@ -223,6 +291,7 @@ const Lines = ({ status }: { status: GithubStatusResponse }) => {
       )}
       <EmailLine email={status.email} />
       <TelegramLine telegram={status.telegram} />
+      <DbSchemaLine schema={status.db_schema} />
     </Flex>
   )
 }
@@ -230,8 +299,9 @@ const Lines = ({ status }: { status: GithubStatusResponse }) => {
 /**
  * The GitHub page's Status card (UI-SPEC "GitHub page", Contract 7, D-07, D-23, D-24): whether
  * the worker is alive and whether the webhook, token and missed-delivery sweep are configured,
- * plus the queue, unmapped accounts, whether mail is going out (05.1 U33) and whether Telegram is
- * on (Phase 6, D-31). It loads and fails on its own. Lead-only on the server.
+ * plus the queue, unmapped accounts, whether mail is going out (05.1 U33), whether Telegram is
+ * on (Phase 6, D-31) and whether the generated DB schema page is current, with the lead's Resync
+ * schema button (Phase 11, D-07, D-16). It loads and fails on its own. Lead-only on the server.
  */
 export const StatusCard = () => {
   const { data: status, isError, refetch } = useGetGithubStatusQuery(undefined, POLLING)
