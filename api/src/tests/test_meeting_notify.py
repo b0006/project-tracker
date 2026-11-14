@@ -915,6 +915,7 @@ async def test_the_jobs_view_lists_the_job_and_its_switch_turns_it_off(
         "github_reconcile",
         "github_delivery_sweep",
         "docs_sync",
+        "db_schema_refresh",  # Phase 11, a network job listed last
     ]
     row = next(j for j in jobs if j["job"] == "meeting_notify")
     assert (row["enabled"], row["off_reason"]) == (True, None)
