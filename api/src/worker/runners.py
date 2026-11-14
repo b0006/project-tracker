@@ -26,6 +26,11 @@ redelivery is requested, and the runner raises `Interrupted`, so SIGTERM ends a 
 run within Docker's 30 s grace period. Every ticket already written stays committed. REST and the
 CLI pass no event.
 
+`refresh_db_schema` (Phase 11, D-02, D-14) keeps the generated Docs page `generated/db-schema`
+current: it reads `db_schema_service.begin_check` in one short session, then with no session
+asks GitHub for the newest commit of `DB_SCHEMA_PATH`, fetches the file only when something
+changed, parses and renders it, and writes the page and the state in one more short session.
+
 Errors: a one-ticket resync raises the first GitHub error before anything is written, so it
 changes nothing (the REST adapter maps it to a 502 code). Resync all counts a ticket whose fetch
 failed (`tickets_failed`) and goes on, except a rejected token (401), which aborts the whole run
@@ -46,6 +51,7 @@ from typing import Any, Literal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from ..core import prisma_schema, schema_doc
 from ..integrations.github_client import (
     GitHubClient,
     GitHubError,
@@ -59,7 +65,7 @@ from ..integrations.github_client import (
     InvalidRepoError,
 )
 from ..models import GithubDelivery
-from ..services import github_parser, github_service
+from ..services import db_schema_service, github_parser, github_service
 from ..services.authz import Actor
 from ..services.github_parser import PrSnapshot
 from ..services.github_service import (
@@ -699,3 +705,58 @@ async def invite_to_org(client: GitHubClient, *, org: str, login: str) -> Invite
         log.warning("org invite failed: %s", getattr(exc, "code", "invalid_login"))
         return InviteOutcome("failed", "other")
     return InviteOutcome("invited")
+
+
+# ── The database schema page (Phase 11) ─────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class DbSchemaResult:
+    """A good check: `updated` or `unchanged`, and the commit it saw."""
+
+    outcome: str
+    commit_sha: str
+
+
+async def refresh_db_schema(
+    session_factory: SessionFactory,
+    *,
+    client: GitHubClient,
+    now: datetime,
+    stop: asyncio.Event | None = None,
+) -> DbSchemaResult:
+    """One check of the schema page. Read, then GitHub with no session open, then one short write
+    (RESEARCH Pattern 8)."""
+    async with session_factory() as db:
+        plan = await db_schema_service.begin_check(db)
+        await db.commit()
+    commit = await _until_stopped(
+        client.latest_commit_for_path(plan.repo, plan.path, ref=plan.branch), stop
+    )
+    if commit is None:
+        raise db_schema_service.DbSchemaRefreshError("schema_not_found")
+    body: str | None = None
+    blob: str | None = None
+    if not plan.unchanged(commit.sha):
+        file = await _until_stopped(
+            client.get_file(
+                plan.repo, plan.path, commit.sha, max_bytes=prisma_schema.MAX_SCHEMA_BYTES
+            ),
+            stop,
+        )
+        blob = file.sha
+        source = schema_doc.SourceInfo(plan.repo, plan.path, commit.sha, commit.committed_at)
+        body = schema_doc.render(prisma_schema.parse(file.text), source=source)
+    _check_stop(stop)
+    async with session_factory() as db:
+        outcome = await db_schema_service.finish_check(
+            db,
+            plan=plan,
+            now=now,
+            commit_sha=commit.sha,
+            commit_at=commit.committed_at,
+            blob_sha=blob,
+            body_md=body,
+        )
+        await db.commit()
+    return DbSchemaResult(outcome=outcome, commit_sha=commit.sha)

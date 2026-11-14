@@ -1,0 +1,212 @@
+"""The database schema page's state and rules (Phase 11, D-02, D-07, D-14).
+
+The worker's network job `db_schema_refresh` keeps the read-only Docs page `generated/db-schema`
+current from the product repository's Prisma schema (`DB_SCHEMA_REPO`, `DB_SCHEMA_BRANCH`,
+`DB_SCHEMA_PATH`). This module holds what the job decides with the database; the GitHub calls,
+the parse and the render happen in `worker/runners.refresh_db_schema` with no session open:
+
+1. `begin_check` reads the one `db_schema_state` row (created on first use, like
+   `telegram_state`) and whether the page exists, into a frozen `CheckPlan`; the runner commits.
+2. The runner asks GitHub for the newest commit of the path and fetches the file only when the
+   commit, `schema_doc.GENERATOR_VERSION`, the repo/branch/path key or the page's presence
+   changed.
+3. `finish_check` writes the page through `docs_service.write_generated_page` (the only writer;
+   an unchanged schema writes nothing but the check time) and the state, or `record_error`
+   writes the state alone with an error code: a failure never touches the last good page.
+
+Requests: a push that may touch the file (`note_push`, in the inbox transaction) and later the
+lead's Resync `bump` `request_seq`; while a request is pending (`request_seq > handled_seq`) it
+is not bumped again, so a burst of pushes gives one run. A run marks every request up to the
+`request_seq` it read handled, success or not.
+
+Only flushes; imports no HTTP client and no worker module. Counts and codes only: no message,
+URL, header or GitHub response text is stored.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Literal
+
+from sqlalchemy import select
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..core import schema_doc
+from ..core.config import settings
+from ..models import DbSchemaState, DocPage
+from . import docs_service
+
+PAGE_PATH = "generated/db-schema"
+JOB_NAME = "db_schema_refresh"
+
+# Every code a failed check records (and the jobs view and the lead's status show).
+ERROR_CODES = (
+    "schema_not_found",
+    "schema_too_large",
+    "schema_not_text",
+    "github_rate_limited",
+    "github_token_rejected",
+    "github_unavailable",
+    "page_path_taken",
+)
+
+Outcome = Literal["updated", "unchanged"]
+
+
+class DbSchemaRefreshError(Exception):
+    """A failed check, carrying only its code (one of `ERROR_CODES`): `str()` is the code, so the
+    scheduled run's stored error never holds GitHub's text, a URL or the token."""
+
+    def __init__(self, code: str) -> None:
+        self.code = code
+        super().__init__(code)
+
+
+def enabled() -> bool:
+    """The refresh is on when `DB_SCHEMA_REPO` is set (no token needed)."""
+    return bool(settings.DB_SCHEMA_REPO)
+
+
+def source_key() -> str:
+    """The configured repo, branch and path joined with `|`: a change refetches the file."""
+    return f"{settings.DB_SCHEMA_REPO}|{settings.DB_SCHEMA_BRANCH}|{settings.DB_SCHEMA_PATH}"
+
+
+async def state(db: AsyncSession) -> DbSchemaState:
+    """The `db_schema_state` row (`id = 1`), created on first use. Only flushes."""
+    row = await db.get(DbSchemaState, 1)
+    if row is not None:
+        return row
+    await db.execute(
+        sqlite_insert(DbSchemaState)
+        .values(id=1, request_seq=0, handled_seq=0)
+        .on_conflict_do_nothing(index_elements=["id"])
+    )
+    row = await db.get(DbSchemaState, 1)
+    assert row is not None
+    return row
+
+
+def pending(st: DbSchemaState) -> bool:
+    """A refresh was asked for and no run has handled it yet."""
+    return st.request_seq > st.handled_seq
+
+
+async def bump(db: AsyncSession, *, now: datetime) -> bool:
+    """Ask for a refresh. A request already pending is left as it is (bursts coalesce); True when
+    this call added one. Only flushes."""
+    st = await state(db)
+    if pending(st):
+        return False
+    st.request_seq += 1
+    st.requested_at = now
+    await db.flush()
+    return True
+
+
+@dataclass(frozen=True)
+class CheckPlan:
+    """What a run read before it went to GitHub: the request it handles (`seq`), the settings,
+    and the facts of the last good check that decide whether the file must be fetched."""
+
+    seq: int
+    repo: str
+    branch: str | None
+    path: str
+    source_key: str
+    commit_sha: str | None
+    generator_version: int | None
+    page_ok: bool
+
+    def unchanged(self, commit_sha: str) -> bool:
+        """The page is current for `commit_sha`: same commit, generator, settings, and the page
+        is there (a deleted or archived page is rewritten)."""
+        return (
+            self.page_ok
+            and self.commit_sha == commit_sha
+            and self.generator_version == schema_doc.GENERATOR_VERSION
+            and self.source_key == source_key()
+        )
+
+
+async def begin_check(db: AsyncSession) -> CheckPlan:
+    """Read the state and the page's presence for one run. Only flushes (it may create the row)."""
+    st = await state(db)
+    page = (await db.execute(select(DocPage).where(DocPage.path == PAGE_PATH))).scalar_one_or_none()
+    page_ok = (
+        page is not None
+        and page.source == docs_service.GENERATED_SOURCE
+        and page.archived_at is None
+        and page.current_version > 0
+    )
+    return CheckPlan(
+        seq=st.request_seq,
+        repo=settings.DB_SCHEMA_REPO,
+        branch=settings.DB_SCHEMA_BRANCH or None,
+        path=settings.DB_SCHEMA_PATH,
+        source_key=st.source_key or "",
+        commit_sha=st.commit_sha,
+        generator_version=st.generator_version,
+        page_ok=page_ok,
+    )
+
+
+def _handled(st: DbSchemaState, plan: CheckPlan) -> None:
+    st.handled_seq = max(st.handled_seq, plan.seq)
+
+
+async def finish_check(
+    db: AsyncSession,
+    *,
+    plan: CheckPlan,
+    now: datetime,
+    commit_sha: str,
+    commit_at: datetime | None,
+    blob_sha: str | None,
+    body_md: str | None,
+) -> Outcome:
+    """Record a good check. `body_md` None means the schema is unchanged (nothing fetched): no
+    page write. Otherwise the page is written through `write_generated_page` (a body equal to the
+    current one still writes no version). Raises the writer's `doc_path_taken` / `doc_too_long`
+    for the runner to map. Only flushes."""
+    outcome: Outcome = "unchanged"
+    if body_md is not None:
+        written = await docs_service.write_generated_page(
+            db,
+            path=PAGE_PATH,
+            title=schema_doc.page_title(plan.repo),
+            body_md=body_md,
+            source_ref=commit_sha,
+            now=now,
+        )
+        outcome = "unchanged" if written == "unchanged" else "updated"
+    st = await state(db)
+    st.checked_at = now
+    st.ok_at = now
+    st.outcome = outcome
+    st.error = None
+    st.commit_sha = commit_sha
+    if body_md is not None:
+        st.commit_at = commit_at
+        st.blob_sha = blob_sha
+    st.source_key = source_key()
+    st.generator_version = schema_doc.GENERATOR_VERSION
+    _handled(st, plan)
+    await db.flush()
+    return outcome
+
+
+async def record_error(db: AsyncSession, *, plan: CheckPlan, code: str, now: datetime) -> None:
+    """Record a failed check: the time, outcome `error` and the code. The page and the last good
+    commit facts stay as they are; the request is handled (the nightly run tries again). Only
+    flushes."""
+    if code not in ERROR_CODES:
+        code = "github_unavailable"
+    st = await state(db)
+    st.checked_at = now
+    st.outcome = "error"
+    st.error = code
+    _handled(st, plan)
+    await db.flush()

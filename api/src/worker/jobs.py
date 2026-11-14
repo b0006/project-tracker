@@ -3,7 +3,8 @@
 DB jobs (`friday_drafts`, `daily_reminder`, `meeting_notify`, `prune`) run inside the scheduler's claim transaction and only flush;
 `scheduler.run_due` commits the claim and the work together, or rolls both back.
 
-Network jobs (`github_reconcile`, `github_delivery_sweep`) get the session factory instead: the
+Network jobs (`github_reconcile`, `github_delivery_sweep`, `db_schema_refresh`) get the session
+factory instead: the
 scheduler has already committed their `running` claim, and the runners open their own short
 sessions around the GitHub calls, never one across them (Pitfall 8).
 """
@@ -210,3 +211,26 @@ async def github_delivery_sweep(
         now=now,
         stop=stop,
     )
+
+
+def public_client():
+    """The anonymous-or-token GitHub client for public reads (the seam tests replace)."""
+    return GitHubClient.public(settings)
+
+
+async def db_schema_refresh(
+    session_factory: SessionFactory,
+    *,
+    client: GitHubClient | None,
+    now: datetime,
+    stop: asyncio.Event | None = None,
+) -> None:
+    """Nightly from 03:00 `TEAM_TZ` and once per pending request, whenever `DB_SCHEMA_REPO` is set
+    (Phase 11, D-02): refresh the generated schema page. Uses the loop's client when there is a
+    token, else an anonymous one. Logs the outcome and the short sha only."""
+    if client is not None:
+        result = await runners.refresh_db_schema(session_factory, client=client, now=now, stop=stop)
+    else:
+        async with public_client() as gh:
+            result = await runners.refresh_db_schema(session_factory, client=gh, now=now, stop=stop)
+    log.info("db schema: %s (%s)", result.outcome, result.commit_sha[:7])

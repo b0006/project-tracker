@@ -30,6 +30,9 @@ os.environ["LOGIN_GLOBAL_RATE_LIMIT"] = "100000/minute"
 os.environ["EMAIL_LINK_MIN_RESPONSE_SECONDS"] = "0"
 # The per-client PATCH /users limit (WR-01): the suite edits profiles far more often than people.
 os.environ["PROFILE_PATCH_RATE_LIMIT"] = "100000/minute"
+# The DB schema page (Phase 11) is off: tests never call GitHub. A test turns it on with
+# monkeypatch (`db_schema_helpers.enable`), on a fake GitHub.
+os.environ["DB_SCHEMA_REPO"] = ""
 
 from src.core.db import SessionLocal, engine, make_engine
 from src.core.security import hash_password

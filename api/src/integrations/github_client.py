@@ -14,10 +14,18 @@ path is built, and ref segments are URL-quoted, so stored data cannot steer a re
 
 Use `GitHubClient.maybe(settings)`: it yields `None` without a token, so callers degrade to
 "recompute from what we know" instead of trying.
+
+One read works without a token (Phase 11, D-14): the database schema page reads one public file,
+`latest_commit_for_path` then `get_file`, through `GitHubClient.public(settings)`, which always
+yields a client: anonymous (no `Authorization` header at all) without `GITHUB_TOKEN`, with the
+token when it is set. Still read-only; the repo, branch and path come only from validated
+settings, every path segment is URL-quoted and the `ref` is the commit sha GitHub just named.
 """
 
 from __future__ import annotations
 
+import base64
+import binascii
 import logging
 import re
 from collections.abc import AsyncGenerator, AsyncIterator
@@ -143,6 +151,19 @@ def _quote_ref(ref: str) -> str:
     return quote(ref, safe="")
 
 
+def _quote_path(path: str) -> str:
+    """A file path in a repository as URL path segments: each segment quoted with `safe=""`, so
+    `?`, `#`, `%` or a space can never end or steer the path. Empty, `.` and `..` segments and
+    control characters are refused before any request (the message never repeats the value)."""
+    if not isinstance(path, str) or not path or len(path) > 255:
+        raise InvalidRepoError("Not a file path.")
+    segments = path.split("/")
+    for seg in segments:
+        if seg in {"", ".", ".."} or any(ord(c) < 32 or ord(c) == 127 for c in seg):
+            raise InvalidRepoError("Not a file path.")
+    return "/".join(quote(seg, safe="") for seg in segments)
+
+
 def _check_login(login: str, what: str = "GitHub username") -> str:
     """A user or org login: GitHub's username rule, so it is always one plain path segment."""
     if not isinstance(login, str) or not GITHUB_LOGIN_RE.fullmatch(login):
@@ -180,6 +201,46 @@ class HookDelivery:
     delivered_at: datetime
     status_code: int
     redelivery: bool
+
+
+@dataclass(frozen=True)
+class CommitRef:
+    """The newest commit that touched a path: its full sha and its committer time (UTC)."""
+
+    sha: str
+    committed_at: datetime
+
+
+@dataclass(frozen=True)
+class FileContent:
+    """One file read through the contents API: the blob sha, GitHub's `size` in bytes and the
+    decoded UTF-8 text."""
+
+    sha: str | None
+    size: int
+    text: str
+
+
+class FileRefused(ValueError):  # noqa: N818 (names fixed by the phase plan)
+    """The file exists but the tracker will not read it: `schema_too_large` (over the byte cap,
+    checked before decoding) or `schema_not_text` (not a base64 file, or not UTF-8). The message
+    is the code only, never the content."""
+
+    def __init__(self, code: str) -> None:
+        self.code = code
+        super().__init__(code)
+
+
+def _parse_time(value: Any) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        when = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=UTC)
+    return when.astimezone(UTC)
 
 
 def _hook_delivery(item: Any) -> HookDelivery | None:
@@ -238,24 +299,27 @@ class GitHubClient:
 
     def __init__(
         self,
-        token: str,
+        token: str | None,
         *,
         transport: httpx.AsyncBaseTransport | None = None,
         base_url: str = API_URL,
     ) -> None:
         # httpx logs every request URL at INFO; keep it (and anything it may grow) out of the logs.
         logging.getLogger("httpx").setLevel(logging.WARNING)
+        headers = {
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": API_VERSION,
+            "User-Agent": USER_AGENT,
+        }
+        if token:
+            # Never sent at all when anonymous (D-14): no empty `Bearer ` either.
+            headers["Authorization"] = f"Bearer {token}"
         self._http = httpx.AsyncClient(
             base_url=base_url,
             timeout=TIMEOUT_SECONDS,
             transport=transport,
             follow_redirects=False,
-            headers={
-                "Authorization": f"Bearer {token}",
-                "Accept": "application/vnd.github+json",
-                "X-GitHub-Api-Version": API_VERSION,
-                "User-Agent": USER_AGENT,
-            },
+            headers=headers,
         )
 
     def __repr__(self) -> str:
@@ -271,6 +335,21 @@ class GitHubClient:
         if not token:
             yield None
             return
+        client = cls(token, transport=transport)
+        try:
+            yield client
+        finally:
+            await client.aclose()
+
+    @classmethod
+    @asynccontextmanager
+    async def public(
+        cls, settings: Settings, *, transport: httpx.AsyncBaseTransport | None = None
+    ) -> AsyncIterator[GitHubClient]:
+        """Always a client on the fixed `API_URL` (Phase 11, D-14): with `GITHUB_TOKEN` when it is
+        set, anonymous otherwise (60 requests an hour per IP). For public reads only; `maybe`
+        stays the gate of everything that needs the token. Closed on exit."""
+        token = (settings.GITHUB_TOKEN or "").strip() or None
         client = cls(token, transport=transport)
         try:
             yield client
@@ -501,3 +580,80 @@ class GitHubClient:
         except httpx.TransportError:
             raise GitHubUnavailable() from None
         _raise_for(response)
+
+    async def latest_commit_for_path(
+        self, repo: str, path: str, *, ref: str | None = None
+    ) -> CommitRef | None:
+        """`GET /repos/{repo}/commits?path=<path>&per_page=1[&sha=<ref>]`: the newest commit
+        that touched `path` on `ref` (the default branch when None), or None when no commit
+        did. A 404 (no such repository or branch) raises `GitHubNotFound`; an answer without a
+        valid sha and date is `GitHubUnavailable`."""
+        target = f"/repos/{_check_repo(repo)}/commits"
+        _quote_path(path)  # the same rule as the contents call; the query carries it as is
+        params: dict[str, Any] = {"path": path, "per_page": 1}
+        if ref:
+            _quote_ref(ref)
+            params["sha"] = ref
+        data = await self._get_json(target, params=params)
+        if not isinstance(data, list):
+            raise GitHubUnavailable(status=200)
+        if not data:
+            return None
+        first = data[0]
+        sha = first.get("sha") if isinstance(first, dict) else None
+        if not isinstance(sha, str) or not _SHA_RE.fullmatch(sha):
+            raise GitHubUnavailable(status=200)
+        commit = first.get("commit")
+        commit = commit if isinstance(commit, dict) else {}
+        when = None
+        for who in ("committer", "author"):
+            person = commit.get(who)
+            when = _parse_time(person.get("date")) if isinstance(person, dict) else None
+            if when is not None:
+                break
+        if when is None:
+            raise GitHubUnavailable(status=200)
+        return CommitRef(sha=sha.lower(), committed_at=when)
+
+    async def get_file(self, repo: str, path: str, ref: str, *, max_bytes: int) -> FileContent:
+        """`GET /repos/{repo}/contents/{path}?ref=<sha>`: one file as UTF-8 text. The answer must
+        be a `file` with `base64` encoding and an int `size`; `size` over `max_bytes` (or a
+        `content` string longer than twice that) is refused before decoding
+        (`schema_too_large`); bad base64 or bytes that are not UTF-8 are `schema_not_text`; a
+        directory or another type is `schema_not_text`. A 404 raises `GitHubNotFound`."""
+        target = f"/repos/{_check_repo(repo)}/contents/{_quote_path(path)}"
+        data = await self._get_json(target, params={"ref": _check_sha(ref)})
+        if isinstance(data, list):  # a directory listing
+            raise FileRefused("schema_not_text")
+        if not isinstance(data, dict):
+            raise GitHubUnavailable(status=200)
+        if data.get("type") != "file":
+            raise FileRefused("schema_not_text")
+        size = data.get("size")
+        if type(size) is not int or size < 0:
+            raise GitHubUnavailable(status=200)
+        if size > max_bytes:
+            raise FileRefused("schema_too_large")
+        if data.get("encoding") != "base64":
+            raise FileRefused("schema_not_text")
+        content = data.get("content")
+        if not isinstance(content, str):
+            raise GitHubUnavailable(status=200)
+        if len(content) > 2 * max_bytes:
+            raise FileRefused("schema_too_large")
+        try:
+            raw = base64.b64decode("".join(content.split()), validate=True)
+        except (binascii.Error, ValueError):
+            raise FileRefused("schema_not_text") from None
+        if len(raw) > max_bytes:
+            raise FileRefused("schema_too_large")
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            raise FileRefused("schema_not_text") from None
+        blob = data.get("sha")
+        return FileContent(
+            sha=blob if isinstance(blob, str) and _SHA_RE.fullmatch(blob) else None,
+            size=size,
+            text=text,
+        )

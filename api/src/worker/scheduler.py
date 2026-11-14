@@ -32,7 +32,10 @@ is off; its dedupe is the `meeting_notices` ledger, not the claim), `prune` (per
 `docs_service.bundle_key`: a hash of the bundled repo docs plus `OUTLINE_VERSION`, so it runs once
 per release that changes the docs; a code-only outline change bumps `OUTLINE_VERSION`. A broken
 bundle fails the run before any write and archives nothing). The run also rebuilds the team
-pages' sections from their current versions, so an outline change reaches them too).
+pages' sections from their current versions, so an outline change reaches them too) and
+`db_schema_refresh` (Phase 11, a network job: period `n:<TEAM_TZ date>` from 03:00, so also on the
+first tick after a deploy, plus `r:<request_seq>` while a refresh request is pending; runs
+whenever `DB_SCHEMA_REPO` is set, with or without a token).
 
 Catch-up: `friday_drafts` is due for the active cycle from its Friday 15:00 `TEAM_TZ` and for
 the previous week's cycle (an existing row, never created), so a worker that was down on Friday
@@ -58,7 +61,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from ..core.config import docs_source_dir, settings
 from ..core.cycle_calendar import first_last_day, parse_cycle_key, prev_week
 from ..models import Cycle, ScheduledRun
-from ..services import cycle_service, docs_service
+from ..services import cycle_service, db_schema_service, docs_service
 from . import jobs
 from .errors import Interrupted, describe_error
 
@@ -106,7 +109,13 @@ class Job:
     periods: Callable[[AsyncSession, datetime], Awaitable[list[str]]]
     enabled: Callable[[Any], bool] = _always
     needs: (
-        Literal["token", "token_and_hook", "daily_reminder_enabled", "meeting_notify_enabled"]
+        Literal[
+            "token",
+            "token_and_hook",
+            "daily_reminder_enabled",
+            "meeting_notify_enabled",
+            "db_schema_enabled",
+        ]
         | None
     ) = None
     quiet: bool = False
@@ -265,6 +274,32 @@ async def _run_docs_sync(db: AsyncSession, *, period_key: str, now: datetime) ->
     await docs_service.rebuild_team_sections(db)
 
 
+def _db_schema_on(_client: Any) -> bool:
+    """`DB_SCHEMA_REPO` is set. No token needed: the job reads anonymously without one."""
+    return db_schema_service.enabled()
+
+
+async def _db_schema_keys(db: AsyncSession, now: datetime) -> list[str]:
+    """`n:<TEAM_TZ date>` once 03:00 local has passed (the nightly rule), plus `r:<request_seq>`
+    while a refresh request is pending (a push or the lead's Resync)."""
+    keys = [f"n:{key}" for key in await _nightly_key(db, now)]
+    st = await db_schema_service.state(db)
+    if db_schema_service.pending(st):
+        keys.append(f"r:{st.request_seq}")
+    return keys
+
+
+async def _run_db_schema(
+    session_factory: SessionFactory,
+    *,
+    client: Any,
+    period_key: str,
+    now: datetime,
+    stop: asyncio.Event | None = None,
+) -> None:
+    await jobs.db_schema_refresh(session_factory, client=client, now=now, stop=stop)
+
+
 JOBS: dict[str, Job] = {
     "friday_drafts": Job(
         name="friday_drafts", kind="db", run=_run_friday, periods=_friday_period_keys
@@ -304,6 +339,14 @@ JOBS: dict[str, Job] = {
         needs="token_and_hook",
     ),
     "docs_sync": Job(name="docs_sync", kind="db", run=_run_docs_sync, periods=_docs_bundle_key),
+    "db_schema_refresh": Job(
+        name="db_schema_refresh",
+        kind="network",
+        run=_run_db_schema,
+        periods=_db_schema_keys,
+        enabled=_db_schema_on,
+        needs="db_schema_enabled",
+    ),
 }
 
 
@@ -536,6 +579,9 @@ async def _run_network_job(
         if isinstance(exc, Interrupted):
             # SIGTERM: `failed`, so the next worker retries after RETRY_AFTER (one attempt used).
             log.info("job %s interrupted for %s: the worker is stopping", job.name, period_key)
+        elif isinstance(exc, db_schema_service.DbSchemaRefreshError):
+            # A coded failure the runner already logged: no traceback (it would only repeat it).
+            log.info("job %s failed for %s (%s)", job.name, period_key, exc.code)
         else:
             log.exception("job %s failed for %s", job.name, period_key)
         await _finish_network(session_factory, job.name, period_key, _finished_at(now), error=error)
@@ -554,8 +600,9 @@ async def run_due(
     keepalive: Callable[[], None] | None = None,
 ) -> list[RunOutcome]:
     """Run every due (job, period) once. One fresh session per unit; `stop` is checked between
-    units and handed to the network jobs, which stop mid-run on it (WR-06). `client` is the loop's GitHub client (None without a token: the network jobs are not
-    due). A job whose due rule raises is logged and skipped; the error is re-raised after the
+    units and handed to the network jobs, which stop mid-run on it (WR-06). `client` is the
+    loop's GitHub client (None without a token: the token-only network jobs are not due, while
+    `db_schema_refresh` opens an anonymous client of its own). A job whose due rule raises is logged and skipped; the error is re-raised after the
     other jobs had their turn, so the tick reports `last_tick_ok: false`."""
     now = now.astimezone(UTC)
     outcomes: list[RunOutcome] = []

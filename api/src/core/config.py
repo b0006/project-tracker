@@ -28,6 +28,10 @@ _MIN_PROD_SECRET_LEN = 32
 # client checks them; ASCII digits only for the hook id.
 _HOOK_REPO_SCOPE_RE = re.compile(r"repo:[A-Za-z0-9-]{1,39}/(?!\.\.?$)[A-Za-z0-9._-]{1,100}")
 _HOOK_ID_RE = re.compile(r"[0-9]{1,20}")
+# `DB_SCHEMA_REPO` (Phase 11, D-15): the same owner/name rule without `repo:`; and one segment of
+# `DB_SCHEMA_PATH`.
+_DB_SCHEMA_REPO_RE = re.compile(r"[A-Za-z0-9-]{1,39}/(?!\.\.?$)[A-Za-z0-9._-]{1,100}")
+_DB_SCHEMA_PATH_SEGMENT_RE = re.compile(r"[A-Za-z0-9._-]+")
 # A 24-hour wall-clock time, two digits each: `13:00`, `09:30`, `00:00` to `23:59`.
 _HH_MM_RE = re.compile(r"([01][0-9]|2[0-3]):[0-5][0-9]")
 # `H-H` or `HH-HH` start and end hours of the Telegram quiet window in TEAM_TZ (Phase 6, D-11).
@@ -204,13 +208,24 @@ class Settings(BaseSettings):
     # Optional server token for the outbound REST client (D-24): reconcile, the delivery sweep and
     # org invites use it; the webhook path needs only the secret above. A fine-grained PAT owned
     # by the lead with the org as resource owner, never the lead's personal `gh` token. Empty
-    # means the tracker never calls GitHub (reconcile recomputes from stored snapshots only).
+    # turns those off (reconcile recomputes from stored snapshots only); the tracker then still
+    # reads one public file anonymously, the database schema below (Phase 11, D-14).
     GITHUB_TOKEN: str = ""
     # The hook whose missed deliveries the worker re-requests every 30 minutes (D-23): its numeric
     # id (digits only) and where it lives, `org` (the GITHUB_ORG org hook) or
     # `repo:<owner>/<name>`. The sweep runs only when the token, the id and the scope are all set.
     GITHUB_HOOK_ID: str = ""
     GITHUB_HOOK_SCOPE: str = ""
+
+    # --- DB schema page (Phase 11, D-15) ---
+    # The product repository whose Prisma schema the worker turns into the read-only Docs page
+    # `generated/db-schema` (nightly and after a push that touches the file), as `owner/name`.
+    # Empty turns the page's refresh off. Read anonymously without GITHUB_TOKEN, with it when set.
+    DB_SCHEMA_REPO: str = "ulbi-project-group-12/planktonic"
+    # The branch to read. Empty = the repository's default branch.
+    DB_SCHEMA_BRANCH: str = ""
+    # The schema file's path in the repository (relative, `/`-separated).
+    DB_SCHEMA_PATH: str = "apps/api/prisma/schema.prisma"
 
     # --- Team docs (Phase 5, D-02) ---
     # Root of the repo docs bundle (`docs/ARCHITECTURE.md`, `docs/pattern-library/`, `docs/adr/`,
@@ -296,6 +311,54 @@ class Settings(BaseSettings):
         if value and value != "org" and not _HOOK_REPO_SCOPE_RE.fullmatch(value):
             raise ValueError("GITHUB_HOOK_SCOPE must be empty, 'org' or 'repo:<owner>/<name>'")
         return value
+
+    @field_validator("DB_SCHEMA_REPO")
+    @classmethod
+    def _db_schema_repo_is_owner_name(cls, value: str) -> str:
+        value = value.strip()
+        if value and not _DB_SCHEMA_REPO_RE.fullmatch(value):
+            raise ValueError("DB_SCHEMA_REPO must be empty or '<owner>/<name>'")
+        return value
+
+    @field_validator("DB_SCHEMA_BRANCH")
+    @classmethod
+    def _db_schema_branch_is_plain(cls, value: str) -> str:
+        value = value.strip()
+        if value and (
+            len(value) > 255
+            or ".." in value
+            or value.startswith("/")
+            or value.endswith("/")
+            or any(ord(c) < 32 or ord(c) == 127 for c in value)
+        ):
+            raise ValueError(
+                "DB_SCHEMA_BRANCH must be empty or a branch name (at most 255 characters, "
+                "no control characters, no '..', no leading or trailing '/')"
+            )
+        return value
+
+    @field_validator("DB_SCHEMA_PATH")
+    @classmethod
+    def _db_schema_path_is_relative(cls, value: str) -> str:
+        value = value.strip()
+        if value and (
+            len(value) > 255
+            or any(
+                seg in {"", ".", ".."} or not _DB_SCHEMA_PATH_SEGMENT_RE.fullmatch(seg)
+                for seg in value.split("/")
+            )
+        ):
+            raise ValueError(
+                "DB_SCHEMA_PATH must be a relative path of [A-Za-z0-9._-] segments joined by '/' "
+                "(no '.' or '..' segment, no leading or trailing '/', at most 255 characters)"
+            )
+        return value
+
+    @model_validator(mode="after")
+    def _db_schema_path_when_on(self) -> Self:
+        if self.DB_SCHEMA_REPO and not self.DB_SCHEMA_PATH:
+            raise ValueError("DB_SCHEMA_PATH must be set when DB_SCHEMA_REPO is set")
+        return self
 
     @field_validator(
         "TELEGRAM_API_BASE",
