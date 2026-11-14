@@ -534,8 +534,11 @@ def render_daily(view: DailyView, *, link: str, budget: int) -> str:
     )
 
 
-# The `/week` groups, in this order (D-11). DONE and WONTFIX are counted in the header only.
-WEEK_GROUPS = ("IN_PROGRESS", "IN_REVIEW", "BLOCKED", "TODO")
+# The `/week` groups, in this order (D-11): every open status, so the listed rows and the
+# header's total agree (a week may hold a BACKLOG or IDEA ticket: planning takes any open one,
+# and a planned ticket can move back; review WR-03). DONE is counted in the header only, and
+# WONTFIX nowhere (`cycle_progress` leaves it out of the total).
+WEEK_GROUPS = ("IN_PROGRESS", "IN_REVIEW", "BLOCKED", "TODO", "BACKLOG", "IDEA")
 
 
 @dataclass(frozen=True)

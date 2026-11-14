@@ -553,6 +553,27 @@ async def test_week_groups_the_open_tickets_by_status(lead: User, mk_user):
     ]
 
 
+async def test_week_lists_backlog_and_idea_tickets_of_the_week(lead: User):
+    """Review WR-03: a planned ticket in BACKLOG or IDEA is listed after TODO, so the week never
+    says "No open tickets" while its header counts open ones."""
+    later = await _ticket(lead, "Later", status="IN_PROGRESS")
+    await _set_status(lead, later, "BACKLOG")
+    maybe = await _ticket(lead, "Maybe", status="IN_PROGRESS")
+    await _set_status(lead, maybe, "IDEA")
+
+    text = await _query("week")
+
+    assert text is not None
+    assert text.split("\n") == [
+        f"Week {WEEK} · 0 of 2 done",
+        "BACKLOG",
+        f"{_key(later)} Later · Unassigned",
+        "IDEA",
+        f"{_key(maybe)} Maybe · Unassigned",
+        f"{BASE}/cycles",
+    ]
+
+
 async def test_week_caps_at_fifteen_rows(lead: User):
     for i in range(20):
         await _ticket(lead, f"Work {i}", status="IN_PROGRESS")
