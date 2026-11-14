@@ -1,0 +1,9 @@
+// Fixture: a schema with a generator and a datasource only (planktonic before its first model).
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}

@@ -1,6 +1,6 @@
 """Admin CLI: `python -m src.cli create-user | reset-password | login-link | set-role |
 create-api-token | revoke-api-token | github-reconcile | docs-sync | import-roadmap | import-tz |
-telegram-test | meetings-doc-note | backfill-dependencies | seed`.
+telegram-test | meetings-doc-note | backfill-dependencies | db-schema-preview | seed`.
 
 The operator (shell access on the box) acts as `SYSTEM`, which passes the lead checks in
 `user_service`. Passwords are never taken on the command line, where they would land in shell
@@ -61,6 +61,11 @@ other shape is reported, never guessed. It never edits a body and never removes 
 link a person removed once (a `DEPENDENCY_CHANGE` listed it in `removed`) is skipped as
 `previously_removed`, so a re-run never brings it back. `--from-json` reads a JSON export of the tickets instead of the database: preview only, it opens
 no database session and refuses `--apply` and `--as`.
+
+`db-schema-preview --file <path>` (Phase 11, D-17) prints the generated database schema page
+(`core/schema_doc`) for a local `schema.prisma`, titled "Database schema (local file)". It opens
+no database session and makes no network call; a file over 512 KB (checked before decoding) or one
+that is not UTF-8 text exits 1 with one line and prints no Markdown.
 """
 
 from __future__ import annotations
@@ -76,7 +81,7 @@ from zoneinfo import ZoneInfo
 import typer
 from sqlalchemy import func, select
 
-from .core import dependency_backfill
+from .core import dependency_backfill, prisma_schema, schema_doc
 from .core.config import docs_source_dir, settings
 from .core.db import SessionLocal
 from .core.errors import (
@@ -415,6 +420,34 @@ def docs_sync() -> None:
         f"docs-sync: {result.created} created, {result.updated} updated, "
         f"{result.unchanged} unchanged, {result.archived} archived (bundle {key})"
     )
+
+
+@app.command("db-schema-preview")
+def db_schema_preview(
+    file: Path = typer.Option(..., "--file", help="A local schema.prisma"),
+) -> None:
+    """Print the generated database schema page for a local `schema.prisma` (no database, no
+    network). A file over 512 KB or one that is not UTF-8 text exits 1 with one line."""
+    name = file.name
+    try:
+        with file.open("rb") as fh:
+            raw = fh.read(prisma_schema.MAX_SCHEMA_BYTES + 1)
+    except FileNotFoundError:
+        typer.echo(f"db-schema-preview: {name} not found", err=True)
+        raise typer.Exit(1) from None
+    except OSError:
+        typer.echo(f"db-schema-preview: {name} cannot be read", err=True)
+        raise typer.Exit(1) from None
+    if len(raw) > prisma_schema.MAX_SCHEMA_BYTES:
+        typer.echo(f"db-schema-preview: {name} is too large (over 512 KB)", err=True)
+        raise typer.Exit(1)
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        typer.echo(f"db-schema-preview: {name} is not UTF-8 text", err=True)
+        raise typer.Exit(1) from None
+    source = schema_doc.SourceInfo(None, name, None, None)
+    typer.echo(schema_doc.render(prisma_schema.parse(text), source=source), nl=False)
 
 
 _IMPORT_PROBLEMS_SHOWN = 10

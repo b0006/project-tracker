@@ -511,3 +511,66 @@ def test_telegram_test_names_the_reason_the_message_waits(
     message = cli._telegram_test_message("mira", now, due)
     assert reason in message, message
     assert due.astimezone(msk).strftime("%H:%M") in message
+
+
+# --- db-schema-preview (Phase 11, D-17): the generated page for a local file, no DB, no network ---
+
+PRISMA_FIXTURES = Path(__file__).resolve().parent / "fixtures" / "prisma"
+
+
+def test_db_schema_preview_prints_the_page_for_the_fixture(tmp_path: Path):
+    """The tracer: parse → render → print for the fixture schema."""
+    out = _cli(
+        tmp_path, "db-schema-preview", "--file", str(PRISMA_FIXTURES / "planktonic_sample.prisma")
+    )
+    assert out.returncode == 0, out.stderr
+    page = out.stdout
+    assert page.startswith("# Database schema (local file)\n")
+    assert page.count("```mermaid\nerDiagram\n") == 1
+    assert '    "User" {' in page
+    assert '"User" ||--o{ "Session" : "user"' in page
+    user = page.index("### User\n")
+    assert page.index("| Field | Type | Null | Attributes | Description |", user) > user
+    assert not (tmp_path / "cli.db").exists()  # no database was opened
+
+
+def test_db_schema_preview_of_an_empty_schema_says_no_models(tmp_path: Path):
+    out = _cli(tmp_path, "db-schema-preview", "--file", str(PRISMA_FIXTURES / "empty.prisma"))
+    assert out.returncode == 0, out.stderr
+    assert "No models yet in `empty.prisma`." in out.stdout
+    assert "```mermaid" not in out.stdout
+
+
+def _refused(out: subprocess.CompletedProcess[str], needle: str) -> None:
+    assert out.returncode == 1
+    assert out.stdout == ""  # no Markdown, so no `#` heading either
+    lines = out.stderr.strip().splitlines()
+    assert len(lines) == 1, out.stderr
+    assert needle in lines[0]
+    assert lines[0].startswith("db-schema-preview: ")
+
+
+def test_db_schema_preview_refuses_a_file_over_512_kb(tmp_path: Path):
+    big = tmp_path / "big.prisma"
+    big.write_bytes(b"/" * (512 * 1024 + 1))
+    _refused(_cli(tmp_path, "db-schema-preview", "--file", str(big)), "too large")
+
+
+def test_db_schema_preview_accepts_a_file_of_exactly_512_kb(tmp_path: Path):
+    edge = tmp_path / "edge.prisma"
+    edge.write_bytes(b"/" * (512 * 1024))
+    out = _cli(tmp_path, "db-schema-preview", "--file", str(edge))
+    assert out.returncode == 0, out.stderr
+    assert "No models yet in `edge.prisma`." in out.stdout
+
+
+def test_db_schema_preview_refuses_a_file_that_is_not_utf8(tmp_path: Path):
+    bad = tmp_path / "bad.prisma"
+    bad.write_bytes(b"model A {\n  id Int @id\n}\n\xff\xfe\n")
+    _refused(_cli(tmp_path, "db-schema-preview", "--file", str(bad)), "UTF-8")
+
+
+def test_db_schema_preview_refuses_a_missing_file(tmp_path: Path):
+    _refused(
+        _cli(tmp_path, "db-schema-preview", "--file", str(tmp_path / "nope.prisma")), "not found"
+    )
