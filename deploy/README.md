@@ -342,17 +342,11 @@ $DC run --rm --no-deps -T migrate python -c "import src.core.config" && $DC up -
 
 ## Telegram
 
-Telegram is an optional add-on channel ([ADR 0023](../docs/adr/0023-telegram-notifications.md)): linked teammates get a Telegram message for the bell notices that need them (assigned, mentioned, review requested, blocked on you, the Friday reminder), and the lead posts the Friday team report to the team chat. The bell stays the guaranteed channel. Only the worker talks to Telegram, by long polling (`getUpdates` once per tick, never a webhook) and `sendMessage`, from the droplet straight to `api.telegram.org`. The api never calls Telegram: it queues rows in `outbound_telegram` and builds the `t.me` links from the bot username the worker cached.
+Telegram is an optional add-on channel ([ADR 0023](../docs/adr/0023-telegram-notifications.md)): linked teammates get a Telegram message for the bell notices that need them (assigned, mentioned, review requested, blocked on you, the Friday reminder), the lead posts the Friday team report to the team chat, and since Phase 10 teammates ask the bot short read-only questions in the team chat or their own linked chat ([ADR 0028](../docs/adr/0028-read-only-bot-queries.md), "Asking the bot" below). The bell stays the guaranteed channel. Only the worker talks to Telegram, by long polling (`getUpdates` once per tick, never a webhook) and `sendMessage`, from the droplet straight to `api.telegram.org`. The api never calls Telegram: it queues rows in `outbound_telegram` and builds the `t.me` links from the bot username the worker cached.
 
-**The bot.** Production is **@ulbi12_bot** ("Ulbi Project Team 12 Bot"), created in BotFather by the lead, with groups allowed (`/setjoingroups` enabled). Keep **group privacy mode on** (BotFather `/setprivacy` → Enable, the default): the bot then sees only commands addressed to it, never the team's conversation, and every command the tracker needs works under it. If someone turns it off the worker logs `telegram: privacy mode is off for the bot`; turn it back on. Set the command list once with BotFather `/setcommands`:
+**The bot.** Production is **@ulbi12_bot** ("Ulbi Project Team 12 Bot"), created in BotFather by the lead, with groups allowed (`/setjoingroups` enabled). Keep **group privacy mode on** (BotFather `/setprivacy` → Enable, the default): the bot then sees only commands addressed to it, never the team's conversation, and every command the tracker needs works under it. If someone turns it off the worker logs `telegram: privacy mode is off for the bot`; turn it back on.
 
-```
-start - Connect this chat to your tracker account
-stop - Disconnect this chat
-help - What this bot does
-```
-
-`bindchat` stays off the list: the team-chat modal gives the lead the exact command. **For local runs create a separate dev bot** in BotFather and put its token only in your local `api/.env`. Never run anything with the production token on a laptop: a second poller makes `getUpdates` answer 409 and the two take each other's updates.
+**The command menu is published by the worker** (Phase 10): after every successful `getMe` (at start and then daily) it calls `setMyCommands` for the `default` scope (private chats: the 15 query commands plus `stop` - Disconnect this chat) and for `all_group_chats` (the 15 query commands), with English descriptions from `api/src/core/bot_commands.py`. BotFather `/setcommands` is no longer needed, and anything set there is overwritten at the next start or daily refresh. `start` and `bindchat` stay off the menu: the Connect link and the team-chat modal give the exact commands. A failed publish logs `telegram: setMyCommands failed: <code>` (INFO) and is tried again at the next refresh; polling goes on. To check the menu: in a private chat with the bot, press the menu button (or type `/`); in the team chat, type `/`. Both list `t`, `who`, `me`, `week` and the rest. **For local runs create a separate dev bot** in BotFather and put its token only in your local `api/.env`. Never run anything with the production token on a laptop: a second poller makes `getUpdates` answer 409 and the two take each other's updates.
 
 **The A11 probe (once, on the dev bot).** The team report is cut at `TELEGRAM_TEXT_BUDGET` (4000) UTF-16 units of visible text, on the assumption that Telegram's 4096 limit counts characters, not bytes (ADR 0023 follow-ups). Check it once with the dev bot, never the production one:
 
@@ -376,6 +370,31 @@ help - What this bot does
    ```
 4. Read the answers. Expected: `4000 Cyrillic -> ok` and `4097 Cyrillic -> Bad Request: message is too long` (the limit counts characters of the visible text, not UTF-8 bytes, and not the `<b>` tags). `2049 emoji` is 4098 UTF-16 units but 2049 characters: `too long` means Telegram counts UTF-16 units (what the splitter assumes), `ok` means it counts code points (the budget is then merely cautious). Change nothing in either case. Only if `4000 Cyrillic` is refused set `TELEGRAM_TEXT_BUDGET` lower on the box (for example `2000`, then the key-change recipe below) and record it in ADR 0023.
 5. Record the result in the phase's UAT notes, and remove the dev token from `api/.env` if you do not need it any more.
+
+**The D-24 entity probe (once, on the dev bot).** Bot answers neutralise people-written text with `telegram_cards.safe` (`@` → the full-width `＠`, a `/` that starts a word → `／`), on the assumption that Telegram makes no mention or command entity of them ([ADR 0028](../docs/adr/0028-read-only-bot-queries.md) follow-ups). Check it once with the dev bot, **never the production one**, and only with the lead's yes:
+
+1. Put the dev bot's token in your local `api/.env` as `TELEGRAM_BOT_TOKEN=` and stop any local worker.
+2. In Telegram, send the dev bot any message from your own account.
+3. From `api/`, run the probe. It sends two plain-text messages (no parse mode, like a bot answer) to that chat and prints only the `type` of each entity Telegram found (the token stays in the URL, and nothing prints a URL, the text or an id):
+   ```bash
+   .venv/bin/python - <<'EOF'
+   import logging, httpx
+   from src.core.config import settings as s
+   from src.integrations.telegram_cards import safe
+   logging.getLogger("httpx").setLevel(logging.WARNING)
+   base = f"{s.TELEGRAM_API_BASE}/bot{s.TELEGRAM_BOT_TOKEN}"
+   raw = "ask @ivan to run /stop"
+   try:
+       chat = httpx.post(f"{base}/getUpdates", json={"timeout": 0}).json()["result"][-1]["message"]["chat"]["id"]
+       for name, text in [("safe", safe(raw)), ("raw", raw)]:
+           r = httpx.post(f"{base}/sendMessage", json={"chat_id": chat, "text": text}).json()
+           print(name, "->", sorted(e["type"] for e in r["result"].get("entities", [])) if r.get("ok") else "not ok")
+   except Exception as e:
+       print("probe failed:", type(e).__name__)
+   EOF
+   ```
+4. Expected: `safe -> []` (no `mention`, no `bot_command`) and `raw -> ['bot_command', 'mention']`. If `safe` shows either type, do not deploy: the neutraliser needs its fallback (Plan 10-07).
+5. Record the result in the phase's UAT notes and ADR 0028's follow-ups, and remove the dev token from `api/.env` if you do not need it any more.
 
 **Keys in `/etc/ulbi-tracker/ulbi-tracker.env`** (names only; never print, paste or commit a value):
 
@@ -456,6 +475,14 @@ Send it **as yourself, not as an anonymous admin**: an anonymous admin's message
 No line at all means the command never reached the bot: it was posted in a channel, addressed to another bot, or sent while the worker was down for more than a day (Telegram keeps updates for 24 hours). Press **Connect team chat** again for a new token. A group that Telegram upgrades to a supergroup keeps its binding. If the bot is removed from the chat, or the chat refuses a message (403, or "chat not found"), the Team chat line turns to "broken" until you bind again, and **Post** answers "Connect the team chat again first." (`team_chat_broken`). **Disconnect** on the Team chat line unbinds. Binding again (even the same chat) or disconnecting cancels the report messages still waiting (`chat_changed`), so a post never lands in a chat it was not confirmed for.
 
 **Posting:** **Post to team chat** on `/report/team` (or the MCP tool `post_team_report`, which previews unless `confirm=true` and then needs the preview's `text_sha256` and `binding_gen`) shows the exact messages, and **Post** sends them, 3 s apart, one post at a time, in the order they were confirmed (a re-post waits behind a post already on its way). If a teammate submitted after the preview, Post is refused with "The report changed since the preview. Review it again." (`report_changed`) and the preview refreshes. If the team chat was connected again after the preview (another lead, or another tab), Post is refused with "The team chat changed since the preview. Review it again." (`team_chat_changed`) and the refreshed preview names the chat it would now go to. The same text twice for a week to the same chat is refused; only the lead ever posts. After a failed post, posting again resends only the messages that surely did not arrive; one that may already be in the chat (a timeout after it was sent) is named in the modal and never sent twice, so check the chat. When only such messages are missing, Post is refused as "may already be in" the chat; to post the whole report again, connect the team chat again first (a new binding is a new posting). Messages still waiting after 24 hours (Telegram off or down) are dropped (`expired`); post again if it still matters.
+
+**Asking the bot** (Phase 10, [ADR 0028](../docs/adr/0028-read-only-bot-queries.md)). The bot answers 15 read-only commands with a short plain-text reply to the asking message: `/t UL-123` (a ticket card, up to 3 tickets), `/who`, `/me`, `/week`, `/free`, `/stuck`, `/blocked`, `/review`, `/daily`, `/meetings`, `/phase 9`, `/roadmap`, `/tz`, `/find <text>` and `/help` (the list). In the team chat address the bot: **`/t@ulbi12_bot UL-123`**. With group privacy mode on, a bare `/t UL-123` reaches the bot only when it posted last; picking a command from the `/` menu adds the `@` for you. In a linked private chat the bare commands work.
+
+- **Who gets answers:** in the bound team chat (not broken) anyone who writes as themselves (not a bot, not an anonymous admin, not on behalf of a channel), in the topic they asked in; in a private chat only someone whose Telegram is linked to an active account (an unlinked chat gets the fixed help text). In the team chat `/me` needs a linked Telegram ("Link Telegram in Settings to use /me.") and leaves out mentions and the report status; `/meetings` lists team meetings only, in Moscow time, never a call link. A private chat gets the asker's own meetings in their own zone.
+- **When it stays silent, by design:** another group or channel, a team chat whose binding is broken, a command for another bot, an anonymous admin or a channel post, plain text, and questions over the limits. Nothing in the chat says why, and none of these writes a log line, except the drop count below.
+- **Limits** (in the worker's memory, reset by a restart): one answer per chat per tick, the team chat at most every 3 s and a private chat every 1 s, so a quick follow-up waits a tick or two instead of being lost; at most 15 questions a minute in the team chat, 6 per person and 10 per private chat; at most 5 waiting per chat, 20 in all, each for at most 60 s. Answers are read-only: nothing in the tracker changes, nobody is notified.
+- **No new env key:** the bot queries use the existing `TELEGRAM_*` keys and `PUBLIC_UI_URL` for the links. Without `TELEGRAM_BOT_TOKEN` nothing answers.
+- **Log lines** (never a text, an argument, an id or a name): `telegram: queries dropped by rate limit (N)` (INFO, at most once a minute: N questions were over a limit and got no answer; seen often means someone floods the chat), and `telegram: query <command> failed: <Class>` (WARNING: one question hit a bug and was answered "Something went wrong. Try again later."; report the command and the class). `telegram: queries failed: <Class>` means a whole batch could not be answered; the next questions are tried again.
 
 **What an operator sees when something is wrong:**
 
