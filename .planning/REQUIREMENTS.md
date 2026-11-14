@@ -203,7 +203,7 @@ Cross-cutting rule for every requirement:
 - [x] **DBV-01**: Docs render ` ```mermaid ` fences as diagrams (light and dark), from a lazily loaded bundled `mermaid` chunk pinned to an exact release at least 14 days old; `securityLevel: 'strict'`, no HTML labels, CSP `script-src 'self'` kept and no `unsafe-eval`; a parse error falls back to the code block; diagrams scroll inside their box at 320 px.
 - [ ] **DBV-02**: A pure `schema.prisma` parser (models, fields with type, optional, list and attributes, enums, relations) and a deterministic Markdown generator (an `erDiagram` plus a table per model and enum, an empty state for a schema with no models), tested against a fixture schema.
 - [ ] **DBV-03**: The worker fetches the schema from planktonic's default branch with the GitHub contents API (no session open, no network inside a transaction) on a push touching the schema path, nightly, and on a lead Resync; an unchanged schema writes nothing; a failure keeps the last good page and shows on the lead's status view.
-- [ ] **DBV-04**: The generated page is a read-only Docs page (writes 409 like repo pages), team-visible, searchable, commentable, and readable over MCP `get_doc` / `list_docs`, showing its source commit and time; no new MCP tool (cap 37).
+- [x] **DBV-04**: The generated page is a read-only Docs page (writes 409 like repo pages), team-visible, searchable, commentable, and readable over MCP `get_doc` / `list_docs`, showing its source commit and time; no new MCP tool (cap 37).
 - [ ] **DBV-05**: The draft review lives as the lead-pasted team page `product/db-schema`; its mermaid renders (A), and comments work as on any team page.
 - [ ] **DBV-06**: ADR, `docs/ARCHITECTURE.md`, `CLAUDE.md`, `deploy/README.md`, `CHANGELOG.md` describe the feature; OpenAPI + codegen committed if a route changed; full api and ui suites green locally; UAT at 320 px.
 
@@ -387,7 +387,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | DBV-01 | Phase 11 | Complete |
 | DBV-02 | Phase 11 | Pending |
 | DBV-03 | Phase 11 | Pending |
-| DBV-04 | Phase 11 | Pending |
+| DBV-04 | Phase 11 | Complete |
 | DBV-05 | Phase 11 | Pending |
 | DBV-06 | Phase 11 | Pending |
 | PLAT-01 | Phase 1 | Complete |
