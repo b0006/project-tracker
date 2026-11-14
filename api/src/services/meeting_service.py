@@ -952,17 +952,15 @@ async def list_occurrences(
     return views
 
 
-# The occurrences the team chat lists: skipped and cancelled ones are not coming calls.
-_TEAM_LISTED = frozenset({"scheduled", "moved"})
-
-
 async def team_upcoming(
-    db: AsyncSession, *, now: datetime, days: int = 7, limit: int = 10
+    db: AsyncSession, *, now: datetime, days: int = 7, limit: int | None = 10
 ) -> list[TeamOccurrenceView]:
     """The next occurrences of `team` meetings, for the bot's team chat (Phase 10, D-11, D-23):
     the window `[now, now + days)` with overlap semantics like `list_occurrences` (a call
     already under way is included), scheduled or moved only, sorted by start then meeting id,
-    at most `limit`. A cancelled series is not listed.
+    at most `limit` (None: all of them, within `OCCURRENCES_MAX`, so the bot can say how many
+    more there are). A cancelled series is not listed, and a skipped occurrence is never
+    expanded, so every occurrence found is scheduled or moved (no status filter, review IN-06).
 
     The group has no actor, so this read filters `Meeting.audience == "team"` itself: it never
     goes through `visible_clause(SYSTEM)` (or any lead), which would show every `selected`
@@ -980,11 +978,12 @@ async def team_upcoming(
     end = now + timedelta(days=days)
     found: list[tuple[Meeting, recurrence.Occurrence]] = []
     for meeting in meetings:
-        for occ in recurrence.expand(
-            rule_of(meeting), exceptions[meeting.id], start=now, end=end, include_skipped=False
-        ):
-            if occurrence_status(meeting, occ) in _TEAM_LISTED:
-                found.append((meeting, occ))
+        found.extend(
+            (meeting, occ)
+            for occ in recurrence.expand(
+                rule_of(meeting), exceptions[meeting.id], start=now, end=end, include_skipped=False
+            )
+        )
     found.sort(key=lambda item: (item[1].start, item[0].id))
     found = cap_occurrences(found, "team chat", now=now, end_of=lambda item: item[1].end)
     return [
@@ -996,7 +995,7 @@ async def team_upcoming(
             tz=m.tz,
             status=occurrence_status(m, occ),
         )
-        for m, occ in found[:limit]
+        for m, occ in (found if limit is None else found[:limit])
     ]
 
 

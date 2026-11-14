@@ -397,6 +397,8 @@ _LISTED_MEETINGS = frozenset({"scheduled", "moved"})
 
 async def _meetings(db: AsyncSession, intent: QueryIntent, batch: Batch) -> str | None:
     """`/meetings` (D-11, D-23): the next 7 days, at most 10 occurrences, never a call link.
+    Both paths pass every occurrence of the window to the renderer, which caps the list and
+    says how many more there are (D-08; review WR-04).
 
     The team chat reads `meeting_service.team_upcoming` (team meetings only, in TEAM_TZ): the
     group has no actor and never gets `visible_clause(SYSTEM)`, so a 1:1 never reaches it, even
@@ -412,9 +414,7 @@ async def _meetings(db: AsyncSession, intent: QueryIntent, batch: Batch) -> str 
                 when=f"{format_when(o.start, zone, now=batch.now)} {zone_label(zone, o.start)}",
                 title=o.title,
             )
-            for o in await meeting_service.team_upcoming(
-                db, now=batch.now, days=days, limit=telegram_cards.MEETINGS_CAP
-            )
+            for o in await meeting_service.team_upcoming(db, now=batch.now, days=days, limit=None)
         ]
         header = f"Team meetings{DOT}next {days} days"
     else:
@@ -429,7 +429,7 @@ async def _meetings(db: AsyncSession, intent: QueryIntent, batch: Batch) -> str 
             to_raw=(batch.now + timedelta(days=days)).isoformat(timespec="seconds"),
             now=batch.now,
         )
-        listed = [v for v in views if v.status in _LISTED_MEETINGS][: telegram_cards.MEETINGS_CAP]
+        listed = [v for v in views if v.status in _LISTED_MEETINGS]
         rows = [
             telegram_cards.MeetingRow(
                 when=describe_for(v.start, zone, v.tz, now=batch.now), title=v.title

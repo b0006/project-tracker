@@ -765,7 +765,26 @@ async def test_team_upcoming_keeps_the_first_ten_by_start(lead: User):
     assert text is not None
     lines = text.split("\n")
     assert lines[1] == "Thu 12 Nov 10:00 MSK · Call 10"
-    assert len(lines) == 12 and lines[-1] == f"{BASE}/meetings"
+    assert lines[10] == "Thu 12 Nov 19:00 MSK · Call 19"
+    # D-08, review WR-04: the two left out are counted, with the link.
+    assert len(lines) == 12 and lines[-1] == f"…and 2 more → {BASE}/meetings"
+
+
+async def test_private_meetings_say_how_many_more_there_are(lead: User, mk_user):
+    """D-08, review WR-04: the private list is capped by the renderer too, never before it."""
+    bob = await mk_user("bob", "Bob")
+    for hour in range(10, 22):  # twelve one-off team calls on Thursday
+        await _meeting(
+            lead, title=f"Call {hour}", recurrence="once", start_local=f"2026-11-12T{hour}:00"
+        )
+
+    text = await _private("meetings", bob)
+
+    assert text is not None
+    lines = text.split("\n")
+    assert lines[0] == "Your meetings · next 7 days"
+    assert lines[1] == "Thu 12 Nov 10:00 · Call 10"
+    assert len(lines) == 12 and lines[-1] == f"…and 2 more → {BASE}/meetings"
 
 
 async def test_a_meeting_title_never_pings(lead: User):
