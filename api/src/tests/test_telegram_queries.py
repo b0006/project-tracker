@@ -33,7 +33,7 @@ from src.services import (
 )
 from src.services.telegram_service import QueryIntent
 
-from .telegram_helpers import FakeBotApi
+from .telegram_helpers import FakeBotApi, private_text
 from .telegram_query_helpers import (
     NOW,
     TEAM_CHAT,
@@ -778,3 +778,157 @@ async def test_private_meetings_follow_the_askers_own_visibility_and_zone(lead: 
     ]
     for text in (bob_text, alice_text):
         assert "meet.example.com" not in text
+
+
+# ── /me (D-11) ───────────────────────────────────────────────────────────────
+
+LINK_TO_USE_ME = "Link Telegram in Settings to use /me."
+
+
+async def _me(user: User | None, *, scope: str) -> str | None:
+    """`/me` from `user` (None: an unlinked sender) in the team chat or their private chat."""
+    tg_id = 5000 + user.id if user is not None else 4242
+    intent = QueryIntent(
+        chat_id=TEAM_CHAT if scope == "team" else tg_id,
+        thread_id=None,
+        reply_to=1,
+        scope=scope,
+        asker=tg_id,
+        user_id=user.id if user is not None else None,
+        command="me",
+        args=(),
+        raw="",
+    )
+    with _travel(NOW):
+        async with SessionLocal() as db:
+            await cycle_service.ensure_current(db, NOW)
+            batch = await telegram_query_service.open_batch(db, now=NOW)
+            text = await telegram_query_service.answer(db, intent, batch=batch)
+            await db.commit()
+            return text
+
+
+async def _set_github(user: User, login_: str, gid: int) -> None:
+    async with SessionLocal() as db:
+        row = await db.get(User, user.id)
+        row.github_login = login_
+        row.github_user_id = gid
+        await db.commit()
+
+
+async def _my_world(client: AsyncClient, lead: User, mk_user, login) -> dict[str, Any]:
+    """alice's week (one IN_PROGRESS, one TODO), a PR of bob's asking her review, one unread
+    mention of her in a comment and her report draft opened."""
+    alice = await mk_user("alice", "Alice")
+    bob = await mk_user("bob", "Bob")
+    await _set_github(alice, "alice-gh", 101)
+    await _set_github(bob, "bob-gh", 202)
+    doing = await _ticket(lead, "Login @form", status="IN_PROGRESS", assignees=(alice,))
+    todo = await _ticket(lead, "Signup page", assignees=(alice,))
+    await _plan(lead, todo)
+    reviewed = await _ticket(lead, "Review target", status="IN_REVIEW", assignees=(bob,))
+    await _gh_pr(
+        reviewed,
+        801,
+        title="Fix /deploy for @ops",
+        author_login="bob-gh",
+        author_github_id=202,
+        requested_reviewers_json=[
+            {"login": "alice-gh", "id": 101, "requested_at": "2026-11-10T10:00:00+00:00"}
+        ],
+    )
+    mentioned = await _ticket(lead, "Mention target")
+    with _travel(NOW):
+        auth = await login(client, lead.username)
+        r = await client.post(
+            f"/api/v1/tickets/{_key(mentioned)}/comments",
+            json={"body_md": "@alice SECRET-EXCERPT please look"},
+            headers=auth,
+        )
+        assert r.status_code == 201, r.text
+        alice_auth = await login(client, alice.username)
+        r = await client.get("/api/v1/reports/me?cycle=current", headers=alice_auth)
+        assert r.status_code == 200, r.text
+    return {
+        "alice": alice,
+        "doing": doing,
+        "todo": todo,
+        "reviewed": reviewed,
+        "mentioned": mentioned,
+    }
+
+
+async def test_me_from_an_unlinked_sender_in_the_team_chat(lead: User):
+    assert await _me(None, scope="team") == LINK_TO_USE_ME
+
+
+async def test_me_in_the_team_chat_leaves_mentions_and_the_report_out(
+    client: AsyncClient, lead: User, mk_user, login
+):
+    w = await _my_world(client, lead, mk_user, login)
+
+    text = await _me(w["alice"], scope="team")
+
+    assert text is not None
+    assert text.split("\n") == [
+        f"Alice · Week {WEEK}",
+        "IN_PROGRESS",
+        f"{_key(w['doing'])} Login {AT}form",
+        "TODO",
+        f"{_key(w['todo'])} Signup page",
+        "Reviews waiting for you:",
+        f"{_key(w['reviewed'])} · Fix {SLASH}deploy for {AT}ops · Bob",
+        f"{BASE}/",
+    ]
+    assert _key(w["mentioned"]) not in text
+    assert "report" not in text.lower()
+    assert "801" not in text and "github.com" not in text
+
+
+async def test_me_in_private_adds_mentions_and_the_report_status(
+    client: AsyncClient, lead: User, mk_user, login
+):
+    w = await _my_world(client, lead, mk_user, login)
+
+    text = await _me(w["alice"], scope="private")
+
+    assert text is not None
+    lines = text.split("\n")
+    assert lines[:2] == [f"Alice · Week {WEEK}", "Friday report: draft"]
+    assert lines[-3:] == ["Mentions:", f"{_key(w['mentioned'])} Mention target", f"{BASE}/"]
+    assert f"{_key(w['reviewed'])} · Fix {SLASH}deploy for {AT}ops · Bob" in lines
+    assert "SECRET-EXCERPT" not in text
+
+
+async def test_me_with_nothing_this_week(lead: User, mk_user):
+    alice = await mk_user("alice", "Alice")
+    assert await _me(alice, scope="team") == (
+        f"Alice · Week {WEEK}\nNothing assigned to you this week.\n{BASE}/"
+    )
+    assert await _me(alice, scope="private") == (
+        f"Alice · Week {WEEK}\nFriday report: not started\n"
+        f"Nothing assigned to you this week.\n{BASE}/"
+    )
+
+
+async def test_me_in_a_linked_private_chat_through_the_tick(
+    lead: User, mk_user, tmp_path, monkeypatch
+):
+    fresh_process_state(monkeypatch, tmp_path)
+    alice = await mk_user("alice", "Alice")
+    await link(alice, 7070)
+    doing = await _ticket(lead, "Login form", status="IN_PROGRESS", assignees=(alice,))
+    api = FakeBotApi()
+    api.updates = [private_text(71, 7070, "/me")]
+
+    assert (await tick(api)).ok is True
+
+    (body,) = api.sent_to(7070)
+    assert body["text"].split("\n") == [
+        f"Alice · Week {WEEK}",
+        "Friday report: not started",
+        "IN_PROGRESS",
+        f"{_key(doing)} Login form",
+        f"{BASE}/",
+    ]
+    assert body["reply_parameters"]["message_id"] == 71

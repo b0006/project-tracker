@@ -12,6 +12,7 @@ import pytest
 from src.integrations.telegram_cards import (
     BLOCKER_MAX,
     CARD_TITLE_MAX,
+    LINK_TO_USE_ME,
     LIST_CAP,
     MORE_REFS,
     TITLE_IN_LIST,
@@ -20,6 +21,7 @@ from src.integrations.telegram_cards import (
     CardView,
     DailyView,
     FreeRow,
+    MeView,
     PersonLine,
     PrLine,
     PrRow,
@@ -36,6 +38,7 @@ from src.integrations.telegram_cards import (
     render_cards,
     render_daily,
     render_free,
+    render_me,
     render_review,
     render_stuck,
     render_week,
@@ -580,4 +583,100 @@ def test_forty_emoji_cycle_rows_stay_within_the_budget(which: str):
     assert len([line for line in lines if line.startswith("UL-")]) <= LIST_CAP
     last = lines[-1]
     assert last.startswith("…and ") and last.endswith(f" more → {LIST_LINK}")
+    assert "@" not in text
+
+
+# ── /me (D-11) ───────────────────────────────────────────────────────────────
+
+HOME = "https://tracker.example/"
+
+
+def _me(**kw) -> MeView:
+    base = {
+        "name": "Alice",
+        "week_key": "2026-W46",
+        "groups": (
+            ("IN_PROGRESS", (TicketRef("UL-1", "Login @form", "IN_PROGRESS"),)),
+            ("TODO", (TicketRef("UL-2", "Signup page", "TODO"),)),
+        ),
+        "reviews": (PrRow(("UL-3",), "Fix /deploy", "Bob", "review_required", "success"),),
+        "mentions": None,
+        "report": None,
+    }
+    base.update(kw)
+    return MeView(**base)
+
+
+def test_link_to_use_me_is_one_fixed_line():
+    assert LINK_TO_USE_ME == "Link Telegram in Settings to use /me."
+
+
+def test_render_me_in_the_team_chat_has_no_mentions_or_report():
+    assert render_me(_me(), link=HOME, budget=BUDGET).split("\n") == [
+        "Alice · Week 2026-W46",
+        "IN_PROGRESS",
+        f"UL-1 Login {AT}form",
+        "TODO",
+        "UL-2 Signup page",
+        "Reviews waiting for you:",
+        f"UL-3 · Fix {SLASH}deploy · Bob",
+        HOME,
+    ]
+
+
+def test_render_me_in_private_adds_mentions_and_the_report_status():
+    view = _me(mentions=(TicketRef("UL-4", "Ping @me", "TODO"),), report="draft")
+    assert render_me(view, link=HOME, budget=BUDGET).split("\n") == [
+        "Alice · Week 2026-W46",
+        "Friday report: draft",
+        "IN_PROGRESS",
+        f"UL-1 Login {AT}form",
+        "TODO",
+        "UL-2 Signup page",
+        "Reviews waiting for you:",
+        f"UL-3 · Fix {SLASH}deploy · Bob",
+        "Mentions:",
+        f"UL-4 Ping {AT}me",
+        HOME,
+    ]
+
+
+@pytest.mark.parametrize(
+    ("status", "word"),
+    [
+        ("not_started", "not started"),
+        ("draft", "draft"),
+        ("submitted", "submitted"),
+        ("edited_after_submit", "edited after submit"),
+    ],
+)
+def test_render_me_words_the_report_status(status: str, word: str):
+    text = render_me(_me(report=status, mentions=()), link=HOME, budget=BUDGET)
+    assert f"Friday report: {word}" in text.split("\n")
+
+
+def test_render_me_with_nothing_this_week():
+    text = render_me(_me(groups=(), reviews=()), link=HOME, budget=BUDGET)
+    assert text.split("\n") == [
+        "Alice · Week 2026-W46",
+        "Nothing assigned to you this week.",
+        HOME,
+    ]
+
+
+def test_render_me_stays_within_the_budget_with_emoji_titles():
+    many = tuple(TicketRef(f"UL-{i}", _emoji(i), "IN_PROGRESS") for i in range(40))
+    view = _me(
+        name=_emoji(0),
+        groups=(("IN_PROGRESS", many),),
+        reviews=tuple(
+            PrRow((f"UL-{i}",), _emoji(i), _emoji(i), "review_required", "success")
+            for i in range(40)
+        ),
+        mentions=many,
+        report="draft",
+    )
+    text = render_me(view, link=HOME, budget=BUDGET)
+    assert u16(text) <= BUDGET
+    assert text.split("\n")[-1].startswith("…and ")
     assert "@" not in text
