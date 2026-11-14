@@ -801,7 +801,7 @@ Plans:
   2. `/who`, `/me`, `/week`, `/free`, `/stuck`, `/blocked`, `/review`, `/daily`, `/meetings`, `/phase N`, `/roadmap`, `/tz`, `/find text` and `/help` answer from the same read models as the Team, My work, Cycles, Roadmap, ТЗ and Meetings pages; long lists are cut with "ещё N" and a link; every message fits Telegram's limit.
   3. The bot answers only in the bound, unbroken team chat (in its topic) and in private chats of linked active non-system users; anywhere else, and to bots, anonymous admins or channel posts, it stays silent; `/me` needs a linked sender; meetings in the group show only team-audience ones with no call link; nothing lead-only (reports, lead docs, lead meetings) is ever shown.
   4. The bot never writes tracker data, never logs message text, rate-limits per chat and per user (silent drops), and a failure in a query never fails the tick, the poll offset or the bind flow.
-  5. `setMyCommands` publishes the menu (Russian descriptions); ADR 0028, ARCHITECTURE, CLAUDE.md, deploy/README "Telegram", the Settings → Telegram hint and CHANGELOG are updated; full api and ui suites green locally.
+  5. `setMyCommands` publishes the menu (English descriptions; all bot copy is English); ADR 0028, ARCHITECTURE, CLAUDE.md, deploy/README "Telegram", the Settings → Telegram hint and CHANGELOG are updated; full api and ui suites green locally.
 **Plans:** 0 plans
 
 Plans:
