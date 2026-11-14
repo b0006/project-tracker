@@ -3,14 +3,14 @@ gsd_state_version: "1.0"
 current_phase: 11
 current_phase_name: DB Schema View
 status: executing
-stopped_at: Completed 11-05-PLAN.md
-last_updated: "2026-11-14T22:04:25.647Z"
-state_head: c03b6e751f7992a553f30686d711739bd12262cb
+stopped_at: Completed 11-06-PLAN.md
+last_updated: "2026-11-14T22:18:20.718Z"
+state_head: d96cf6efe9a4b175b23ceb9e98928b211c8988a1
 progress:
   total_phases: 15
   completed_phases: 13
   total_plans: 184
-  completed_plans: 180
+  completed_plans: 181
   percent: 98
 last_activity: 2026-11-10
 last_activity_desc: Phase 7 (Meeting Calendar and Time Zones) complete — deployed in release 20261110-114314-6c1afadd and verified (production public checks + signed-in walk-through on a local copy of the same commit)
@@ -27,7 +27,7 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 
 ## Current Position
 
-Phase 11 (DB Schema View) — executing on `feat/db-schema-view` (stacked on PR #4), plans 5 of 8 done (11-01: mermaid 12.2.0 exact pin, lead-approved and age-checked, `MermaidBlock` + `mermaidLoader` behind `MdPre` in every Markdown mode, strict config, dark mode, fallbacks, 320 px box, build with no eval and nginx.conf unchanged; its browser check is for UAT 11-08. 11-02: pure `core/prisma_schema` parser, `core/schema_doc` page generator with goldens, `db-schema-preview --file`. 11-03: migration `0023_db_schema` (`doc_pages` rebuilt for `source = 'generated'`, VARCHAR(16); one-row `db_schema_state`; data-preserving downgrade, proven both ways), `docs_service.write_generated_page`, read-only on every REST and MCP write path, reserved `generated/` root, MCP `Generator` label, visibility sweep case. 11-04: `DB_SCHEMA_REPO`/`_BRANCH`/`_PATH` settings, token-optional `GitHubClient.public` reads (commits then contents), `db_schema_service`, the network job `db_schema_refresh` (nightly `n:<date>` + `r:<request_seq>`), seven failure codes with the last good page kept, the push trigger in the inbox transaction, `db-schema-refresh [--file]`. 11-05: the Docs UI shows the generated page with a `Generated` tag, `Generated from the schema {time}`, History only and its own `Generated` tree group; the UI reserves `generated/` (`RESERVED_ROOTS`); history and the version banner credit `Generator` with the short sha; both generator goldens parse with the real mermaid 12.2.0 unchanged). Next: 11-06.
+Phase 11 (DB Schema View) — executing on `feat/db-schema-view` (stacked on PR #4), plans 6 of 8 done (11-01: mermaid 12.2.0 exact pin, lead-approved and age-checked, `MermaidBlock` + `mermaidLoader` behind `MdPre` in every Markdown mode, strict config, dark mode, fallbacks, 320 px box, build with no eval and nginx.conf unchanged; its browser check is for UAT 11-08. 11-02: pure `core/prisma_schema` parser, `core/schema_doc` page generator with goldens, `db-schema-preview --file`. 11-03: migration `0023_db_schema` (`doc_pages` rebuilt for `source = 'generated'`, VARCHAR(16); one-row `db_schema_state`; data-preserving downgrade, proven both ways), `docs_service.write_generated_page`, read-only on every REST and MCP write path, reserved `generated/` root, MCP `Generator` label, visibility sweep case. 11-04: `DB_SCHEMA_REPO`/`_BRANCH`/`_PATH` settings, token-optional `GitHubClient.public` reads (commits then contents), `db_schema_service`, the network job `db_schema_refresh` (nightly `n:<date>` + `r:<request_seq>`), seven failure codes with the last good page kept, the push trigger in the inbox transaction, `db-schema-refresh [--file]`. 11-05: the Docs UI shows the generated page with a `Generated` tag, `Generated from the schema {time}`, History only and its own `Generated` tree group; the UI reserves `generated/` (`RESERVED_ROOTS`); history and the version banner credit `Generator` with the short sha; both generator goldens parse with the real mermaid 12.2.0 unchanged. 11-06: lead-only `POST /github/schema/resync` (202, asks the worker only; 409 `db_schema_off`; pending coalesces; 429 `rate_limited` under 30 s after the last request), the `db_schema` block on `GET /github/status`, OpenAPI + codegen, the `/github` `DB schema page:` line with Resync schema and the jobs copy; its 320 px check is for UAT 11-08). Next: 11-07.
 
 Phase: 10 (Telegram Bot Queries) — executed 6 of 7 plans on `feat/telegram-queries`, PR #4 open (not merged, not deployed). Review 0C/4W/9I fixed or accepted (10-REVIEW-FIX.md); security SECURED 37/37 (10-SECURITY.md); verification human_needed 5/7 (10-VERIFICATION.md); full suites green at the final head (api 6415, ui 3256). **10-07 (dev-bot walk-through and the D-24 entity probe) deferred by the lead on 2026-11-14 until after Phase 11** — 10-UAT.md holds the three pending items; Phase 10 must not be deployed before the probe passes (T-10-36).
 
@@ -196,6 +196,7 @@ Decided 2026-11-08 (lead): phases 5.1–5.4 inserted (5.1 = sign-in and registra
 | Phase 11 P03 | 11 min | 3 tasks | 12 files |
 | Phase 11 P04 | 20 min | 3 tasks | 19 files |
 | Phase 11 P05 | 8 min | 3 tasks | 16 files |
+| Phase 11 P06 | 11 min | 3 tasks | 19 files |
 
 ## Accumulated Context
 
@@ -427,6 +428,7 @@ Recent decisions affecting current work:
 - [Phase 11]: 11-04: the schema refresh needs no token (GitHubClient.public, anonymous without GITHUB_TOKEN); a request period r:<seq> already handled by an earlier run makes no GitHub call, so the nightly run and a pending request cost one check
 - [Phase 11]: 11-04: a failed check records only db_schema_state (code from ERROR_CODES) and raises DbSchemaRefreshError whose text is the code; the page and the last good commit facts stay
 - [Phase 11]: 11-05: the generator's goldens parse with mermaid 12.2.0 unchanged; the UI reserves generated/ via RESERVED_ROOTS (mirror of doc_outline); history credits Generator with the short sha
+- [Phase 11]: 11-06: the lead's DB schema Resync only bumps the worker's request counter (never GitHub); pending coalesces, a 30 s floor after the last request (Resync or push) is 429 rate_limited; the status block nulls repo/path/branch and pending while off
 
 ### Pending Todos
 
@@ -451,6 +453,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-14T22:04:22.276Z
-Stopped at: Completed 11-05-PLAN.md
+Last session: 2026-11-14T22:18:18.661Z
+Stopped at: Completed 11-06-PLAN.md
 Resume file: None
