@@ -18,7 +18,9 @@ export const MERMAID_MAX_CHARS = 50_000
 export const RENDER_DEBOUNCE_MS = 250
 
 // `initialize({ secure })` replaces mermaid's default list, so its six defaults are repeated
-// (RESEARCH Pitfall 3) before the four keys this app adds.
+// (RESEARCH Pitfall 3) before the six keys this app adds. `layout` and `look` are pinned too
+// (review WR-04): a diagram's directive could otherwise ask for ELK (a 450 kB gzip chunk for
+// every reader) or the `neo` / `handDrawn` look, which ignores the dark theme.
 const SECURE_KEYS = [
   'secure',
   'securityLevel',
@@ -30,6 +32,8 @@ const SECURE_KEYS = [
   'dompurifyConfig',
   'themeCSS',
   'fontFamily',
+  'layout',
+  'look',
 ]
 
 /** The whole mermaid configuration for the app's light or dark theme (RESEARCH Pattern 3). */

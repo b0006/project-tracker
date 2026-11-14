@@ -133,6 +133,13 @@ describe('MermaidBlock fallbacks', () => {
     expect(container.querySelector('img')).toBeNull()
   })
 
+  it('shows a flowchart-elk diagram as its code block and never hands it to mermaid (WR-04)', async () => {
+    renderDocs(fence('flowchart-elk TD\n  A-->B\n'))
+    expect(screen.getByText('Diagram could not be rendered.')).toBeInTheDocument()
+    await sleep(300)
+    expect(mermaidMock.render).not.toHaveBeenCalled()
+  })
+
   it('shows the code block and asks for a reload when the chunk fails, never reloading', async () => {
     const reload = vi.fn()
     vi.stubGlobal('location', { ...window.location, reload })

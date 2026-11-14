@@ -63,9 +63,11 @@ describe('mermaidConfig', () => {
         'dompurifyConfig',
         'themeCSS',
         'fontFamily',
+        'layout',
+        'look',
       ]),
     )
-    expect(dark.secure).toHaveLength(10)
+    expect(dark.secure).toHaveLength(12)
   })
 })
 

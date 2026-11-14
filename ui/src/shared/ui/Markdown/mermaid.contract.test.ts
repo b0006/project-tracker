@@ -3,6 +3,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import mermaid from 'mermaid'
 import { describe, expect, it } from 'vitest'
+import { mermaidConfig } from './mermaidLoader'
 
 // The real mermaid 12.2.0 parser, no mock: jsdom cannot render, but parse works (RESEARCH
 // Pitfall 4). The sample is written for this test in the shape the lead pastes into
@@ -75,5 +76,22 @@ describe("mermaid contract: the generator's goldens", () => {
     expect(diagram).toContain('"Message" |o--o{ "Message" : "parent"')
     expect(diagram).toContain('"Message" }o--o{ "Task" : "tasks"')
     await expect(mermaid.parse(diagram)).resolves.toMatchObject({ diagramType: 'er' })
+  })
+})
+
+describe('mermaid contract: a diagram cannot loosen the pinned config (WR-04)', () => {
+  it.each([
+    ['an init directive', '%%{init: {"layout": "elk", "look": "neo"}}%%\nflowchart TD\n  A-->B\n'],
+    ['front matter', '---\nconfig:\n  layout: elk\n  look: handDrawn\n---\nflowchart TD\n  A-->B\n'],
+  ])('keeps dagre and the classic look against %s', async (_how, source) => {
+    mermaid.initialize(mermaidConfig(false))
+    const result = await mermaid.parse(source)
+    expect(result).toMatchObject({ diagramType: 'flowchart-v2' })
+    expect(result && result.config).not.toHaveProperty('layout')
+    expect(result && result.config).not.toHaveProperty('look')
+    const config = mermaid.mermaidAPI.getConfig()
+    expect(config.layout).toBe('dagre')
+    expect(config.look).toBe('classic')
+    expect(config.securityLevel).toBe('strict')
   })
 })

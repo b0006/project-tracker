@@ -18,6 +18,10 @@ interface Props {
 
 type Failure = 'render' | 'load' | 'size'
 
+/** The `flowchart-elk` header asks for the ELK layout through its detector, which `secure`
+ * cannot stop (review WR-04): such a diagram shows its code block instead of loading ELK. */
+const ELK_HEADER = /^\s*flowchart-elk\b/m
+
 type State = { svg?: string; error?: Exclude<Failure, 'size'> }
 
 const FAILURE_COPY: Record<Failure, string> = {
@@ -39,9 +43,10 @@ export const MermaidBlock = ({ source, fallback }: Props) => {
   const dark = isDarkColor(token.colorBgContainer)
   const [state, setState] = useState<State>({})
   const tooLarge = source.length > MERMAID_MAX_CHARS
+  const elk = ELK_HEADER.test(source)
 
   useEffect(() => {
-    if (source.length > MERMAID_MAX_CHARS) return
+    if (source.length > MERMAID_MAX_CHARS || ELK_HEADER.test(source)) return
     let live = true
     const timer = setTimeout(async () => {
       try {
@@ -58,7 +63,7 @@ export const MermaidBlock = ({ source, fallback }: Props) => {
     }
   }, [source, dark])
 
-  const failure: Failure | undefined = tooLarge ? 'size' : state.error
+  const failure: Failure | undefined = tooLarge ? 'size' : elk ? 'render' : state.error
   if (failure) {
     return (
       <div className="md-diagram-fallback">
