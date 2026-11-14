@@ -2,14 +2,14 @@
 gsd_state_version: "1.0"
 current_phase: 9
 status: complete
-stopped_at: Completed 10-01-PLAN.md
-last_updated: "2026-11-14T06:43:51.022Z"
-state_head: c673519e50214bd4573223b7fcb01b24762b8e0e
+stopped_at: Completed 10-02-PLAN.md
+last_updated: "2026-11-14T06:53:06.207Z"
+state_head: 2411664afd8760a204c7b3008497970e5b67fd49
 progress:
   total_phases: 14
   completed_phases: 13
   total_plans: 176
-  completed_plans: 170
+  completed_plans: 171
   percent: 93
 last_activity: 2026-11-10
 last_activity_desc: Phase 7 (Meeting Calendar and Time Zones) complete — deployed in release 20261110-114314-6c1afadd and verified (production public checks + signed-in walk-through on a local copy of the same commit)
@@ -183,6 +183,7 @@ Decided 2026-11-08 (lead): phases 5.1–5.4 inserted (5.1 = sign-in and registra
 | Phase 9 P07 | 8min | 3 tasks | 9 files |
 | Phase 09 P08 | 16min | 2 tasks | 8 files |
 | Phase 10 P01 | 15min | 3 tasks | 12 files |
+| Phase 10 P02 | 8min | 3 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -392,6 +393,8 @@ Recent decisions affecting current work:
 - [Phase 10]: apply_updates returns ApplyResult(replies, intents); query intents leave the poll transaction as plain data and are answered in one committed session per batch (ensure_current first, savepoint per query)
 - [Phase 10]: Bot answers are plain text; every title and display name goes through telegram_cards.safe (full-width at sign and solidus, controls and bidi stripped)
 - [Phase 10]: The /t handler reads the batch's team_status before cycle info so the week key reflects the lazy week close
+- [Phase 10]: Private intents carry user_id (the linked account) and asker (the sender id); still_allowed re-checks both in the answers' session
+- [Phase 10]: Linked private chats get help_text(private) at RANK_HELP for unknown text and a bare /start (D-20); unlinked chats keep HELP_TEXT for every text
 
 ### Pending Todos
 
@@ -416,6 +419,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-14T06:43:47.464Z
-Stopped at: Completed 10-01-PLAN.md
+Last session: 2026-11-14T06:53:04.119Z
+Stopped at: Completed 10-02-PLAN.md
 Resume file: None
