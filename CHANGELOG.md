@@ -8,7 +8,7 @@
 - **Limits and spacing:** a quick second question waits a few seconds instead of being lost (the team chat gets at most one answer every 3 s). Floods are dropped silently: 15 questions a minute in the team chat, 6 per person, 10 per private chat. The worker logs only a count.
 - **No pings:** a ticket title, a name, a daily blocker or a meeting title that holds `@someone` or `/command` is shown with a full-width `＠` or `／`, so an answer never pings anyone or offers a command to tap. People are named by display name, never by Telegram handle.
 - **The menu:** the worker publishes the English command menu itself (`setMyCommands`), so typing `/` in the team chat or opening the bot's menu lists the commands. BotFather `/setcommands` is no longer needed.
-- **Settings:** the Telegram card shows one hint line, "In the team chat: /t UL-123, /who, /week… — /help for all.", while Telegram is on.
+- **Settings:** the Telegram card shows one hint line while Telegram is on, in the form the team chat delivers: "In the team chat: /t@ulbi12_bot UL-123, /who@ulbi12_bot, /week@ulbi12_bot… — /help@ulbi12_bot for all, or pick one from the / menu." (without a cached bot name it points to the bot's `/` menu).
 - **Docs:** ADR 0028 "Read-only bot queries in the team chat" amends ADR 0023's rule that the bot ignores all other group text. `docs/ARCHITECTURE.md` gains flow 31 and rule 36, and `deploy/README.md` "Telegram" says how to ask, what the silent cases and the two log lines mean, how to check the menu, and how to run the one-time entity probe on a dev bot. No migration, no REST or MCP change, no new env key.
 
 ## Unreleased — Phase 9: Ticket Dependencies (migration 0022; MCP 37 of 37)
