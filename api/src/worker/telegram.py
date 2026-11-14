@@ -26,7 +26,11 @@ The poll sub-step (long polling, never a webhook, D-14):
    again after a 409 conflict, so a stale webhook can never block `getUpdates`;
 2. `getMe` at start and then every `BOT_REFRESH`, recorded through
    `telegram_service.record_bot_identity` in its own session (a rejected token, `hold`, clears
-   the cached username, D-16);
+   the cached username, D-16); after an ok `getMe`, with that session closed, the command menu
+   is published (Phase 10, D-12): `setMyCommands` for the default scope (the query commands
+   of `bot_commands.COMMANDS` plus `stop`) and for `all_group_chats` (the query commands), in
+   English; a failure is logged by its code only and never stops the poll (the next refresh
+   publishes it again), and a refused token publishes nothing;
 3. the stored offset is read in a session that is closed again (none after six idle days, A6);
 4. with no session open, one `getUpdates` (`timeout` `POLL_TIMEOUT`, A5) for messages and
    `my_chat_member` updates; a 409 `conflict` (another poller or a webhook) changes nothing,
@@ -59,6 +63,7 @@ import time
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 
+from ..core import bot_commands
 from ..core.config import settings
 from ..integrations.telegram_client import TelegramClient, TgResult
 from ..services import telegram_service
@@ -83,6 +88,11 @@ ALLOWED_UPDATES = ["message", "my_chat_member"]
 # A 409 from getUpdates (another poller, or a webhook) is logged as a WARNING at most this often,
 # at INFO in between, so a second poller does not write a WARNING every tick (Pitfall 6).
 CONFLICT_WARNING_EVERY = timedelta(hours=1)
+
+# The menu's scopes (D-12): private chats (with `/stop`) and every group (the query commands).
+MENU_SCOPES = ("default", "all_group_chats")
+# The private chats' one menu entry that is not a query command; the deep-link `/start` stays off.
+_STOP_ENTRY = {"command": "stop", "description": "Disconnect this chat"}
 
 # Bot usernames are 5-32 characters of letters, digits and `_`; anything else is not cached.
 _BOT_USERNAME_RE = re.compile(r"^[A-Za-z0-9_]{5,32}$")
@@ -145,6 +155,25 @@ def _getme_due() -> bool:
     return _getme_at is None or _clock() - _getme_at >= BOT_REFRESH.total_seconds()
 
 
+def _menu(scope: str) -> list[dict[str, str]]:
+    """The `setMyCommands` list for `scope`, in the order of `bot_commands.COMMANDS`."""
+    commands = [{"command": c.name, "description": c.description} for c in bot_commands.COMMANDS]
+    return [*commands, dict(_STOP_ENTRY)] if scope == "default" else commands
+
+
+async def _publish_menu(client: TelegramClient, *, deadline: float) -> None:
+    """[no txn] Publish the command menu for every scope; best effort (D-12)."""
+    for scope in MENU_SCOPES:
+        got = await _call_until(
+            client, deadline, "setMyCommands", {"commands": _menu(scope), "scope": {"type": scope}}
+        )
+        if got is None:
+            return  # out of time: the next refresh publishes it
+        if got.outcome != "ok":
+            # The short code only, never Telegram's description or a URL.
+            log.info("telegram: setMyCommands failed: %s", got.error)
+
+
 async def _refresh_bot_identity(
     session_factory: SessionFactory, client: TelegramClient, *, now: datetime, deadline: float
 ) -> None:
@@ -168,6 +197,8 @@ async def _refresh_bot_identity(
         )
         await db.commit()
     _getme_at = _clock()
+    if me.outcome == "ok":
+        await _publish_menu(client, deadline=deadline)
 
 
 async def _poll(
@@ -216,6 +247,7 @@ async def _poll(
     due = telegram_queries.take_due(
         busy={r.chat_id for r in replies}, cap=telegram_queries.MAX_ANSWERS_PER_TICK
     )
+    telegram_queries.log_drops()
     # [own txn, closed before any send] their answers (ADR 0028); no session when none is due
     answers = await telegram_queries.compute(session_factory, due, now=now, deadline=deadline)
     # [no txn] best-effort replies after the commit (D-14), inside their own small budget so

@@ -56,39 +56,119 @@ MIN_COMPUTE_ROOM_SECONDS = 1.0
 TEAM_SPACING_SECONDS = 3.0
 PRIVATE_SPACING_SECONDS = 1.0
 
+# The questions admitted per sliding minute (D-07): the team chat (Telegram allows about 20
+# messages a minute in a group), one asker in any chat, one private chat.
+TEAM_PER_MINUTE = 15
+USER_PER_MINUTE = 6
+PRIVATE_PER_MINUTE = 10
+WINDOW_SECONDS = 60.0
+# The queue's bounds (D-18): waiting per chat, waiting in all, and the longest wait.
+QUEUE_PER_CHAT = 5
+QUEUE_TOTAL = 20
+QUEUE_MAX_AGE_SECONDS = 60.0
+# The count-only drop line is written at most this often.
+DROP_LOG_EVERY_SECONDS = 60.0
+
 # The clock for the step deadline and the pacing; a seam for the tests.
 _clock = time.monotonic
 
 # Process state, reset by a restart (and by `_reset`): the waiting questions per chat, in arrival
-# order with the time they arrived, and when each chat was last answered.
+# order with the time they arrived; when each chat was last answered; the admission times per
+# window key (("team", chat), ("user", asker), ("private", chat)); the questions dropped since the
+# last drop line, and when that line was written.
 _waiting: dict[int, deque[tuple[float, QueryIntent]]] = {}
 _last_answer: dict[int, float] = {}
+_windows: dict[tuple[str, int], deque[float]] = {}
+_dropped = 0
+_drop_logged_at: float | None = None
 
 
 def _reset() -> None:
     """Forget the process state, as a restart does (the tests call it before each test)."""
+    global _dropped, _drop_logged_at
     _waiting.clear()
     _last_answer.clear()
+    _windows.clear()
+    _dropped = 0
+    _drop_logged_at = None
 
 
 def _spacing(intent: QueryIntent) -> float:
     return TEAM_SPACING_SECONDS if intent.scope == "team" else PRIVATE_SPACING_SECONDS
 
 
+def _limits(intent: QueryIntent) -> list[tuple[tuple[str, int], int]]:
+    """The windows `intent` counts in, each with its per-minute limit."""
+    chat = ("team", TEAM_PER_MINUTE) if intent.scope == "team" else ("private", PRIVATE_PER_MINUTE)
+    return [((chat[0], intent.chat_id), chat[1]), (("user", intent.asker), USER_PER_MINUTE)]
+
+
+def _window(key: tuple[str, int], now: float) -> deque[float]:
+    """The admissions of `key` within the last `WINDOW_SECONDS`, older ones forgotten."""
+    stamps = _windows.setdefault(key, deque())
+    while stamps and now - stamps[0] >= WINDOW_SECONDS:
+        stamps.popleft()
+    return stamps
+
+
+def _drop() -> None:
+    global _dropped
+    _dropped += 1
+
+
 def admit(intents: list[QueryIntent]) -> None:
-    """Queue a batch's intents, in arrival order, to be answered by `take_due`."""
+    """Queue a batch's intents, in arrival order, to be answered by `take_due`. A question over
+    a per-minute window it counts in, or over a queue bound, is dropped silently (counted for
+    the drop line, never answered); a dropped one takes no place in any window."""
     now = _clock()
     for intent in intents:
+        limits = _limits(intent)
+        windows = [(_window(key, now), limit) for key, limit in limits]
+        queue = _waiting.get(intent.chat_id)
+        waiting = sum(len(q) for q in _waiting.values())
+        if (
+            any(len(stamps) >= limit for stamps, limit in windows)
+            or (queue is not None and len(queue) >= QUEUE_PER_CHAT)
+            or waiting >= QUEUE_TOTAL
+        ):
+            _drop()
+            continue
+        for stamps, _ in windows:
+            stamps.append(now)
         _waiting.setdefault(intent.chat_id, deque()).append((now, intent))
+    for key in list(_windows):  # keep the state as small as the last minute's traffic
+        if not _window(key, now):
+            del _windows[key]
+
+
+def log_drops() -> None:
+    """Write `telegram: queries dropped by rate limit (N)` at INFO when questions were dropped
+    and no such line was written in the last `DROP_LOG_EVERY_SECONDS`. The count only: never a
+    chat, an asker, a command or a text (D-13). Called once per poll."""
+    global _dropped, _drop_logged_at
+    now = _clock()
+    if _dropped <= 0:
+        return
+    if _drop_logged_at is not None and now - _drop_logged_at < DROP_LOG_EVERY_SECONDS:
+        return
+    log.info("telegram: queries dropped by rate limit (%d)", _dropped)
+    _dropped = 0
+    _drop_logged_at = now
 
 
 def take_due(*, busy: set[int], cap: int) -> list[QueryIntent]:
     """The questions to answer this tick, taken out of the queue: at most one per chat, none for
     a chat in `busy` (it gets a poll reply this tick) or still inside its spacing, the chats with
-    the oldest waiting question first, at most `cap`."""
+    the oldest waiting question first, at most `cap`. A question that waited longer than
+    `QUEUE_MAX_AGE_SECONDS` is dropped (counted) instead of answered."""
     now = _clock()
-    for chat_id in [c for c, q in _waiting.items() if not q]:
-        del _waiting[chat_id]
+    for chat_id in list(_waiting):
+        queue = _waiting[chat_id]
+        while queue and now - queue[0][0] > QUEUE_MAX_AGE_SECONDS:
+            queue.popleft()
+            _drop()
+        if not queue:
+            del _waiting[chat_id]
     due: list[QueryIntent] = []
     for chat_id in sorted(_waiting, key=lambda c: _waiting[c][0][0]):
         if len(due) >= cap:
