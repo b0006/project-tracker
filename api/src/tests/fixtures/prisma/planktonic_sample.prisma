@@ -36,8 +36,14 @@ model Session {
 model Workspace {
   id       String            @id @db.Uuid
   slug     String            @unique
+  country  Uk                @default(GB) // an enum named like a mermaid key marker
   members  WorkspaceMember[]
   channels Channel[]
+}
+
+enum Uk {
+  GB
+  NI
 }
 
 enum WorkspaceRole {

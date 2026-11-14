@@ -63,7 +63,7 @@ deciders: Andrew (lead), Claude
 - **The generator (D-05, D-18):**
   - `core/prisma_schema.py` is a pure, linear-time parser of the Prisma subset: models, views, composite types, enums, field types with `?` and `[]`, field and block attributes, and `///` doc comments. It never raises; anything it cannot read is counted and skipped.
   - `core/schema_doc.py` renders the page: the source line linking the file and the commit, `## Diagram` with one quoted, mermaid-safe `erDiagram`, then a table per model and per enum, with escaped doc comments and type links on the server's own anchors.
-  - Bump `GENERATOR_VERSION` (1) whenever the output changes, and the next check regenerates the page.
+  - Bump `GENERATOR_VERSION` (2 since the review fixes: a type named pk, fk or uk gets the same `_` suffix as such a field name) whenever the output changes, and the next check regenerates the page.
   - Caps: the file is refused above 512 KB before it is decoded. A diagram over 45,000 characters drops its field lists (entities and relations only) and says so. Over 50,000 the diagram is left out with a note pointing at the tables.
 - **Fetch and triggers (D-02, D-14, D-15):**
   - The env keys are `DB_SCHEMA_REPO` (default `ulbi-project-group-12/planktonic`; empty turns the page off), `DB_SCHEMA_BRANCH` (empty means the repository's default branch) and `DB_SCHEMA_PATH` (default `apps/api/prisma/schema.prisma`). They are validated at start.

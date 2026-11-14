@@ -32,6 +32,13 @@ describe('mermaid contract', () => {
     await expect(mermaid.parse(SAMPLE)).resolves.toMatchObject({ diagramType: 'er' })
   })
 
+  it('rejects a type named like a key marker, which is why the generator suffixes it (WR-03)', async () => {
+    await expect(mermaid.parse('erDiagram\n  "User" {\n    Uk country\n  }\n')).rejects.toThrow()
+    await expect(
+      mermaid.parse('erDiagram\n  "User" {\n    Uk_ country\n  }\n'),
+    ).resolves.toMatchObject({ diagramType: 'er' })
+  })
+
   it('rejects an unclosed attribute block', async () => {
     await expect(mermaid.parse('erDiagram\n  "User" {\n    String id PK\n')).rejects.toThrow()
   })
@@ -57,10 +64,11 @@ describe("mermaid contract: the generator's goldens", () => {
   it('parses the diagram of planktonic_sample.expected.md', async () => {
     const diagram = mermaidFence(golden('planktonic_sample.expected.md'))
     // The tricky shapes are inside what is parsed: a keyword-named entity, a renamed `pk` field,
-    // an Unsupported type, a self relation and a many-to-many.
+    // an enum type named `Uk` (WR-03), an Unsupported type, a self relation and a many-to-many.
     expect(diagram).toMatch(/^erDiagram\n/)
     expect(diagram).toContain('"end" {')
     expect(diagram).toContain('Int pk_')
+    expect(diagram).toContain('Uk_ country')
     expect(diagram).toContain('Unsupported embedding')
     expect(diagram).toContain('"Message" |o--o{ "Message" : "parent"')
     expect(diagram).toContain('"Message" }o--o{ "Task" : "tasks"')

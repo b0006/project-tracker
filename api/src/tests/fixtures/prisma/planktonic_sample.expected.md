@@ -2,7 +2,7 @@
 
 Generated from [`apps/api/prisma/schema.prisma`](https://github.com/ulbi-project-group-12/planktonic/blob/0123456789abcdef0123456789abcdef01234567/apps/api/prisma/schema.prisma) at commit [`0123456`](https://github.com/ulbi-project-group-12/planktonic/commit/0123456789abcdef0123456789abcdef01234567), 2026-11-20 14:03 UTC.
 
-Database: postgresql · 9 models · 2 enums
+Database: postgresql · 9 models · 3 enums
 
 Read-only: the tracker generates this page from the schema file and refreshes it after a push to the schema.
 
@@ -29,6 +29,7 @@ erDiagram
     "Workspace" {
         String id PK
         String slug UK
+        Uk_ country
     }
     "WorkspaceMember" {
         String workspaceId PK, FK
@@ -116,6 +117,7 @@ Indexes: `@@index([userId, revokedAt])`
 |---|---|---|---|---|
 | id | `String` | no | `@id @db.Uuid` |  |
 | slug | `String` | no | `@unique` |  |
+| country | [`Uk`](#uk) | no | `@default(GB)` |  |
 | members | [`WorkspaceMember[]`](#workspacemember) | — |  |  |
 | channels | [`Channel[]`](#channel) | — |  |  |
 
@@ -195,6 +197,13 @@ Unique: `@@unique([number])`
 | id | `Int` | no | `@id` |  |
 
 ## Enums
+
+### Uk
+
+| Value | Mapped to | Description |
+|---|---|---|
+| GB |  |  |
+| NI |  |  |
 
 ### WorkspaceRole
 

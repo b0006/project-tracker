@@ -174,6 +174,29 @@ def test_key_names_in_any_case_and_lists():
     assert "        Int ok\n" in d
 
 
+def test_type_names_like_key_markers_get_the_suffix_in_any_case():
+    """Review WR-03: mermaid reads a pk/fk/uk type (any case) as a key marker."""
+    s = parse(
+        "enum Uk {\n  GB\n}\nenum pk {\n  A\n}\nenum FK {\n  B\n}\n"
+        "model K {\n  id Int @id\n  country Uk\n  many pk[]\n  maybe FK?\n  Pk Uk\n}\n"
+    )
+    d = er_diagram(s)
+    assert "        Uk_ country\n" in d
+    assert "        pk_[] many\n" in d
+    assert "        FK_ maybe\n" in d
+    assert "        Uk_ Pk_\n" in d
+    # The tables keep the schema's own type names (only the diagram needs the suffix).
+    page = render(s, source=SOURCE)
+    assert "Uk_" not in page.split("```mermaid", 1)[0]
+    assert "Uk_" not in page.rsplit("```", 1)[1]
+
+
+def test_the_sample_diagram_suffixes_an_enum_named_uk(diagram: str):
+    workspace = diagram[diagram.index('"Workspace" {') :]
+    workspace = workspace[: workspace.index("    }")]
+    assert "        Uk_ country\n" in workspace
+
+
 def test_an_entity_without_scalar_fields_is_a_bare_name():
     s = parse("model A {\n  bs B[]\n}\nmodel B {\n  id Int @id\n}\n")
     d = er_diagram(s)
@@ -268,7 +291,7 @@ def test_the_page_shape(page: str):
         f"Generated from [`apps/api/prisma/schema.prisma`]({base}/blob/{SHA}/apps/api/prisma/"
         f"schema.prisma) at commit [`0123456`]({base}/commit/{SHA}), 2026-11-20 14:03 UTC."
     )
-    assert lines[4] == "Database: postgresql · 9 models · 2 enums"
+    assert lines[4] == "Database: postgresql · 9 models · 3 enums"
     headings = [line for line in lines if line.startswith("## ")]
     assert headings == ["## Diagram", "## Models", "## Enums"]
     assert page.count("```mermaid\nerDiagram\n") == 1

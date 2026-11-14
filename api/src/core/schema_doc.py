@@ -9,8 +9,9 @@ the commit, the database line, a read-only line; `## Diagram` with one mermaid `
 
 The diagram follows the escaping rules probed against the real mermaid parser (RESEARCH): every
 entity name quoted, no aliases, scalar and enum fields only, `Type[]` for lists, `Unsupported` for
-`Unsupported("…")`, never a `?`, a comment or a directive, a `_` after an attribute named pk, fk or
-uk in any case, and keys `PK`, `FK`, `UK`. Relationships come from the `@relation(fields: …)` side
+`Unsupported("…")`, never a `?`, a comment or a directive, a `_` after an attribute name or a
+type named pk, fk or uk in any case (mermaid's lexer reads those words as key markers), and keys
+`PK`, `FK`, `UK`. Relationships come from the `@relation(fields: …)` side
 (RESEARCH Pattern 5); an implicit many-to-many pair is drawn once. A diagram over
 `DIAGRAM_SOFT_MAX` characters drops its attribute blocks and says so; one still over `DIAGRAM_MAX`
 (mermaid's `maxTextSize`) is left out with a note pointing at the tables.
@@ -33,7 +34,7 @@ from urllib.parse import quote
 from .doc_outline import Slugger
 from .prisma_schema import Field, Model, Schema, field_list, relation_args
 
-GENERATOR_VERSION = 1
+GENERATOR_VERSION = 2
 DIAGRAM_SOFT_MAX = 45_000
 DIAGRAM_MAX = 50_000
 
@@ -230,6 +231,11 @@ def er_diagram(schema: Schema, *, with_attributes: bool = True) -> str:
                 if index.is_relation(f) or index.is_composite(f):
                     continue
                 type_name = "Unsupported" if f.unsupported else f.type
+                # mermaid's ER lexer reads a pk/fk/uk word (any case) as a key marker before an
+                # attribute word, so a type named like one (an `enum Uk`) needs the same suffix
+                # as a field name, or the whole diagram fails to parse (review WR-03).
+                if type_name.lower() in _KEY_NAMES:
+                    type_name += "_"
                 if f.list:
                     type_name += "[]"
                 name = f.name + "_" if f.name.lower() in _KEY_NAMES else f.name

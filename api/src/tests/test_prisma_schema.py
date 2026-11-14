@@ -50,7 +50,7 @@ def test_fixture_models_enums_and_provider_in_file_order(schema: Schema):
         "end",
     ]
     assert {m.kind for m in schema.models} == {"model"}
-    assert [e.name for e in schema.enums] == ["WorkspaceRole", "ChannelType"]
+    assert [e.name for e in schema.enums] == ["Uk", "WorkspaceRole", "ChannelType"]
     assert schema.provider == "postgresql"
     assert schema.skipped == 0  # the generator block is read, not skipped
 
