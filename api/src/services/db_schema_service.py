@@ -225,7 +225,6 @@ async def begin_check(db: AsyncSession) -> CheckPlan:
         page is not None
         and page.source == docs_service.GENERATED_SOURCE
         and page.archived_at is None
-        and page.current_version > 0
     )
     return CheckPlan(
         seq=st.request_seq,

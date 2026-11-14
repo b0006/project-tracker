@@ -433,12 +433,15 @@ async def write_generated_page(
         )
         db.add(page)
         await db.flush()
-        current = None
+        changed = True
         outcome: Literal["created", "updated", "unchanged"] = "created"
     else:
+        # A generated page is inserted together with its version 1 and versions are append-only
+        # (0013's triggers), so an existing one always has its current version.
         current = await _current_version(db, page)
-        outcome = "unchanged"
-    changed = current is None or (current.title, current.body_md) != (title, body_md)
+        assert current is not None
+        changed = (current.title, current.body_md) != (title, body_md)
+        outcome = "updated" if changed else "unchanged"
     if changed:
         db.add(
             DocPageVersion(
@@ -457,9 +460,8 @@ async def write_generated_page(
             )
         )
         page.current_version += 1
-        if current is not None:
+        if outcome == "updated":
             page.revision += 1
-            outcome = "updated"
         page.title = title
         page.updated_at = now
         page.updated_by = None
