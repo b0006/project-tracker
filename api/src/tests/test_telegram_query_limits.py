@@ -4,23 +4,34 @@ even when that tick's `getUpdates` brings nothing new; at most one answer per ch
 most `MAX_ANSWERS_PER_TICK` per tick, and none for a chat that gets a bind or help reply in the
 same tick.
 
+The limits (D-07): the team chat takes at most 15 questions a minute, one asker 6 (any chat), one
+private chat 10; a chat's queue holds at most 5, the whole queue 20, and a question that waited
+over 60 s is dropped. A dropped question gets no reply; the worker logs one count-only INFO line
+a minute at most. The menu (D-12): `setMyCommands` for the default scope and for every group,
+after a successful `getMe`, never blocking the poll.
+
 The pacing clock (`telegram_queries._clock`) is a fake one each test moves by hand. Every
 Telegram client runs on the fake Bot API (`telegram_helpers`): no test reaches Telegram.
 """
 
 from __future__ import annotations
 
+import logging
+import time
 from datetime import timedelta
 
 import pytest
 from httpx import AsyncClient
 
+from src.core.bot_commands import COMMANDS
 from src.core.db import SessionLocal
 from src.models import User
 from src.services import telegram_service
+from src.services.telegram_service import QueryIntent
+from src.worker import telegram as tg_worker
 from src.worker import telegram_queries
 
-from .telegram_helpers import FakeBotApi, private_text
+from .telegram_helpers import FakeBotApi, err, private_text
 from .telegram_query_helpers import (
     NOW,
     TEAM_CHAT,
@@ -213,3 +224,235 @@ async def test_a_chat_with_a_help_reply_gets_its_answer_next_tick(keys, member, 
     clock.at(1)
     assert (await tick(api, now=_later(1))).ok is True
     assert _cards(api.sent_to(777)) == [(first, 2)]
+
+
+# ── the per-minute limits, the queue bounds and the drop log (D-07, D-18) ─────
+
+DROPPED = "telegram: queries dropped by rate limit"
+
+
+def _intent(chat_id: int = TEAM_CHAT, *, asker: int = ASKER, n: int = 1) -> QueryIntent:
+    return QueryIntent(
+        chat_id=chat_id,
+        thread_id=None,
+        reply_to=n,
+        scope="team" if chat_id == TEAM_CHAT else "private",
+        asker=asker,
+        user_id=None,
+        command="who",
+        args=(),
+        raw="",
+    )
+
+
+def _drop_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [r.getMessage() for r in caplog.records if DROPPED in r.getMessage()]
+
+
+async def test_one_asker_gets_six_questions_a_minute(keys, clock, caplog):
+    first, _ = keys
+    await bind_team_chat()
+    api = FakeBotApi()
+    with caplog.at_level(logging.INFO, logger="tracker.worker"):
+        # Two questions a tick, 3 s apart: the seventh and the eighth are over the asker's six.
+        for t in range(4):
+            clock.at(3 * t)
+            api.updates = [
+                ask(10 + 2 * t, f"/t@ulbi_test_bot {first}", from_id=ASKER),
+                ask(11 + 2 * t, f"/t@ulbi_test_bot {first}", from_id=ASKER),
+            ]
+            assert (await tick(api, now=_later(3 * t))).ok is True
+        for t in range(4, 9):  # nothing new arrives; the waiting ones go out one by one
+            clock.at(3 * t)
+            assert (await tick(api, now=_later(3 * t))).ok is True
+
+    answered = [m for _, m in _cards(api.sent_to(TEAM_CHAT))]
+    assert answered == [10, 11, 12, 13, 14, 15]
+    assert _drop_lines(caplog) == [f"{DROPPED} (2)"]
+    assert all(r.levelno == logging.INFO for r in caplog.records if DROPPED in r.getMessage())
+
+
+def _serve(clock: FakeClock, seconds: float) -> list[QueryIntent]:
+    clock.at(seconds)
+    return telegram_queries.take_due(busy=set(), cap=telegram_queries.MAX_ANSWERS_PER_TICK)
+
+
+def test_the_team_chat_takes_fifteen_questions_a_minute(clock):
+    answered = []
+    for i in range(16):  # sixteen askers, one question every 3 s: all within one minute
+        clock.at(3 * i)
+        telegram_queries.admit([_intent(asker=1000 + i, n=i)])
+        answered += _serve(clock, 3 * i)
+    assert [q.reply_to for q in answered] == list(range(15))
+    assert telegram_queries._dropped == 1
+
+
+def test_a_chat_queue_holds_five_and_the_rest_of_the_batch_is_dropped(clock):
+    telegram_queries.admit([_intent(asker=1000 + i, n=i) for i in range(7)])
+    assert telegram_queries._dropped == 2
+    answered = []
+    for t in range(5):
+        answered += _serve(clock, 3 * t)
+    assert [q.reply_to for q in answered] == [0, 1, 2, 3, 4]
+    # The dropped two never took a place in the team chat's minute: ten more fit.
+    telegram_queries.admit([_intent(asker=2000 + i, n=100 + i) for i in range(5)])
+    assert telegram_queries._dropped == 2
+
+
+def test_the_whole_queue_holds_twenty(clock):
+    for chat in range(4):  # four private chats with five waiting each: twenty
+        telegram_queries.admit([_intent(900 + chat, asker=900 + chat, n=i) for i in range(5)])
+    assert telegram_queries._dropped == 0
+    telegram_queries.admit([_intent()])  # the twenty-first
+    assert telegram_queries._dropped == 1
+    assert TEAM_CHAT not in telegram_queries._waiting
+
+
+@pytest.mark.parametrize(("per_user", "admitted"), [(6, 6), (100, 10)])
+def test_a_private_chat_takes_ten_a_minute_and_its_asker_six(
+    clock, monkeypatch, per_user, admitted
+):
+    """The asker's limit binds first; with it raised, the private chat's ten still holds."""
+    monkeypatch.setattr(telegram_queries, "USER_PER_MINUTE", per_user)
+    answered = []
+    for i in range(11):
+        clock.at(i)
+        telegram_queries.admit([_intent(701, asker=701, n=i)])
+        answered += _serve(clock, i)
+    assert len(answered) == admitted
+    assert telegram_queries._dropped == 11 - admitted
+
+
+def test_a_question_that_waited_over_a_minute_is_dropped(clock):
+    telegram_queries.admit([_intent(701, asker=701)])
+    clock.at(30)
+    assert telegram_queries.take_due(busy={701}, cap=5) == []  # waiting behind a reply
+    assert telegram_queries._dropped == 0
+    assert _serve(clock, telegram_queries.QUEUE_MAX_AGE_SECONDS + 1) == []
+    assert telegram_queries._dropped == 1
+    assert telegram_queries._waiting == {}
+
+
+def test_the_drop_line_is_written_at_most_once_a_minute_with_the_count_only(clock, caplog):
+    with caplog.at_level(logging.INFO, logger="tracker.worker"):
+        telegram_queries.admit([_intent(asker=1000 + i, n=i) for i in range(7)])  # 2 dropped
+        telegram_queries.log_drops()
+        assert _drop_lines(caplog) == [f"{DROPPED} (2)"]
+
+        clock.at(10)
+        telegram_queries.admit([_intent(asker=2000 + i, n=i) for i in range(3)])  # 3 more
+        telegram_queries.log_drops()
+        clock.at(59)
+        telegram_queries.log_drops()
+        assert _drop_lines(caplog) == [f"{DROPPED} (2)"]
+
+        clock.at(60)
+        telegram_queries.log_drops()
+        telegram_queries.log_drops()
+        assert _drop_lines(caplog) == [f"{DROPPED} (2)", f"{DROPPED} (3)"]
+
+        clock.at(200)
+        telegram_queries.log_drops()  # nothing dropped since: no line
+    assert _drop_lines(caplog) == [f"{DROPPED} (2)", f"{DROPPED} (3)"]
+    for record in caplog.records:
+        line = record.getMessage()
+        assert str(TEAM_CHAT) not in line and str(ASKER) not in line, line
+        assert "1000" not in line and "who" not in line, line
+
+
+def test_the_windows_have_room_again_after_a_minute(clock):
+    for i in range(6):
+        clock.at(i)
+        telegram_queries.admit([_intent(701, asker=701, n=i)])
+        assert len(_serve(clock, i)) == 1
+    clock.at(30)
+    telegram_queries.admit([_intent(701, asker=701, n=6)])
+    assert telegram_queries._dropped == 1
+    clock.at(66)
+    telegram_queries.admit([_intent(701, asker=701, n=7)])
+    assert telegram_queries._dropped == 1
+    assert [q.reply_to for q in _serve(clock, 66)] == [7]
+
+
+def test_reset_forgets_the_queue_the_windows_and_the_count(clock):
+    telegram_queries.admit([_intent(asker=1000 + i, n=i) for i in range(7)])
+    telegram_queries._reset()
+    assert telegram_queries._waiting == {}
+    assert telegram_queries._dropped == 0
+    for i in range(5):
+        telegram_queries.admit([_intent(asker=ASKER, n=i)])
+    assert telegram_queries._dropped == 0
+
+
+# ── the command menu (D-12) ──────────────────────────────────────────────────
+
+
+def _menus(api: FakeBotApi) -> list[dict]:
+    return api.bodies("setMyCommands")
+
+
+async def test_the_menu_is_published_after_getme_on_a_fresh_process():
+    api = FakeBotApi()
+    assert (await tick(api)).ok is True
+
+    default, groups = _menus(api)
+    assert default["scope"] == {"type": "default"}
+    assert groups["scope"] == {"type": "all_group_chats"}
+    names = [spec.name for spec in COMMANDS]
+    assert [c["command"] for c in default["commands"]] == [*names, "stop"]
+    assert [c["command"] for c in groups["commands"]] == names
+    assert len(default["commands"]) == 16 and len(groups["commands"]) == 15
+    assert default["commands"][-1] == {"command": "stop", "description": "Disconnect this chat"}
+    for entry in default["commands"]:
+        assert entry["command"] == entry["command"].lower()
+        assert 3 <= len(entry["description"]) <= 256
+    assert [c["description"] for c in groups["commands"]] == [s.description for s in COMMANDS]
+    methods = api.methods()
+    first, second = (i for i, m in enumerate(methods) if m == "setMyCommands")
+    assert methods.index("getMe") < first < second < methods.index("getUpdates")
+
+
+async def test_the_menu_is_published_again_only_with_the_daily_getme(monkeypatch):
+    api = FakeBotApi()
+    assert (await tick(api)).ok is True
+    assert len(_menus(api)) == 2
+
+    assert (await tick(api, now=_later(5))).ok is True
+    assert len(_menus(api)) == 2
+
+    stale = time.monotonic() - tg_worker.BOT_REFRESH.total_seconds() - 1
+    monkeypatch.setattr(tg_worker, "_getme_at", stale)
+    assert (await tick(api, now=_later(10))).ok is True
+    assert api.methods().count("getMe") == 2
+    assert [b["scope"]["type"] for b in _menus(api)] == [
+        "default",
+        "all_group_chats",
+        "default",
+        "all_group_chats",
+    ]
+
+
+async def test_a_failing_menu_call_is_logged_by_code_and_never_stops_the_poll(member, caplog):
+    token = await _token_for(member)
+    api = FakeBotApi()
+    api.answers["setMyCommands"].append(err(500, "Internal Server Error"))
+    api.updates = [private_text(1, 777, "/start " + token)]
+
+    with caplog.at_level(logging.INFO, logger="tracker.worker"):
+        assert (await tick(api)).ok is True
+
+    lines = [r.getMessage() for r in caplog.records if "setMyCommands" in r.getMessage()]
+    assert lines == ["telegram: setMyCommands failed: http_500"]
+    assert "getUpdates" in api.methods()
+    (confirmation,) = api.sent_to(777)
+    assert confirmation["text"].startswith("Connected to Ulbi Tracker as Member.")
+    async with SessionLocal() as db:
+        assert (await db.get(User, member.id)).telegram_chat_id == 777
+
+
+async def test_a_refused_token_publishes_no_menu():
+    api = FakeBotApi()
+    api.answers["getMe"].append(err(401, "Unauthorized"))
+    assert (await tick(api)).ok is True
+    assert _menus(api) == []
+    assert "getUpdates" in api.methods()
