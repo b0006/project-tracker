@@ -189,6 +189,7 @@ Decided 2026-11-08 (lead): phases 5.1–5.4 inserted (5.1 = sign-in and registra
 
 - Phase 8 added (2026-11-12): Sub-lead Ticket Assignment, a lead-set per-user `can_assign` flag for the FE/BE sub-leads (not planned yet)
 - Phase 9 added (2026-11-12): Ticket Dependencies — real "needs" links between tickets, ready/blocked status, a dependency graph, and a backfill from the `**Зависимости.**` body lines
+- Phase 10 added (2026-11-13): Telegram Bot Queries — read-only bot commands (ticket card, who/me/week/free/stuck/blocked/review/daily/meetings/phase/roadmap/tz/find) in the bound team chat and linked private chats; the lead approved the full set
 
 ### Decisions
 

@@ -56,6 +56,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 7: Meeting Calendar and Time Zones** - Per-user IANA time zones, a lead-run meeting calendar with recurrence, RSVP, reminders over the bell and Telegram, an ICS subscription and MCP `upcoming_meetings`
 - [x] **Phase 8: Sub-lead Ticket Assignment** - A lead-set per-user `can_assign` flag lets the FE and BE sub-leads assign and unassign tickets to others, checked once in `ticket_service` for REST and MCP (completed 2026-11-12)
 - [x] **Phase 9: Ticket Dependencies** (completed 2026-11-13)
+- [ ] **Phase 10: Telegram Bot Queries** - Read-only bot commands (ticket card, who does what, the week, stuck, review, daily, meetings, phase, roadmap, ТЗ, search) answered in the bound team chat and in linked teammates' private chats
 
 ## Phase Details
 
@@ -760,6 +761,7 @@ Phases 1 → 5 executed in order. After Phase 5, lanes: Lane A 5.1 → 6 (its ow
 | 7. Meeting Calendar and Time Zones | 20/20 | Complete    | 2026-11-10 |
 | 8. Sub-lead Ticket Assignment | 5/5 | Complete    | 2026-11-12 |
 | 9. Ticket Dependencies | 8/8 | Complete    | 2026-11-13 |
+| 10. Telegram Bot Queries | 0/? | Not started | - |
 
 ### Phase 9: Ticket Dependencies
 
@@ -786,3 +788,21 @@ Plans:
 - [x] 09-06-PLAN.md — Wave 4: the ticket page Dependencies card (needs, blocks, + Needs / + Blocks pickers, ×, rights, errors) and the dependency tree
 - [x] 09-07-PLAN.md — Wave 4: the phase page Table | Graph switch and `widgets/PhaseDependencyGraph` (levels by depth, chips, outside references)
 - [x] 09-08-PLAN.md — Wave 5: ADR 0027, ARCHITECTURE (flow 30, rule 35), CLAUDE.md, MIGRATIONS, CHANGELOG, the backfill runbook; the phase's full local gate
+
+### Phase 10: Telegram Bot Queries
+
+**Goal:** As a teammate in the team Telegram chat, I want to ask the bot about a ticket, the week or the team (`/t UL-123`, `/who`, `/week`, …) and get a short, read-only answer in a few seconds, so that nobody has to open the tracker to learn what a ticket is, who is on it, its status and whether it is ready to start.
+**Depends on:** Phase 9
+**Requirements**: BOTQ-01, BOTQ-02, BOTQ-03, BOTQ-04, BOTQ-05, BOTQ-06
+**Context:** Research and proposal 2026-11-13 (session notes `telegram-ticket-card-notes.md`); the lead approved the whole command set. Long polling in the one worker stays; group privacy mode stays on (the bot gets only `/cmd@bot` commands and replies to its own messages); inline mode rejected (it can post cards into any chat). Every answer reuses an existing read model; no migration, no MCP change, no REST contract change. Amends ADR 0023 D-18 through a new ADR 0028.
+**Success Criteria** (what must be TRUE):
+
+  1. In the bound team chat `/t@bot UL-123` (also `/t 123`, `#123`, up to 3 keys) answers within one worker tick or two with a plain-text card: key, title, status, area, size, assignees by name (never an @ ping), phase, cycle and carry count, readiness (✓ ready or ✗ waiting for UL-x with status), blocks count, PR state and a link.
+  2. `/who`, `/me`, `/week`, `/free`, `/stuck`, `/blocked`, `/review`, `/daily`, `/meetings`, `/phase N`, `/roadmap`, `/tz`, `/find text` and `/help` answer from the same read models as the Team, My work, Cycles, Roadmap, ТЗ and Meetings pages; long lists are cut with "ещё N" and a link; every message fits Telegram's limit.
+  3. The bot answers only in the bound, unbroken team chat (in its topic) and in private chats of linked active non-system users; anywhere else, and to bots, anonymous admins or channel posts, it stays silent; `/me` needs a linked sender; meetings in the group show only team-audience ones with no call link; nothing lead-only (reports, lead docs, lead meetings) is ever shown.
+  4. The bot never writes tracker data, never logs message text, rate-limits per chat and per user (silent drops), and a failure in a query never fails the tick, the poll offset or the bind flow.
+  5. `setMyCommands` publishes the menu (Russian descriptions); ADR 0028, ARCHITECTURE, CLAUDE.md, deploy/README "Telegram", the Settings → Telegram hint and CHANGELOG are updated; full api and ui suites green locally.
+**Plans:** 0 plans
+
+Plans:
+- [ ] TBD (run /gsd-plan-phase 10 to break down)

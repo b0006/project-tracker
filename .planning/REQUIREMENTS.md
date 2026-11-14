@@ -189,6 +189,15 @@ Cross-cutting rule for every requirement:
 - [x] **DEP-06**: Backfill: `python -m src.cli backfill-dependencies` parses the `**Зависимости.** Нужны: …` body lines, dry run by default with a report (applied, skipped with a reason, ambiguous), `--apply` writes links idempotently with no notices and never edits the body; `Разблокирует` is cross-checked, never linked; nothing ambiguous is guessed. The dry-run report over the live data is produced; applying on production waits for the lead.
 - [x] **DEP-07**: The OpenAPI schema and generated client are refreshed and committed; `CLAUDE.md`, `docs/ARCHITECTURE.md` (data model, flow, rules), `_docs/MIGRATIONS.md` and `CHANGELOG.md` describe the feature.
 
+### Telegram bot queries (Phase 10)
+
+- [ ] **BOTQ-01**: The worker's poll recognises query commands (`/t`, `/who`, `/me`, `/week`, `/free`, `/stuck`, `/blocked`, `/review`, `/daily`, `/meetings`, `/phase`, `/roadmap`, `/tz`, `/find`, `/help`; with or without `@<bot>`, a command for another bot ignored) by a pure parser, with ticket refs through `parse_ticket_ref`; group privacy mode stays on.
+- [ ] **BOTQ-02**: Access: answers only in the bound team chat while the binding is not broken (into its forum topic, as a reply to the asking message) and in private chats of linked, active, non-system users; silent everywhere else and for bots, `sender_chat` messages and channels; an unlinked private user keeps the existing help text; no oracle on why it stayed silent.
+- [ ] **BOTQ-03**: The ticket card (`/t`, up to 3 keys): key, title, status, area, size from the `size:*` label, assignees by name, phase, cycle and carry count, readiness and blocked_by with statuses, blocks count, PR summary and the ticket link; plain text, no parse mode, no body text, link previews off; an unknown key answers "not found".
+- [ ] **BOTQ-04**: The team and plan answers reuse the existing read models (`team_query_service`, `cycle_service`, `dependency_service`, `roadmap_service`, `tz_service`, `meeting_service`, `search_service`): who does what, my work (linked sender only), the week by status with progress, free ready tickets, stuck, blocked, the review queue, today's daily, upcoming meetings (team-audience only and no call link in the group; the user's own visibility in private), phase, roadmap, ТЗ coverage, ticket search; no per-person counts, nothing lead-only; lists capped with "ещё N" and a link; each message within `TELEGRAM_TEXT_BUDGET`.
+- [ ] **BOTQ-05**: Read-only and isolated: no tracker write, no Notification, no message text in logs; per-chat and per-user rate limits in the one worker (silent drop); a query failure is caught per update and never blocks the offset, the bind or the other sub-steps; the reply cap and budget still bound the tick; `setMyCommands` publishes the menu once per process and daily.
+- [ ] **BOTQ-06**: ADR 0028 (amending ADR 0023 D-18), `docs/ARCHITECTURE.md` (flow, rule), `CLAUDE.md`, `deploy/README.md` "Telegram", the Settings → Telegram hint and `CHANGELOG.md` describe the feature; full api and ui suites green locally.
+
 ### MCP & API
 
 - [x] **MCP-01**: Every v1 feature is available as REST endpoints and as flat, verb-named MCP tools (about 20–25 in total). Tools take human keys: `UL-42`, usernames, `2026-W46`, `spec:auth`. (Phase 5: 29 tools; ADR 0019 raised the cap to 30. Phase 5.2: 32 tools; ADR 0022 raised the cap to 36. Phase 6: 33 tools (`post_team_report`, ADR 0023). Phase 5.3: 34 tools (under ADR 0022's cap of 36).)
@@ -360,6 +369,12 @@ Which phases cover which requirements. Updated during roadmap creation.
 | DEP-05 | Phase 9 | Complete |
 | DEP-06 | Phase 9 | Complete |
 | DEP-07 | Phase 9 | Complete |
+| BOTQ-01 | Phase 10 | Pending |
+| BOTQ-02 | Phase 10 | Pending |
+| BOTQ-03 | Phase 10 | Pending |
+| BOTQ-04 | Phase 10 | Pending |
+| BOTQ-05 | Phase 10 | Pending |
+| BOTQ-06 | Phase 10 | Pending |
 | PLAT-01 | Phase 1 | Complete |
 | PLAT-02 | Phase 1 | Complete |
 | PLAT-03 | Phase 1 | Complete |
