@@ -24,6 +24,7 @@ from sqlalchemy import select
 from src.core import schema_doc
 from src.core.config import Settings, settings
 from src.core.db import SessionLocal
+from src.core.errors import ConflictError, ForbiddenError, RateLimitedError
 from src.core.schema_doc import GENERATOR_VERSION
 from src.models import DbSchemaState, DocPage, DocPageVersion, ScheduledRun
 from src.services import db_schema_service
@@ -548,3 +549,141 @@ def test_good_db_schema_settings_and_the_off_switch():
     with pytest.raises(ValidationError):
         Settings(DB_SCHEMA_REPO="o/r", DB_SCHEMA_PATH="")
     assert Settings(DB_SCHEMA_REPO="", DB_SCHEMA_PATH="").DB_SCHEMA_PATH == ""
+
+
+# ── 11-06: the lead's Resync guards (D-16, T-11-30, T-11-31) ─────────────────
+
+RESYNC = "/api/v1/github/schema/resync"
+
+
+async def lead_resync(actor, now: datetime):
+    async with SessionLocal() as db:
+        view = await db_schema_service.request_refresh(db, actor=actor, now=now)
+        await db.commit()
+    return view
+
+
+async def mark_handled() -> None:
+    """What a worker run does to the counters, without a run."""
+    async with SessionLocal() as db:
+        st = await db_schema_service.state(db)
+        st.handled_seq = st.request_seq
+        await db.commit()
+
+
+async def set_requested_at(at: datetime) -> None:
+    async with SessionLocal() as db:
+        st = await db_schema_service.state(db)
+        st.requested_at = at
+        await db.commit()
+
+
+@pytest.mark.parametrize("who", ["member", "sub_lead"])
+@pytest.mark.parametrize("on", [True, False], ids=["on", "off"])
+async def test_only_a_lead_asks_and_the_role_comes_before_the_off_check(
+    member, sub_lead, monkeypatch, who: str, on: bool
+):
+    actor = {"member": member, "sub_lead": sub_lead}[who]
+    monkeypatch.setattr(settings, "DB_SCHEMA_REPO", REPO if on else "")
+    with pytest.raises(ForbiddenError):
+        await lead_resync(actor, NOW)
+    assert await schema_state() is None  # nothing read or written before the role
+    async with SessionLocal() as db:
+        with pytest.raises(ForbiddenError):
+            await db_schema_service.status_view(db, actor=actor)
+
+
+@pytest.mark.parametrize("who", ["member", "sub_lead"])
+async def test_a_member_or_sub_lead_gets_403_over_rest(
+    client: AsyncClient, member_auth, sub_lead_auth, fake: FakeGitHub, who: str
+):
+    headers = {"member": member_auth, "sub_lead": sub_lead_auth}[who]
+    r = await client.post(RESYNC, headers=headers)
+    assert (r.status_code, r.json()["code"]) == (403, "forbidden")
+    assert await seqs() == (0, 0)
+
+
+async def test_a_lead_with_the_page_off_gets_409_and_nothing_is_asked(
+    client: AsyncClient, lead_auth, lead
+):
+    assert settings.DB_SCHEMA_REPO == ""
+    await request_refresh(NOW)  # a row exists, so "unchanged" is measurable
+    before = await seqs()
+    r = await client.post(RESYNC, headers=lead_auth)
+    assert r.status_code == 409, r.text
+    assert r.json() == {
+        "detail": "The DB schema page is off on this server: DB_SCHEMA_REPO is empty.",
+        "code": "db_schema_off",
+    }
+    assert await seqs() == before
+    with pytest.raises(ConflictError):
+        await lead_resync(lead, NOW)
+
+
+async def test_resyncs_while_one_is_pending_ask_once(
+    client: AsyncClient, lead_auth, fake: FakeGitHub
+):
+    first = await client.post(RESYNC, headers=lead_auth)
+    second = await client.post(RESYNC, headers=lead_auth)
+    assert (first.status_code, second.status_code) == (202, 202)
+    assert first.json()["pending"] is True and second.json() == first.json()
+    assert await seqs() == (1, 0)
+    assert fake.requests == []
+
+
+async def test_the_floor_refuses_a_resync_under_30_seconds_and_allows_one_after(
+    lead, fake: FakeGitHub
+):
+    view = await lead_resync(lead, NOW)
+    assert view.pending is True and view.requested_at == NOW
+    await mark_handled()
+
+    with pytest.raises(RateLimitedError) as info:
+        await lead_resync(lead, NOW + timedelta(seconds=10))
+    assert info.value.code == "rate_limited"
+    assert info.value.detail == (
+        "Resync was asked for less than 30 seconds ago. Try again in a moment."
+    )
+    st = await schema_state()
+    assert st is not None and (st.request_seq, st.handled_seq, st.requested_at) == (1, 1, NOW)
+
+    later = NOW + db_schema_service.RESYNC_MIN_INTERVAL + timedelta(seconds=1)
+    view = await lead_resync(lead, later)
+    assert (view.pending, view.requested_at) == (True, later)
+    assert await seqs() == (2, 1)
+
+
+async def test_the_floor_is_a_429_over_rest_and_changes_nothing(
+    client: AsyncClient, lead_auth, fake: FakeGitHub
+):
+    assert (await client.post(RESYNC, headers=lead_auth)).status_code == 202
+    await mark_handled()
+    st = await schema_state()
+    assert st is not None
+    asked_at = st.requested_at
+    r = await client.post(RESYNC, headers=lead_auth)
+    assert (r.status_code, r.json()["code"]) == (429, "rate_limited")
+    st = await schema_state()
+    assert st is not None and (st.request_seq, st.handled_seq, st.requested_at) == (
+        1,
+        1,
+        asked_at,
+    )
+
+    # 31 seconds later (moved back in the row rather than in time, so the session stays valid).
+    assert asked_at is not None
+    await set_requested_at(asked_at - timedelta(seconds=31))
+    r = await client.post(RESYNC, headers=lead_auth)
+    assert r.status_code == 202, r.text
+    assert r.json()["pending"] is True
+    assert await seqs() == (2, 1)
+
+
+async def test_a_push_request_also_starts_the_floor(lead, fake: FakeGitHub):
+    assert await note(planktonic_push()["payload"]) is True  # requested_at = NOW
+    await mark_handled()
+    with pytest.raises(RateLimitedError):
+        await lead_resync(lead, NOW + timedelta(seconds=10))
+    view = await lead_resync(lead, NOW + timedelta(seconds=31))
+    assert view.pending is True
+    assert await seqs() == (2, 1)
