@@ -761,7 +761,7 @@ Phases 1 → 5 executed in order. After Phase 5, lanes: Lane A 5.1 → 6 (its ow
 | 7. Meeting Calendar and Time Zones | 20/20 | Complete    | 2026-11-10 |
 | 8. Sub-lead Ticket Assignment | 5/5 | Complete    | 2026-11-12 |
 | 9. Ticket Dependencies | 8/8 | Complete    | 2026-11-13 |
-| 10. Telegram Bot Queries | 3/7 | In Progress | - |
+| 10. Telegram Bot Queries | 4/7 | In Progress | - |
 
 ### Phase 9: Ticket Dependencies
 
@@ -802,13 +802,13 @@ Plans:
   3. The bot answers only in the bound, unbroken team chat (in its topic) and in private chats of linked active non-system users; anywhere else, and to bots, anonymous admins or channel posts, it stays silent; `/me` needs a linked sender; meetings in the group show only team-audience ones with no call link; nothing lead-only (reports, lead docs, lead meetings) is ever shown.
   4. The bot never writes tracker data, never logs message text, rate-limits per chat and per user (silent drops), and a failure in a query never fails the tick, the poll offset or the bind flow.
   5. `setMyCommands` publishes the menu (English descriptions; all bot copy is English); ADR 0028, ARCHITECTURE, CLAUDE.md, deploy/README "Telegram", the Settings → Telegram hint and CHANGELOG are updated; full api and ui suites green locally.
-**Plans:** 3/7 plans executed in 5 waves
+**Plans:** 4/7 plans executed in 5 waves
 
 Plans:
 - [x] 10-01-PLAN.md — Wave 1: tracer `/t@bot UL-123` in the bound team chat end to end (pure parser `core/bot_commands` for all 15 commands, query intents out of `apply_updates`, the answers' session with `ensure_current` + savepoint per query + commit in `worker/telegram_queries`, `telegram_query_service`, pure `integrations/telegram_cards` with `safe`), the full card, `/help`
 - [x] 10-02-PLAN.md — Wave 2: linked private chats, the D-20 command-list help, the silence matrix, the stale-gate re-check and the bound chat's privacy (BOTQ-02)
 - [x] 10-03-PLAN.md — Wave 2: team answers `/who`, `/stuck`, `/review`, `/daily`, `/week`, `/free`, `/blocked` from `team_status`, the cycle and readiness read models and `day_view`; `fit_lines` caps and budgets
-- [ ] 10-04-PLAN.md — Wave 3: `/meetings` (new `meeting_service.team_upcoming`, no call link, visibility case), `/me`, `/phase`, `/roadmap`, `/tz`, `/find`; every command has a handler
+- [x] 10-04-PLAN.md — Wave 3: `/meetings` (new `meeting_service.team_upcoming`, no call link, visibility case), `/me`, `/phase`, `/roadmap`, `/tz`, `/find`; every command has a handler
 - [ ] 10-05-PLAN.md — Wave 3: pacing queue and per-minute limits (D-07, D-18), `setMyCommands` menu, read-only sweep, Monday boundary, failure isolation, log sweep, layering locks
 - [ ] 10-06-PLAN.md — Wave 4: ADR 0028 (amends ADR 0023 D-18), ARCHITECTURE flow 31 / rule 36, CLAUDE.md, deploy/README "Telegram" (menu, asking, the entity probe), CHANGELOG, the Settings → Telegram hint; the phase's full local gate
 - [ ] 10-07-PLAN.md — Wave 5 (not autonomous): with the lead's yes, the dev-bot check in a test group and the D-24 entity probe; the fallback neutraliser if it fails
