@@ -28,6 +28,7 @@ import {
   adrNumber,
   breadcrumbLabels,
   DocStatusTag,
+  GeneratedTag,
   isDeprecatedPath,
   LeadOnlyTag,
   RepoTag,
@@ -268,11 +269,14 @@ const DocMeta = ({
   const crumbs = breadcrumbLabels(page.path, tree?.pages)
   const isAdr = page.kind === 'adr'
   const when = formatTimestamp(page.updated_at)
-  // A repo page reads as synced; a team page names its version author (null is the repo, D-07).
+  // A repo page reads as synced, a generated page as generated from the product's schema (Phase
+  // 11, D-10); a team page names its version author (null is the repo, D-07).
   const metaText =
     page.source === 'repo'
       ? `Synced from the repo ${when}`
-      : `Updated ${when} by ${page.author?.name ?? 'Repo'}`
+      : page.source === 'generated'
+        ? `Generated from the schema ${when}`
+        : `Updated ${when} by ${page.author?.name ?? 'Repo'}`
   const small: CSSProperties = { fontSize: token.fontSizeSM }
 
   return (
@@ -323,6 +327,7 @@ const DocMeta = ({
         <Flex wrap gap={4} align="center" style={{ minWidth: 0 }}>
           {isAdr && <DocStatusTag status={page.status} />}
           {page.source === 'repo' && <RepoTag />}
+          {page.source === 'generated' && <GeneratedTag />}
           {page.visibility === 'lead' && <LeadOnlyTag />}
           {page.spec_labels.map((label) => (
             <Link key={label} to={boardForLabel(label)}>
@@ -483,7 +488,8 @@ export const DocView = ({ path, version }: Props) => {
     page !== undefined && !viewingVersion && editingPath === page.path && page.source === 'team'
   const isTeam = page?.source === 'team'
   // Lead-only page actions (UI-SPEC "Page view", U11): Edit · History · More on a team page; repo
-  // pages change through pull requests, so they get History only. An old version hides Edit and
+  // pages change through pull requests and generated pages through the product's schema, so they
+  // get History only. An old version hides Edit and
   // More (U24). Nothing anywhere deletes a page (D-05).
   const actions =
     isLead && page ? (

@@ -3,6 +3,7 @@ import { Tag, Tooltip } from 'antd'
 import {
   CheckCircleOutlined,
   ClockCircleOutlined,
+  DatabaseOutlined,
   GithubOutlined,
   LockOutlined,
   StopOutlined,
@@ -42,6 +43,21 @@ export const RepoTag = () => (
     <span tabIndex={0} style={{ display: 'inline-flex' }}>
       <Tag variant="outlined" icon={<GithubOutlined aria-hidden />} style={{ marginInlineEnd: 0 }}>
         Maintained in the repo
+      </Tag>
+    </span>
+  </Tooltip>
+)
+
+export const GENERATED_TAG_TOOLTIP =
+  "This page is generated from the product's schema.prisma. Change the schema in its repository; the tracker refreshes this page."
+
+/** A generated page (Phase 11, D-03): no one edits it here; its tooltip says where it comes from.
+ * Focusable, so the tooltip opens on focus. */
+export const GeneratedTag = () => (
+  <Tooltip title={GENERATED_TAG_TOOLTIP} trigger={['hover', 'focus']}>
+    <span tabIndex={0} style={{ display: 'inline-flex' }}>
+      <Tag variant="outlined" icon={<DatabaseOutlined aria-hidden />} style={{ marginInlineEnd: 0 }}>
+        Generated
       </Tag>
     </span>
   </Tooltip>

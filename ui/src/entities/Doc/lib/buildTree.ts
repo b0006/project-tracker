@@ -5,7 +5,8 @@ import type { DocTreeRow } from '../model/types'
  * `GET /docs/tree` rows. Pure: the tree, the Pages drawer, the landing and the page breadcrumb all
  * read their labels from here, so they can never disagree.
  *
- * - Groups: Project (`project/`), Product architecture (`product/`), Guides (`guides/`), then every
+ * - Groups: Project (`project/`), Product architecture (`product/`), Generated (`generated/`, the
+ *   pages the tracker generates, such as the DB schema), Guides (`guides/`), then every
  *   other first segment A→Z by label, then Deprecated last. Deprecated holds the tracker's own
  *   docs (`conventions/`, `tracker/`): they describe this tracker, not the team's product, so they
  *   sit apart. Their page paths do not change.
@@ -43,6 +44,8 @@ export interface DocTree {
 const GROUP_LABELS: Record<string, string> = {
   project: 'Project',
   product: 'Product architecture',
+  // The generated schema page (Phase 11, D-12): its own group, never inside Deprecated.
+  generated: 'Generated',
   guides: 'Guides',
   conventions: 'Team conventions',
   tracker: 'Tracker architecture',
