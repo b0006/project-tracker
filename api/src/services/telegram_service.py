@@ -25,7 +25,8 @@ the REST handler owns the transaction.
   single-use tokens make every bind idempotent). Private chats: `/start TOKEN` binds, `/stop`
   unlinks, `my_chat_member` `kicked` (the user blocked the bot) unlinks with no reply. A chat
   linked to an active, non-system account may ask the read-only query commands (ADR 0028, Phase
-  10 D-02): they become `QueryIntent`s like the team chat's. An unlinked chat (a deactivated or
+  10 D-02): they become `QueryIntent`s like the team chat's, and a bare `/start`, free text or
+  any other command gets the command list, ranked as a help text (D-20). An unlinked chat (a deactivated or
   system account's too) gets one fixed help reply for a bare `/start`, `/help`, a query command
   or any other text, never an echo of the input and never a hint why. It returns the replies
   the worker sends after the commit, at most one per chat per batch. Replies
@@ -66,6 +67,7 @@ from ..core import bot_commands
 from ..core.config import settings
 from ..core.errors import RateLimitedError, ServiceUnavailableError
 from ..core.security import hash_secret
+from ..integrations import telegram_cards
 from ..models import Notification, OutboundTelegram, TelegramLinkToken, TelegramState, User
 from ..models.telegram import TELEGRAM_LINK_PURPOSES
 from .authz import Actor, require_lead
@@ -736,12 +738,22 @@ async def _linked_private_user(db: AsyncSession, msg: TgMessage, sender: TgUser)
     ).scalar_one_or_none()
 
 
+async def _private_help(db: AsyncSession, chat_id: int) -> Reply:
+    """The command list for a linked private chat (D-20). It ranks as a help text, so a bind
+    confirmation or `/stop` in the same batch outranks it and stays the chat's one reply."""
+    row = await state(db)
+    return Reply(chat_id, telegram_cards.help_text("private", row.bot_username), rank=RANK_HELP)
+
+
 async def _on_private_start(
     db: AsyncSession, *, msg: TgMessage, sender: TgUser, match: re.Match[str], now: datetime
 ) -> Reply | None:
     token = match.group(2)
     if token is None:
-        return Reply(msg.chat.id, HELP_TEXT)  # a bare /start: how to connect
+        # A bare /start: a linked chat gets its command list (D-11, D-20), any other how to connect.
+        if await _linked_private_user(db, msg, sender) is not None:
+            return await _private_help(db, msg.chat.id)
+        return Reply(msg.chat.id, HELP_TEXT)
     return await _bind_user_chat(db, msg=msg, sender=sender, token=token, now=now)
 
 
@@ -940,7 +952,9 @@ async def _on_message(
     row = await state(db)
     command = bot_commands.parse(text, bot_username=row.bot_username)
     if command is None:
-        return Reply(msg.chat.id, HELP_TEXT)
+        # Free text, an unknown command, another bot's or a stray `/bindchat`: the command list,
+        # which never echoes the input (D-20).
+        return await _private_help(db, msg.chat.id)
     return QueryIntent(
         chat_id=msg.chat.id,
         thread_id=msg.message_thread_id if msg.is_topic_message else None,  # the bind's rule (A4)
