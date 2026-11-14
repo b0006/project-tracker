@@ -539,14 +539,16 @@ for intent in due:
 | A5 | An in-memory pacing queue (instead of dropping) is within D-07 | Pattern 4 | The lead may prefer strict drop. Confirm (Open Question 1) |
 | A6 | The PR number may be shown in `/review` (it is not a chat, user or database id) | D-09 reading | If the lead reads D-09 strictly, show ticket keys and the PR title only |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
-1. **Paced queue vs strict drop for the second question in the same tick.**
+All four are resolved in 10-CONTEXT.md: 1 → D-18 (bounded per-chat queue), 2 → D-19 (generic line), 3 → D-20 (command list in linked private chats), 4 → D-21 (each result line carries its ticket link).
+
+1. **RESOLVED (D-18): Paced queue vs strict drop for the second question in the same tick.**
    - What we know: D-07 says over a limit → drop. Telegram wants ≤ 1 message/s per chat, and the tick is 5 s. With "1 per 3 s" in the team chat, two quick questions in one tick mean one waits.
    - Recommendation: a bounded in-memory queue (≤ 3 per chat, ~30 s max age), with limits still dropping. If the planner wants zero new state, drop and document it.
-2. **The generic error line vs silence (D-14).** Recommend the generic line "Something went wrong. Try again later." The asker is authorised, so it is not an oracle, and silence looks like a broken bot.
-3. **Linked private chat: `/help` and unknown text.** Recommend the new command-list help (a Reply at `RANK_HELP`). This changes `test_telegram_team.py` `private_chat` case expectations (linked lead → command list instead of `HELP_TEXT`). Alternatively keep `HELP_TEXT` for unknown text and answer only `/help` with the list. Either way, update that test deliberately.
-4. **`/find` link target.** The UI has no `/tickets?q=` search route (verified only that `router.ts` lists none). Link to each ticket's page in the rows, or to the tracker home.
+2. **RESOLVED (D-19): The generic error line vs silence (D-14).** Recommend the generic line "Something went wrong. Try again later." The asker is authorised, so it is not an oracle, and silence looks like a broken bot.
+3. **RESOLVED (D-20): Linked private chat: `/help` and unknown text.** Recommend the new command-list help (a Reply at `RANK_HELP`). This changes `test_telegram_team.py` `private_chat` case expectations (linked lead → command list instead of `HELP_TEXT`). Alternatively keep `HELP_TEXT` for unknown text and answer only `/help` with the list. Either way, update that test deliberately.
+4. **RESOLVED (D-21): `/find` link target.** The UI has no `/tickets?q=` search route (verified only that `router.ts` lists none). Link to each ticket's page in the rows, or to the tracker home.
 
 ## Environment Availability
 
