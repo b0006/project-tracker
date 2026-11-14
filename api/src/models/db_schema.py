@@ -37,7 +37,8 @@ class DbSchemaState(Base):
     outcome: Mapped[str | None] = mapped_column(String(16), nullable=True)
     # A short error code, never text.
     error: Mapped[str | None] = mapped_column(String(40), nullable=True)
-    # "<repo>@<branch>:<path>" of the last good check: a config change refetches.
+    # "<repo>|<branch>|<path>" of the last good check (`db_schema_service.source_key`), or "file"
+    # after the dev CLI's `db-schema-refresh --file`: a config change refetches.
     source_key: Mapped[str | None] = mapped_column(String(400), nullable=True)
     commit_sha: Mapped[str | None] = mapped_column(String(64), nullable=True)
     blob_sha: Mapped[str | None] = mapped_column(String(64), nullable=True)
