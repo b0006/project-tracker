@@ -3,15 +3,15 @@ gsd_state_version: "1.0"
 current_phase: 11
 current_phase_name: DB Schema View
 status: executing
-stopped_at: Completed 11-02-PLAN.md
-last_updated: "2026-11-14T20:53:13.696Z"
-state_head: aef4f7c33de0ded69c3a0bc2c7bd967b73bd4a9a
+stopped_at: Completed 11-01-PLAN.md
+last_updated: "2026-11-14T21:18:48.689Z"
+state_head: 1b02e5b60c8b52f4f4aab0a06a5e559c09b56460
 progress:
   total_phases: 15
   completed_phases: 13
   total_plans: 184
-  completed_plans: 176
-  percent: 95
+  completed_plans: 177
+  percent: 96
 last_activity: 2026-11-10
 last_activity_desc: Phase 7 (Meeting Calendar and Time Zones) complete — deployed in release 20261110-114314-6c1afadd and verified (production public checks + signed-in walk-through on a local copy of the same commit)
 ---
@@ -27,7 +27,7 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 
 ## Current Position
 
-Phase 11 (DB Schema View) — executing on `feat/db-schema-view` (stacked on PR #4), plan 2 of 8 done (11-02: pure `core/prisma_schema` parser, `core/schema_doc` page generator with goldens, `db-schema-preview --file`; 11-01 not yet executed). Next: 11-01 (its package legitimacy gate), 11-03.
+Phase 11 (DB Schema View) — executing on `feat/db-schema-view` (stacked on PR #4), plans 2 of 8 done (11-01: mermaid 12.2.0 exact pin, lead-approved and age-checked, `MermaidBlock` + `mermaidLoader` behind `MdPre` in every Markdown mode, strict config, dark mode, fallbacks, 320 px box, build with no eval and nginx.conf unchanged; its browser check is for UAT 11-08. 11-02: pure `core/prisma_schema` parser, `core/schema_doc` page generator with goldens, `db-schema-preview --file`). Next: 11-03.
 
 Phase: 10 (Telegram Bot Queries) — executed 6 of 7 plans on `feat/telegram-queries`, PR #4 open (not merged, not deployed). Review 0C/4W/9I fixed or accepted (10-REVIEW-FIX.md); security SECURED 37/37 (10-SECURITY.md); verification human_needed 5/7 (10-VERIFICATION.md); full suites green at the final head (api 6415, ui 3256). **10-07 (dev-bot walk-through and the D-24 entity probe) deferred by the lead on 2026-11-14 until after Phase 11** — 10-UAT.md holds the three pending items; Phase 10 must not be deployed before the probe passes (T-10-36).
 
@@ -84,7 +84,7 @@ Phase 5 (complete, on main):
 - deployed release 20261108-133559-24c5743 (alembic 0014, MCP 29 tools)
 - D-20 seed pages created in production (8 pages, temporary token revoked)
 
-Progress: [██████████] 95% (11/11 phases incl. inserted 5.1–5.4 and 7 complete)
+Progress: [██████████] 96% (11/11 phases incl. inserted 5.1–5.4 and 7 complete)
 
 ## Execution Lanes (after Phase 5)
 
@@ -192,6 +192,7 @@ Decided 2026-11-08 (lead): phases 5.1–5.4 inserted (5.1 = sign-in and registra
 | Phase 10 P05 | 21min | 3 tasks | 8 files |
 | Phase 10 P06 | 35min | 3 tasks | 11 files |
 | Phase 11 P02 | 10min | 3 tasks | 11 files |
+| Phase 11 P01 | 9min | 3 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -416,6 +417,7 @@ Recent decisions affecting current work:
 - [Phase 10]: 10-06: the Settings → Telegram command hint shows whenever Telegram is on, including the link waiting/expired states
 - [Phase 11]: 11-02: views and composite types live in Schema.models with Model.kind; the page header counts models only and adds views/composite types when present
 - [Phase 11]: 11-02: an entity without scalar fields (and every entity of the entities-only diagram) is a bare quoted name line; 11-05 must confirm it and }o--o{ with the real mermaid
+- [Phase 11]: 11-01: mermaid 12.2.0 exact pin (lead-approved, --before=2026-10-31, 116 lock entries all <= 2026-10-31, no install scripts); one lazy import('mermaid'), strict + htmlLabels off + dagre + classic + ten-key secure list; CSP unchanged
 
 ### Pending Todos
 
@@ -440,6 +442,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-14T20:53:10.873Z
-Stopped at: Completed 11-02-PLAN.md
+Last session: 2026-11-14T21:18:45.192Z
+Stopped at: Completed 11-01-PLAN.md
 Resume file: None

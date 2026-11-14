@@ -763,7 +763,7 @@ Phases 1 → 5 executed in order. After Phase 5, lanes: Lane A 5.1 → 6 (its ow
 | 8. Sub-lead Ticket Assignment | 5/5 | Complete    | 2026-11-12 |
 | 9. Ticket Dependencies | 8/8 | Complete    | 2026-11-13 |
 | 10. Telegram Bot Queries | 6/7 | Executed — UAT deferred (10-07 after Phase 11) | - |
-| 11. DB Schema View | 1/8 | In Progress | - |
+| 11. DB Schema View | 2/8 | In Progress | - |
 
 ### Phase 9: Ticket Dependencies
 
@@ -828,10 +828,10 @@ Plans:
   3. The worker refreshes the generated page when a push to planktonic's default branch touches the schema path, nightly, and when a lead presses Resync; the fetch uses the GitHub contents API with no session open and no network call inside a transaction; an unchanged schema writes nothing; a fetch or parse failure keeps the last good page and is visible to the lead.
   4. The generated page is read-only in the app (writes refused like repo pages), team-visible, searchable, commentable and readable through MCP `get_doc` / `list_docs`; it shows its source commit and time; no new MCP tool, the cap stays 37.
   5. ADR, ARCHITECTURE (flow, rule), CLAUDE.md, deploy/README, CHANGELOG updated; OpenAPI + codegen committed if any route changed; full api and ui suites green locally; UAT at 320 px.
-**Plans:** 8 plans in 4 waves
+**Plans:** 2/8 plans executed in 4 waves
 
 Plans:
-- [ ] 11-01-PLAN.md — Wave 1 (not autonomous: the package legitimacy gate first): mermaid 12.2.0 exactly pinned (`--before=2026-10-31`), `MermaidBlock` + `mermaidLoader` behind `MdPre` for every Markdown mode, strict config, dark mode, loading/error/size fallbacks, 320 px scroll box, real-parser sample, build with no eval and nginx.conf unchanged (tracer: a fence on a Docs page renders)
+- [x] 11-01-PLAN.md — Wave 1 (not autonomous: the package legitimacy gate first): mermaid 12.2.0 exactly pinned (`--before=2026-10-31`), `MermaidBlock` + `mermaidLoader` behind `MdPre` for every Markdown mode, strict config, dark mode, loading/error/size fallbacks, 320 px scroll box, real-parser sample, build with no eval and nginx.conf unchanged (tracer: a fence on a Docs page renders)
 - [x] 11-02-PLAN.md — Wave 1: pure `core/prisma_schema` parser and `core/schema_doc` generator (erDiagram + tables, escaping, empty state, size fallback), fixture and goldens, `db-schema-preview --file` (tracer: the CLI previews the fixture)
 - [ ] 11-03-PLAN.md — Wave 1: migration 0023 (`doc_pages` rebuild for `source='generated'`, `db_schema_state`), `docs_service.write_generated_page`, read-only on every REST and MCP write path, reserved `generated/` root, MCP labels, visibility sweep (tracer: a member reads the page, a lead's save is 409)
 - [ ] 11-04-PLAN.md — Wave 2: token-optional GitHub reads (commits then contents), `DB_SCHEMA_*` settings, `db_schema_service`, the `db_schema_refresh` network job (nightly + requests), failure codes with the last good page kept, the push trigger, `db-schema-refresh [--file]` (tracer: the nightly job writes the page)
