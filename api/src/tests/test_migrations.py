@@ -54,11 +54,21 @@ def _deps_migration():
     return _load_migration("ticket_links", "deps_migration")
 
 
+def _db_schema_migration():
+    """The Phase 11 migration, found by its `*_db_schema.py` slug, so a renumber touches only
+    that file."""
+    return _load_migration("db_schema", "db_schema_migration")
+
+
 _FLOW = _flow_migration()
 _CAL = _calendar_migration()
 _SUB = _sub_lead_migration()
 _DEPS = _deps_migration()
-HEAD = _DEPS.revision
+_DBS = _db_schema_migration()
+HEAD = _DBS.revision
+# The db-schema migration (Phase 11) and the revision before it.
+DBS_REV = _DBS.revision
+DBS_PREV = _DBS.down_revision
 # The sub-lead migration (Phase 8) and the revision before it; the sub-lead test uses only these
 # two, so it does not move when HEAD does.
 SUB_REV = _SUB.revision
@@ -2509,8 +2519,10 @@ def test_sub_lead_migration_adds_and_drops_can_assign(db: Path):
 
 
 # ── Ticket dependencies (Phase 9): ticket_links ──────────────────────────────────────────────
-# These tests use only HEAD and its down revision (read from `*_ticket_links.py`).
+# These tests use only the ticket_links revision and its down revision (read from
+# `*_ticket_links.py`), so they do not move when HEAD does.
 
+DEPS_REV = _DEPS.revision
 DEPS_PREV = _DEPS.down_revision
 DEPS_TABLES = {"ticket_links"}
 DEPS_INDEXES = {"ix_ticket_links_depends_on_id"}
@@ -2534,9 +2546,9 @@ def test_deps_migration_upgrade_keeps_tickets_and_triggers(db: Path):
     tables = _names(db, "table")
     assert not DEPS_TABLES & tables
 
-    _ok(db, "upgrade", HEAD)
+    _ok(db, "upgrade", DEPS_REV)
 
-    assert _version(db) == HEAD
+    assert _version(db) == DEPS_REV
     assert _names(db, "table") == tables | DEPS_TABLES
     assert _names(db, "index") >= DEPS_INDEXES
     assert _q(db, "SELECT id, title, body_md, area, status, reporter_id FROM tickets") == before
@@ -2562,7 +2574,7 @@ def test_deps_migration_upgrade_keeps_tickets_and_triggers(db: Path):
 
 
 def test_deps_migration_downgrade_drops_only_the_dependency_schema(db: Path):
-    _ok(db, "upgrade", HEAD)
+    _ok(db, "upgrade", DEPS_REV)
     _exec(
         db,
         (_INSERT_USER, ("andrew", "Andrew")),
@@ -2589,7 +2601,242 @@ def test_deps_migration_downgrade_drops_only_the_dependency_schema(db: Path):
     ]
     assert _q(db, "SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH 'Kept'") == [(1,)]
 
-    _ok(db, "upgrade", HEAD)
-    assert _version(db) == HEAD
+    _ok(db, "upgrade", DEPS_REV)
+    assert _version(db) == DEPS_REV
     assert _names(db, "table") >= DEPS_TABLES
     assert _q(db, "SELECT count(*) FROM ticket_links") == [(0,)]
+
+
+# ── DB schema view (Phase 11): generated doc pages, db_schema_state ──────────────────────────
+# These tests use only the db_schema revision and its down revision (read from `*_db_schema.py`).
+# The migration rebuilds `doc_pages`, which three tables reference (D-11), so they compare every
+# docs row, the child tables' FK clauses, the triggers and both docs FTS indexes, both ways.
+
+DBS_TABLES = {"db_schema_state"}
+_DOC_CHILDREN = ("doc_page_versions", "doc_sections", "doc_comments")
+_INSERT_DOC_PAGE = (
+    "INSERT INTO doc_pages (id, path, title, source, visibility, spec_labels, current_version, "
+    "revision, archived_at, created_at, updated_at, created_by, updated_by) "
+    "VALUES (?, ?, ?, ?, ?, '[\"spec:x\"]', 2, 3, ?, '2026-11-01 10:00:00', "
+    "'2026-11-02 11:00:00', ?, ?)"
+)
+_INSERT_DOC_VERSION = (
+    "INSERT INTO doc_page_versions (page_id, version, title, body_md, visibility, spec_labels, "
+    "author_id, source_ref, change_note, created_at) "
+    "VALUES (?, ?, ?, ?, 'team', '[]', ?, ?, ?, '2026-11-01 10:00:00')"
+)
+_INSERT_DOC_SECTION = (
+    "INSERT INTO doc_sections (page_id, anchor, heading, level, position, text) "
+    "VALUES (?, ?, ?, 2, 1, ?)"
+)
+_INSERT_DOC_COMMENT = (
+    "INSERT INTO doc_comments (page_id, author_id, body_md, created_at, updated_at, lead_only) "
+    "VALUES (?, ?, ?, '2026-11-03 09:00:00', '2026-11-03 09:00:00', ?)"
+)
+_INSERT_GENERATED_PAGE = (
+    "INSERT INTO doc_pages (path, title, source, visibility, spec_labels, created_at, updated_at) "
+    "VALUES (?, 'Schema', 'generated', ?, '[]', datetime('now'), datetime('now'))"
+)
+
+
+def _seed_docs(db: Path) -> None:
+    """A repo page, a team page and a lead-only team page, two versions each, one section each
+    (indexed in both FTS tables) and two comments."""
+    _exec(
+        db,
+        (_INSERT_USER, ("andrew", "Andrew")),
+        (_INSERT_USER, ("zed", "Zed")),
+        (_INSERT_TICKET, ("Kept ticket",)),
+        (
+            _INSERT_DOC_PAGE,
+            (1, "tracker/architecture", "Architecture", "repo", "team", None, None, None),
+        ),
+        (_INSERT_DOC_PAGE, (2, "product/login", "Login", "team", "team", None, 1, 2)),
+        (
+            _INSERT_DOC_PAGE,
+            (3, "lead/plan", "Plan", "team", "lead", "2026-11-05 12:00:00", 1, 1),
+        ),
+        (_INSERT_DOC_VERSION, (1, 1, "Architecture", "# A", None, "bundle1", None)),
+        (_INSERT_DOC_VERSION, (1, 2, "Architecture", "# A2", None, "bundle2", None)),
+        (_INSERT_DOC_VERSION, (2, 1, "Login", "# L", 1, None, "first")),
+        (_INSERT_DOC_VERSION, (2, 2, "Login", "# L2", 2, None, None)),
+        (_INSERT_DOC_VERSION, (3, 1, "Plan", "# P", 1, None, None)),
+        (_INSERT_DOC_VERSION, (3, 2, "Plan", "# P2", 1, None, "lead edit")),
+        (_INSERT_DOC_SECTION, (1, "layers", "Layers", "single-flight token refresh")),
+        (_INSERT_DOC_SECTION, (2, "flow", "Flow", "authentication happens here")),
+        (_INSERT_DOC_SECTION, (3, "budget", "Budget", "quarterly numbers")),
+        (_INSERT_DOC_COMMENT, (2, 2, "Looks good", 0)),
+        (_INSERT_DOC_COMMENT, (3, 1, "Lead only note", 1)),
+    )
+
+
+def _rows(db: Path, table: str, where: str = "") -> list[tuple]:
+    """Every row of `table` with its columns in a fixed (sorted) order, ids included."""
+    cols = sorted(_columns(db, table))
+    return _q(db, f"SELECT {', '.join(cols)} FROM {table} {where} ORDER BY id")
+
+
+def _docs_snapshot(db: Path) -> dict[str, list[tuple]]:
+    return {t: _rows(db, t) for t in ("doc_pages", *_DOC_CHILDREN)}
+
+
+def _source_type(db: Path) -> str:
+    return next(r[2] for r in _q(db, "PRAGMA table_info(doc_pages)") if r[1] == "source")
+
+
+def _assert_doc_links_intact(db: Path) -> None:
+    for child in _DOC_CHILDREN:
+        [(sql,)] = _q(
+            db, "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", (child,)
+        )
+        assert "REFERENCES doc_pages" in sql, child
+    assert _q(db, "PRAGMA foreign_key_check") == []
+
+
+def test_db_schema_migration_rebuilds_doc_pages_and_keeps_every_row(db: Path):
+    _ok(db, "upgrade", DBS_PREV)
+    _seed_docs(db)
+    before = _docs_snapshot(db)
+    assert len(before["doc_pages"]) == 3 and len(before["doc_page_versions"]) == 6
+    triggers = _names(db, "trigger")
+    tables = _names(db, "table")
+    indexes = _names(db, "index")
+    children_sql = _q(
+        db,
+        "SELECT name, sql FROM sqlite_master WHERE name IN (?, ?, ?) ORDER BY name",
+        _DOC_CHILDREN,
+    )
+    assert _source_type(db) == "VARCHAR(8)"
+    assert not DBS_TABLES & tables
+
+    _ok(db, "upgrade", DBS_REV)
+
+    assert _version(db) == DBS_REV
+    # Every docs row and column value, ids included, is kept; the children are not rebuilt.
+    assert _docs_snapshot(db) == before
+    assert (
+        _q(
+            db,
+            "SELECT name, sql FROM sqlite_master WHERE name IN (?, ?, ?) ORDER BY name",
+            _DOC_CHILDREN,
+        )
+        == children_sql
+    )
+    _assert_doc_links_intact(db)
+    assert _names(db, "table") == tables | DBS_TABLES
+    assert _names(db, "index") == indexes
+    assert _names(db, "trigger") == triggers
+    assert _names(db, "trigger") >= ALL_TRIGGERS | APPEND_ONLY_TRIGGERS | DOCS_TRIGGERS
+    assert _source_type(db) == "VARCHAR(16)"
+    # Both docs indexes still answer, and still follow doc_sections.
+    assert _q(db, _PREFIX, ('"flight"*',)) == [(1,)]
+    assert _q(db, _STEM, ("authenticate",)) == [(2,)]
+    _exec(db, (_INSERT_DOC_SECTION, (2, "more", "More", "zebradiagram everywhere")))
+    assert _q(db, _PREFIX, ('"zebradiagram"*',)) == [(4,)]
+    assert _q(db, _STEM, ("zebradiagram",)) == [(4,)]
+    # The ticket search still follows the tickets (its triggers were not touched).
+    assert _q(db, "SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH 'Kept'") == [(1,)]
+    # History is still append-only.
+    with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+        _exec(db, ("UPDATE doc_page_versions SET body_md = 'rewritten'", ()))
+
+    # The new source is accepted, only team-visible; an unknown source is refused.
+    _exec(db, (_INSERT_GENERATED_PAGE, ("generated/db-schema", "team")))
+    assert _q(db, "SELECT id, source, visibility FROM doc_pages WHERE path LIKE 'generated/%'") == [
+        (4, "generated", "team")
+    ]
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _exec(db, (_INSERT_GENERATED_PAGE, ("generated/secret", "lead")))
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _exec(
+            db,
+            (
+                "INSERT INTO doc_pages (path, title, source, spec_labels, created_at, "
+                "updated_at) VALUES ('x/y', 'X', 'other', '[]', datetime('now'), "
+                "datetime('now'))",
+                (),
+            ),
+        )
+    # A version and a comment on the generated page reference it like any page.
+    _exec(
+        db,
+        (_INSERT_DOC_VERSION, (4, 1, "Schema", "# Schema", None, "a" * 40, None)),
+        (_INSERT_DOC_COMMENT, (4, 2, "Nice diagram", 0)),
+    )
+    _assert_doc_links_intact(db)
+
+    # db_schema_state: one row only, outcome from the known set.
+    assert _columns(db, "db_schema_state") >= {
+        "id",
+        "request_seq",
+        "handled_seq",
+        "outcome",
+        "error",
+        "commit_sha",
+        "blob_sha",
+        "generator_version",
+    }
+    _exec(db, ("INSERT INTO db_schema_state (id) VALUES (1)", ()))
+    assert _q(db, "SELECT request_seq, handled_seq, outcome FROM db_schema_state") == [(0, 0, None)]
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _exec(db, ("INSERT INTO db_schema_state (id) VALUES (2)", ()))
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _exec(db, ("UPDATE db_schema_state SET outcome = 'bad' WHERE id = 1", ()))
+    _exec(db, ("UPDATE db_schema_state SET outcome = 'unchanged' WHERE id = 1", ()))
+
+
+def test_db_schema_migration_downgrade_parks_the_generated_page(db: Path):
+    _ok(db, "upgrade", DBS_REV)
+    _seed_docs(db)
+    _exec(
+        db,
+        (_INSERT_GENERATED_PAGE, ("generated/db-schema", "team")),
+        (_INSERT_GENERATED_PAGE, ("generated/old", "team")),
+        ("UPDATE doc_pages SET archived_at = '2026-11-04 08:00:00' WHERE id = 5", ()),
+        (_INSERT_DOC_VERSION, (4, 1, "Schema", "# Schema", None, "a" * 40, None)),
+        (_INSERT_DOC_VERSION, (4, 2, "Schema", "# Schema 2", None, "b" * 40, None)),
+        (_INSERT_DOC_SECTION, (4, "diagram", "Diagram", "zebradiagram entities")),
+        (_INSERT_DOC_COMMENT, (4, 2, "Nice diagram", 0)),
+        ("INSERT INTO db_schema_state (id, request_seq) VALUES (1, 3)", ()),
+    )
+    before = _docs_snapshot(db)
+    others = _rows(db, "doc_pages", "WHERE id NOT IN (4, 5)")
+    triggers = _names(db, "trigger")
+    tables = _names(db, "table")
+
+    _ok(db, "downgrade", DBS_PREV)
+
+    assert _version(db) == DBS_PREV
+    assert _names(db, "table") == tables - DBS_TABLES
+    assert _names(db, "trigger") == triggers
+    assert _source_type(db) == "VARCHAR(8)"
+    _assert_doc_links_intact(db)
+    # Every other page is unchanged; the generated pages are archived repo pages now (an
+    # already archived one keeps its time), with every child row kept.
+    assert _rows(db, "doc_pages", "WHERE id NOT IN (4, 5)") == others
+    parked = _q(db, "SELECT id, source, archived_at IS NOT NULL FROM doc_pages WHERE id IN (4, 5)")
+    assert parked == [(4, "repo", 1), (5, "repo", 1)]
+    assert _q(db, "SELECT archived_at FROM doc_pages WHERE id = 5") == [("2026-11-04 08:00:00",)]
+    for child in _DOC_CHILDREN:
+        assert _rows(db, child) == before[child], child
+    assert _q(db, _PREFIX, ('"zebradiagram"*',)) == [(4,)]
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _exec(db, (_INSERT_GENERATED_PAGE, ("generated/new", "team")))
+
+    # Upgrading again brings the parked pages back as generated pages, history intact.
+    _ok(db, "upgrade", DBS_REV)
+    assert _version(db) == DBS_REV
+    assert _q(db, "SELECT id, source FROM doc_pages WHERE id IN (4, 5)") == [
+        (4, "generated"),
+        (5, "generated"),
+    ]
+    assert _rows(db, "doc_pages", "WHERE id NOT IN (4, 5)") == others
+    for child in _DOC_CHILDREN:
+        assert _rows(db, child) == before[child], child
+    assert _q(db, "SELECT version, source_ref FROM doc_page_versions WHERE page_id = 4") == [
+        (1, "a" * 40),
+        (2, "b" * 40),
+    ]
+    assert _names(db, "table") == tables
+    assert _q(db, "SELECT count(*) FROM db_schema_state") == [(0,)]
+    _assert_doc_links_intact(db)
