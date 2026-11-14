@@ -652,3 +652,39 @@ describe('ConnectTelegram: linked, the switch, Disconnect and the handle hint', 
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 })
+
+describe('ConnectTelegram: the bot command hint (Phase 10, D-16)', () => {
+  const HINT = 'In the team chat: /t UL-123, /who, /week… — /help for all.'
+  const hints = () => screen.queryAllByText(HINT)
+
+  it('not linked with Telegram on: the hint is shown once, as secondary text', async () => {
+    renderCard()
+    await connectButton()
+    expect(hints()).toHaveLength(1)
+    expect(hints()[0]).toHaveClass('ant-typography-secondary')
+  })
+
+  it('linked: the same hint is shown once', async () => {
+    me = LINKED
+    renderCard()
+    await findSwitch()
+    expect(hints()).toHaveLength(1)
+    expect(hints()[0]).toHaveClass('ant-typography-secondary')
+  })
+
+  it('with Telegram off on the server there is no hint', async () => {
+    me = { ...NOT_LINKED, enabled: false, bot_username: null }
+    renderCard()
+    await screen.findByText("Telegram isn't set up on this server yet. Notifications stay in the bell.")
+    expect(hints()).toHaveLength(0)
+  })
+
+  it('while me loads, and when it fails, there is no hint', async () => {
+    handler = (method, path) =>
+      method === 'GET' && path === '/telegram/me' ? json(500, { detail: 'x' }) : undefined
+    renderCard()
+    expect(hints()).toHaveLength(0)
+    await screen.findByRole('alert')
+    expect(hints()).toHaveLength(0)
+  })
+})
