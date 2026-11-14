@@ -194,12 +194,49 @@ class TelegramOutboxStatus(BaseModel):
     linked_users: int
 
 
+class DbSchemaStatus(BaseModel):
+    """The database schema page (Phase 11, D-07, D-16), also the answer of
+    `POST /github/schema/resync`. `enabled` is whether `DB_SCHEMA_REPO` is set; `repo`, `path`
+    and `branch` are the configured public names (null while off; `branch` null = the
+    repository's default branch); `page_path` is the Docs page it writes. `pending` is a check
+    asked for (by a push or a Resync) that the worker has not run yet; `requested_at` is the last
+    request. The last check: `checked_at`, `outcome` and, for `error`, one of seven codes; the
+    commit of the last good check (`commit_sha`, `commit_at`) and its time (`ok_at`). Never a
+    token, a URL or GitHub's text."""
+
+    enabled: bool
+    repo: str | None
+    path: str | None
+    branch: str | None
+    page_path: str
+    pending: bool
+    requested_at: datetime | None
+    checked_at: datetime | None
+    outcome: Literal["updated", "unchanged", "error"] | None
+    error: (
+        Literal[
+            "schema_not_found",
+            "schema_too_large",
+            "schema_not_text",
+            "github_rate_limited",
+            "github_token_rejected",
+            "github_unavailable",
+            "page_path_taken",
+        ]
+        | None
+    )
+    commit_sha: str | None
+    commit_at: datetime | None
+    ok_at: datetime | None
+
+
 class GithubStatusResponse(BaseModel):
     """`GET /github/status` (lead only). Configuration is booleans only: never the webhook
     secret, the token, the hook id or a file path. `sweep_configured` needs the token, the hook
     id and the hook scope (D-23). `last_delivery` is the newest inbox row, a ping included.
     `email` is the mail outbox (05.1, D-13): the backend name and counts only. `telegram` is the
-    Telegram outbox and linking (D-24): counts and booleans only."""
+    Telegram outbox and linking (D-24): counts and booleans only. `db_schema` is the database
+    schema page (Phase 11, D-07): its public configuration and its last check, codes only."""
 
     org: str
     webhook_configured: bool
@@ -211,6 +248,7 @@ class GithubStatusResponse(BaseModel):
     last_delivery: LastDelivery | None
     email: EmailOutboxStatus
     telegram: TelegramOutboxStatus
+    db_schema: DbSchemaStatus
 
 
 # ── Scheduled jobs and recent deliveries (D-07, D-09) ────────────────────────────────────────

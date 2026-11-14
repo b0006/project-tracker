@@ -14,10 +14,13 @@ the parse and the render happen in `worker/runners.refresh_db_schema` with no se
    an unchanged schema writes nothing but the check time) and the state, or `record_error`
    writes the state alone with an error code: a failure never touches the last good page.
 
-Requests: a push that may touch the file (`note_push`, in the inbox transaction) and later the
-lead's Resync `bump` `request_seq`; while a request is pending (`request_seq > handled_seq`) it
-is not bumped again, so a burst of pushes gives one run. A run marks every request up to the
-`request_seq` it read handled, success or not.
+Requests: a push that may touch the file (`note_push`, in the inbox transaction) and the lead's
+Resync (`request_refresh`, `POST /github/schema/resync`) `bump` `request_seq`; while a request is
+pending (`request_seq > handled_seq`) it is not bumped again, so a burst of pushes gives one run.
+A run marks every request up to the `request_seq` it read handled, success or not. The Resync
+never calls GitHub (the worker does) and has a floor: nothing pending and the last request less
+than `RESYNC_MIN_INTERVAL` ago is 429 `rate_limited` (D-16), so repeated clicks cannot spend
+GitHub's anonymous quota. `status_view` is the lead's `db_schema` block on `GET /github/status`.
 
 Only flushes; imports no HTTP client and no worker module. Counts and codes only: no message,
 URL, header or GitHub response text is stored.
@@ -26,7 +29,7 @@ URL, header or GitHub response text is stored.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Literal
 
 from sqlalchemy import select
@@ -35,8 +38,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core import schema_doc
 from ..core.config import settings
+from ..core.errors import ConflictError, RateLimitedError
 from ..models import DbSchemaState, DocPage
 from . import docs_service, github_parser
+from .authz import Actor, require_lead
 
 PAGE_PATH = "generated/db-schema"
 JOB_NAME = "db_schema_refresh"
@@ -53,6 +58,13 @@ ERROR_CODES = (
 )
 
 Outcome = Literal["updated", "unchanged"]
+
+# The lead's Resync floor (D-16): with nothing pending, a new request this soon after the last one
+# (a Resync or a push) is 429 `rate_limited`.
+RESYNC_MIN_INTERVAL = timedelta(seconds=30)
+
+OFF_DETAIL = "The DB schema page is off on this server: DB_SCHEMA_REPO is empty."
+TOO_SOON_DETAIL = "Resync was asked for less than 30 seconds ago. Try again in a moment."
 
 
 class DbSchemaRefreshError(Exception):
@@ -104,6 +116,71 @@ async def bump(db: AsyncSession, *, now: datetime) -> bool:
     st.requested_at = now
     await db.flush()
     return True
+
+
+@dataclass(frozen=True)
+class DbSchemaStatusView:
+    """The lead's `db_schema` block (D-07, D-16): the configuration as the configured public
+    names only (null while off), whether a check is waiting for the worker, and the last check:
+    its time, outcome, error **code**, commit and the last success. Never a token, URL or body."""
+
+    enabled: bool
+    repo: str | None
+    path: str | None
+    branch: str | None
+    page_path: str
+    pending: bool
+    requested_at: datetime | None
+    checked_at: datetime | None
+    outcome: str | None
+    error: str | None
+    commit_sha: str | None
+    commit_at: datetime | None
+    ok_at: datetime | None
+
+
+def _view(st: DbSchemaState) -> DbSchemaStatusView:
+    on = enabled()
+    return DbSchemaStatusView(
+        enabled=on,
+        repo=settings.DB_SCHEMA_REPO if on else None,
+        path=settings.DB_SCHEMA_PATH if on else None,
+        branch=(settings.DB_SCHEMA_BRANCH or None) if on else None,
+        page_path=PAGE_PATH,
+        # While off the worker never runs the job, so nothing is waiting for it.
+        pending=on and pending(st),
+        requested_at=st.requested_at,
+        checked_at=st.checked_at,
+        outcome=st.outcome,
+        error=st.error if st.error in ERROR_CODES else None,
+        commit_sha=st.commit_sha,
+        commit_at=st.commit_at,
+        ok_at=st.ok_at,
+    )
+
+
+async def status_view(db: AsyncSession, *, actor: Actor) -> DbSchemaStatusView:
+    """The lead's status block. `require_lead` first. Only flushes (it may create the row)."""
+    require_lead(actor)
+    return _view(await state(db))
+
+
+async def request_refresh(db: AsyncSession, *, actor: Actor, now: datetime) -> DbSchemaStatusView:
+    """The lead's Resync (D-16): ask the worker for a check, never GitHub. Checks in order: the
+    role (403 `forbidden`, before anything else), the page is on (409 `db_schema_off`), a request
+    already pending (answered as it is, nothing new asked), the floor (429 `rate_limited` when the
+    last request is under `RESYNC_MIN_INTERVAL` old; nothing changes), then `bump`. Only
+    flushes."""
+    require_lead(actor)
+    if not enabled():
+        raise ConflictError("db_schema_off", OFF_DETAIL)
+    st = await state(db)
+    if pending(st):
+        return _view(st)
+    if st.requested_at is not None and now - st.requested_at < RESYNC_MIN_INTERVAL:
+        raise RateLimitedError("rate_limited", TOO_SOON_DETAIL)
+    await bump(db, now=now)
+    return _view(st)
 
 
 @dataclass(frozen=True)

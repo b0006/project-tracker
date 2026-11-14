@@ -21,7 +21,8 @@ Do not rename them. Codes in use:
   on a cancelled series other than a restore), occurrence_past (an exception for an occurrence
   that has started, or an answer for one that has ended), not_an_attendee (a lead who sees a
   meeting answers for it without being invited), notes_template_missing (Create notes while the
-  Docs page `meetings/template` is missing)
+  Docs page `meetings/template` is missing); db_schema_off (the lead's
+  `POST /github/schema/resync` while `DB_SCHEMA_REPO` is empty, Phase 11 D-16)
 - 400: username_invalid, invalid_current_password, password_too_short, password_matches_username,
   password_reused, cannot_deactivate_self, cannot_reset_self, role_invalid, invalid_delivery (a
   signed GitHub webhook without valid X-GitHub-Delivery / X-GitHub-Event headers or without a
@@ -29,7 +30,8 @@ Do not rename them. Codes in use:
   deactivated or the system account; ids already on the ticket are not checked again)
 - 413: payload_too_large (a GitHub webhook body over 5 MB, or a roadmap import document over 2 MB)
 - 429: rate_limited (slowapi's per-client and global limits in `main.py`, and `RateLimitedError`
-  for a cap a service counts itself, such as confirmation resends per user)
+  for a cap a service counts itself, such as confirmation resends per user, or the 30-second
+  floor of the lead's DB schema Resync)
 - 415: unsupported_media_type (a signed GitHub webhook that is not `application/json`)
 - 503: webhook_disabled (GITHUB_WEBHOOK_SECRET is not configured, so no delivery is trusted)
 - 502: github_unavailable (GitHub timed out, refused the connection or answered 5xx),
