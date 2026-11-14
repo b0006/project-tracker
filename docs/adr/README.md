@@ -34,3 +34,4 @@ New deviations take the **next free number**: one above the last row of the tabl
 | 0026 | Sub-leads by a lead-set can_assign flag, not a role | accepted | [0026](0026-sub-lead-can-assign-flag.md) |
 | 0027 | Ticket dependency links edited by leads and sub-leads | accepted | [0027](0027-ticket-dependency-links.md) |
 | 0028 | Read-only bot queries in the team chat | accepted | [0028](0028-read-only-bot-queries.md) |
+| 0029 | DB schema view: mermaid diagrams in Docs and a generated read-only schema page | accepted | [0029](0029-db-schema-view.md) |
