@@ -502,3 +502,125 @@ async def test_daily_without_blockers_has_no_blockers_heading(client: AsyncClien
     alice = await mk_user("alice", "Alice")
     await _daily(client, login, alice, progress="did things")
     assert await _query("daily") == f"Daily · 2026-11-11 · posted 1 of 1\n{BASE}/daily"
+
+
+async def test_week_groups_the_open_tickets_by_status(lead: User, mk_user):
+    alice = await mk_user("alice", "alice")
+    bob = await mk_user("bob", "Bob")
+    spec = [
+        ("Build", "IN_PROGRESS", (alice,)),
+        ("Pair @ops", "IN_PROGRESS", (bob, alice)),
+        ("Solo", "IN_PROGRESS", ()),
+        ("Look", "IN_REVIEW", ()),
+        ("Held", "BLOCKED", ()),
+        ("Next", "TODO", ()),
+        ("Later", "TODO", ()),
+        ("Shipped", "DONE", ()),
+        ("Also shipped", "DONE", ()),
+        ("Dropped", "WONTFIX", ()),
+    ]
+    ids = []
+    for title, status, who in spec:
+        # IN_PROGRESS puts the ticket into the active week (auto-add); then its real status.
+        ticket_id = await _ticket(lead, title, status="IN_PROGRESS", assignees=who)
+        if status != "IN_PROGRESS":
+            await _set_status(lead, ticket_id, status)
+        ids.append(ticket_id)
+    k = [_key(i) for i in ids]
+
+    text = await _query("week")
+
+    assert text is not None
+    assert text.split("\n") == [
+        f"Week {WEEK} · 2 of 9 done",
+        "IN_PROGRESS",
+        f"{k[0]} Build · alice",
+        f"{k[1]} Pair {AT}ops · alice, Bob",
+        f"{k[2]} Solo · Unassigned",
+        "IN_REVIEW",
+        f"{k[3]} Look · Unassigned",
+        "BLOCKED",
+        f"{k[4]} Held · Unassigned",
+        "TODO",
+        f"{k[5]} Next · Unassigned",
+        f"{k[6]} Later · Unassigned",
+        f"{BASE}/cycles",
+    ]
+
+
+async def test_week_caps_at_fifteen_rows(lead: User):
+    for i in range(20):
+        await _ticket(lead, f"Work {i}", status="IN_PROGRESS")
+
+    text = await _query("week")
+
+    assert text is not None
+    lines = text.split("\n")
+    assert len([line for line in lines if line.startswith("UL-")]) == 15
+    assert lines[-1] == f"…and 5 more → {BASE}/cycles"
+
+
+async def test_free_lists_unassigned_tickets_ready_first(lead: User):
+    need_a = await _ticket(lead, "Need A")
+    need_b = await _ticket(lead, "Need B")
+    waits = await _ticket(lead, "Waits /here", depends_on=[need_a, need_b])
+    ready = await _ticket(lead, "Ready one", labels=["size:m"])
+    taken = await _ticket(lead, "Taken", assignees=(lead,))
+    shipped = await _ticket(lead, "Shipped")
+    await _plan(lead, waits, ready, taken, shipped)
+    await _set_status(lead, shipped, "DONE")
+
+    text = await _query("free")
+
+    assert text is not None
+    assert text.split("\n") == [
+        f"Unassigned tickets · Week {WEEK}",
+        f"{_key(ready)} Ready one · size M · ✓ ready",
+        f"{_key(waits)} Waits {SLASH}here · ✗ waits for {_key(need_a)}, {_key(need_b)}",
+        f"{BASE}/cycles",
+    ]
+
+
+async def test_free_empty(lead: User):
+    taken = await _ticket(lead, "Taken", status="IN_PROGRESS", assignees=(lead,))
+    await _plan(lead, taken)
+    assert await _query("free") == f"No unassigned tickets this week.\n{BASE}/cycles"
+
+
+async def test_blocked_lists_blocked_then_waiting_tickets_once(lead: User, mk_user):
+    alice = await mk_user("alice", "Alice")
+    need_a = await _ticket(lead, "Need A")
+    need_b = await _ticket(lead, "Need B")
+    held = await _ticket(lead, "Held", assignees=(alice,), depends_on=[need_a])
+    stopped = await _ticket(lead, "Stopped")
+    waiting = await _ticket(lead, "Next", depends_on=[need_b])
+    free = await _ticket(lead, "Ready")
+    closed = await _ticket(lead, "Closed", depends_on=[need_b])
+    await _plan(lead, held, stopped, waiting, free, closed)
+    await _set_status(lead, held, "BLOCKED")
+    await _set_status(lead, stopped, "BLOCKED")
+    await _set_status(lead, closed, "WONTFIX")
+
+    text = await _query("blocked")
+
+    assert text is not None
+    assert text.split("\n") == [
+        f"Blocked and waiting · Week {WEEK}",
+        "Blocked",
+        f"{_key(held)} Held · Alice · waits for {_key(need_a)}",
+        f"{_key(stopped)} Stopped · Unassigned",
+        "Waiting on other tickets",
+        f"{_key(waiting)} Next · TODO · waits for {_key(need_b)}",
+        f"{BASE}/cycles",
+    ]
+
+
+async def test_blocked_empty(lead: User):
+    ready = await _ticket(lead, "Ready")
+    await _plan(lead, ready)
+    assert await _query("blocked") == f"Nothing is blocked this week.\n{BASE}/cycles"
+
+
+def test_all_seven_team_commands_are_registered():
+    for command in ("who", "stuck", "review", "daily", "week", "free", "blocked"):
+        assert command in telegram_query_service.HANDLERS
