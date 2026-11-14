@@ -9,6 +9,7 @@ import { getRouteTicket, RoutePaths } from '@/shared/const/router'
 import { formatTicketKey, parseTicketRef } from '@/shared/lib/tickets/ticketKey'
 import { AttachmentImage, AttachmentLink } from './AttachmentFile'
 import { CLOBBER_PREFIX, FOOTNOTE_LABEL_ID, footnotePrefix } from './footnoteIds'
+import { MermaidBlock } from './MermaidBlock'
 import { hastText, rehypeHeadingIds } from './rehypeHeadingIds'
 import './Markdown.css'
 
@@ -232,9 +233,24 @@ const MdListItem = ({ id, className, children: inner }: Props_<'li'>) => {
   )
 }
 
-const MdPre = ({ children: inner }: Props_<'pre'>) => {
+/**
+ * The text of a ` ```mermaid ` fence (the info string in any letter case), or null for any other
+ * block. Read at the `pre`, so inline code is never a diagram and the fallback is the plain `pre`.
+ */
+const mermaidSource = (node: Props_<'pre'>['node']): string | null => {
+  const code = node?.children.find((child) => child.type === 'element' && child.tagName === 'code')
+  if (!code || code.type !== 'element') return null
+  const cls = code.properties?.className
+  const isMermaid =
+    Array.isArray(cls) && cls.some((c) => String(c).toLowerCase() === 'language-mermaid')
+  return isMermaid ? hastText(code) : null
+}
+
+// Every mode (docs, tickets, comments, dailies, agendas) draws a mermaid fence the same way (D-13).
+const MdPre = ({ node, children: inner }: Props_<'pre'>) => {
   const { token, docs } = useMd()
-  return (
+  const source = mermaidSource(node)
+  const pre = (
     <pre
       style={{
         overflowX: 'auto',
@@ -254,6 +270,7 @@ const MdPre = ({ children: inner }: Props_<'pre'>) => {
       {inner}
     </pre>
   )
+  return source === null ? pre : <MermaidBlock source={source} fallback={pre} />
 }
 
 const MdTable = ({ children: inner }: Props_<'table'>) => {
