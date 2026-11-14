@@ -51,3 +51,14 @@ The product team (planktonic monorepo, `ulbi-project-group-12/planktonic`, publi
 ## Deferred Ideas
 
 - Generating from SQL migrations or a live database; diffs between schema versions; per-model pages; schema-change notices; other repos.
+
+## Decisions after research (2026-11-14, recommended options; the lead delegated the rest)
+
+- **D-11: Storage.** `source='generated'` with migration `0023` rebuilding `doc_pages` in batch mode (FKs are off during migrations; probed: rows, ids, child FKs and triggers kept, `foreign_key_check` empty). This bends the `_docs/MIGRATIONS.md` "nothing references it" condition, so ADR 0029 records it and the migration test proves the rebuild keeps every row. `sync_repo_docs` never touches `generated` pages.
+- **D-12: Path.** A reserved root `generated/`, the page `generated/db-schema`; team pages may not be created there (refused like the repo roots). Title "Database schema (planktonic)".
+- **D-13: Mermaid scope.** One rule in the shared Markdown code-block renderer, so tickets and comments render mermaid too; the chunk loads only when a diagram is present. Pin `mermaid@12.2.0` exactly (installed with `--before=2026-10-31` so transitive deps are ≥ 14 days old), `layout: 'dagre'`, `look: 'classic'`, theme `default`/`dark`, `securityLevel: 'strict'`, `htmlLabels: false`, the full `secure` key list, no `sandbox` mode, no `importWithRecovery` (a failed chunk shows the code block). CSP unchanged.
+- **D-14: Fetch.** `GitHubClient` gains a public (token-optional) mode; the network job `db_schema_refresh` (worker JOBS, claimed in `scheduled_runs`, running claim committed first) calls commits-by-path (`per_page=1`) and fetches the contents only when the sha changed; nightly plus whenever a request counter rises (a push that `push_touches` answers yes/unknown, or the lead's Resync).
+- **D-15: Env keys.** `DB_SCHEMA_REPO` (default `ulbi-project-group-12/planktonic`; empty turns the feature off), `DB_SCHEMA_BRANCH` (empty = the repo's default branch), `DB_SCHEMA_PATH` (default `apps/api/prisma/schema.prisma`); the `GITHUB_TOKEN` comment in `config.py` updated.
+- **D-16: Resync and status.** `POST /github/schema/resync` (lead-only, `require_lead` first, 202; 409 `db_schema_off` when off) and a `schema` block on `GET /github/status` (last check time, commit, ok/error code); the `/github` Status card shows it with a Resync button. OpenAPI + codegen committed.
+- **D-17: CLI.** `db-schema-preview --file <path>` (prints the generated Markdown, no DB) and `db-schema-refresh` (runs the job once) for UAT while planktonic has no models.
+- **D-18: Caps.** 512 KB file cap checked before decoding; 50,000-character diagram cap; above ~45,000 characters the diagram drops field lists (entities and relations only) and says so.
