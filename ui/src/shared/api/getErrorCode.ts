@@ -89,7 +89,7 @@ const ERROR_COPY: Record<string, string> = {
   doc_read_only: 'This page is maintained in the repo. Change it with a pull request.',
   stale_doc: 'Someone else saved this page. Reload to see their version.',
   invalid_doc_path:
-    'Use lowercase letters, numbers and dashes, up to 4 parts separated by /. conventions/, tracker/ and guides/ are kept for the repo docs.',
+    'Use lowercase letters, numbers and dashes, up to 4 parts separated by /. conventions/, tracker/, guides/ and generated/ are kept for the repo and generated docs.',
   doc_path_taken: 'A page already has this path. Open it, or pick another path.',
   invalid_doc_status:
     'ADRs need a status: proposed, accepted or superseded. A superseded ADR needs the ADR that replaces it.',

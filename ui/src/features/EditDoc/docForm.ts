@@ -43,7 +43,7 @@ export const DOC_COPY = {
   titleTooLong: 'Keep the title under 200 characters.',
   pathRule: 'Use lowercase letters, numbers and dashes, up to 4 parts separated by /.',
   pathReserved:
-    'conventions/, tracker/ and guides/ are kept for the repo docs. Pick another path, like product/…',
+    'conventions/, tracker/, guides/ and generated/ are kept for the repo and generated docs. Pick another path, like product/…',
   pathTaken: 'A page already has this path. Open it, or pick another path.',
   statusRequired: 'Pick a status for the ADR.',
   supersededByRequired: 'Pick the ADR that replaces this one.',
