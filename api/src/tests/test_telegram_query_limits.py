@@ -16,22 +16,25 @@ Telegram client runs on the fake Bot API (`telegram_helpers`): no test reaches T
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from datetime import timedelta
 
+import httpx
 import pytest
 from httpx import AsyncClient
 
 from src.core.bot_commands import COMMANDS
 from src.core.db import SessionLocal
+from src.integrations.telegram_client import TelegramClient
 from src.models import User
-from src.services import telegram_service
+from src.services import telegram_query_service, telegram_service
 from src.services.telegram_service import QueryIntent
+from src.worker import loop, telegram_queries
 from src.worker import telegram as tg_worker
-from src.worker import telegram_queries
 
-from .telegram_helpers import FakeBotApi, err, private_text
+from .telegram_helpers import FAKE_TOKEN, FakeBotApi, err, private_text
 from .telegram_query_helpers import (
     NOW,
     TEAM_CHAT,
@@ -41,6 +44,7 @@ from .telegram_query_helpers import (
     link,
     tick,
 )
+from .test_reports import _travel
 
 ASKER = 4242
 BASE = "/api/v1"
@@ -243,6 +247,166 @@ async def test_a_chat_with_a_help_reply_gets_its_answer_next_tick(keys, member, 
     clock.at(1)
     assert (await tick(api, now=_later(1))).ok is True
     assert _cards(api.sent_to(777)) == [(first, 2)]
+
+
+# ── the poll's replies before the answers, and no question lost to time (WR-01, IN-05) ──
+
+
+async def test_a_bind_confirmation_goes_out_before_the_answers_session(
+    keys, member, clock, monkeypatch
+):
+    """WR-01: the confirmation is sent before the answers' session opens, so a slow session (a
+    write lock, a week close) can never starve it."""
+    first, _ = keys
+    await bind_team_chat()
+    token = await _token_for(member)
+    api = FakeBotApi()
+    api.updates = [
+        private_text(1, 777, "/start " + token),
+        ask(2, f"/t@ulbi_test_bot {first}", from_id=ASKER),
+    ]
+    sent_before: list[list[int]] = []
+    real_compute = telegram_queries.compute
+
+    async def watching(*args, **kwargs):
+        sent_before.append([b["chat_id"] for b in api.bodies("sendMessage")])
+        return await real_compute(*args, **kwargs)
+
+    monkeypatch.setattr(telegram_queries, "compute", watching)
+    assert (await tick(api)).ok is True
+
+    assert sent_before == [[777]]  # the confirmation was already out when the session opened
+    (confirmation,) = api.sent_to(777)
+    assert confirmation["text"].startswith("Connected to Ulbi Tracker as Member.")
+    assert _cards(api.sent_to(TEAM_CHAT)) == [(first, 2)]
+
+
+async def test_an_overrunning_answers_session_never_loses_the_confirmation(
+    keys, member, clock, monkeypatch
+):
+    """WR-01: the session runs past the step's deadline; the confirmation is already out, and
+    the question the session never reached waits in its queue instead of being lost."""
+    first, _ = keys
+    await bind_team_chat()
+    token = await _token_for(member)
+    api = FakeBotApi()
+    api.updates = [
+        private_text(1, 777, "/start " + token),
+        ask(2, f"/t@ulbi_test_bot {first}", from_id=ASKER),
+    ]
+    real_open_batch = telegram_query_service.open_batch
+
+    async def slow_open_batch(db, *, now):
+        # The session spent the whole step (e.g. a write lock): past the step's real deadline.
+        clock.at(time.monotonic() + 3600)
+        return await real_open_batch(db, now=now)
+
+    monkeypatch.setattr(telegram_query_service, "open_batch", slow_open_batch)
+    assert (await tick(api)).ok is True
+
+    (confirmation,) = api.sent_to(777)
+    assert confirmation["text"].startswith("Connected to Ulbi Tracker as Member.")
+    assert api.sent_to(TEAM_CHAT) == []
+    assert [q.reply_to for _, q in telegram_queries._waiting[TEAM_CHAT]] == [2]
+    assert TEAM_CHAT not in telegram_queries._last_answer  # its spacing as before it was taken
+    assert telegram_queries._dropped == 0
+
+    monkeypatch.setattr(telegram_query_service, "open_batch", real_open_batch)
+    clock.at(1)  # the next tick, a second after the question arrived
+    assert (await tick(api, now=_later(1))).ok is True
+    assert _cards(api.sent_to(TEAM_CHAT)) == [(first, 2)]
+
+
+async def test_the_session_checks_the_time_before_each_question(clock, monkeypatch):
+    """WR-01: each question starts only with `MIN_COMPUTE_ROOM_SECONDS` left; the one not
+    reached goes back to the front of its queue with its arrival time and spacing."""
+    await bind_team_chat()
+
+    async def allowed(db, intent):
+        return True
+
+    async def slow(db, intent, batch):
+        clock.at(clock.now + 1.0)
+        return f"answer {intent.reply_to}"
+
+    monkeypatch.setattr(telegram_query_service, "still_allowed", allowed)
+    monkeypatch.setitem(telegram_query_service.HANDLERS, "who", slow)
+    telegram_queries.admit([_intent(n=1), _intent(701, asker=701, n=2)])
+    due = telegram_queries.take_due(busy=set(), cap=telegram_queries.MAX_ANSWERS_PER_TICK)
+    assert [q.reply_to for q in due] == [1, 2]
+
+    deadline = clock.now + telegram_queries.MIN_COMPUTE_ROOM_SECONDS + 0.5
+    answers = await telegram_queries.compute(SessionLocal, due, now=NOW, deadline=deadline)
+
+    assert [(a.chat_id, a.reply_to) for a in answers] == [(TEAM_CHAT, 1)]
+    assert [(t, q.reply_to) for t, q in telegram_queries._waiting[701]] == [(0.0, 2)]
+    assert 701 not in telegram_queries._last_answer
+    assert telegram_queries._dropped == 0
+    assert [q.reply_to for q in _serve(clock, clock.now)] == [2]
+
+
+async def test_a_failed_answers_session_counts_its_questions_in_the_drop_line(
+    keys, clock, monkeypatch, caplog
+):
+    """IN-05: the questions of a failed session are lost; the drop line counts them."""
+    first, _ = keys
+    await bind_team_chat()
+
+    async def boom(db, *, now):
+        raise RuntimeError("no batch")
+
+    monkeypatch.setattr(telegram_query_service, "open_batch", boom)
+    api = FakeBotApi()
+    api.updates = [ask(1, f"/t@ulbi_test_bot {first}", from_id=ASKER)]
+    with caplog.at_level(logging.INFO, logger="tracker.worker"):
+        assert (await tick(api)).ok is True
+
+    assert api.sent_to(TEAM_CHAT) == []
+    assert TEAM_CHAT not in telegram_queries._waiting
+    assert _drop_lines(caplog) == [f"{DROPPED} (1)"]
+
+
+async def test_answers_the_send_budget_has_no_room_for_wait_and_a_cut_one_is_counted(
+    keys, member, clock, monkeypatch, caplog
+):
+    """IN-05: the first answer's send is cut half-way (it may have arrived: counted, never sent
+    again); the second never started, so it goes back to its queue and is answered later."""
+    first, _ = keys
+    await bind_team_chat()
+    await link(member, 701)
+    monkeypatch.setattr(tg_worker, "REPLY_BUDGET_SECONDS", 0.15)
+    api = FakeBotApi()
+    api.updates = [
+        ask(1, f"/t@ulbi_test_bot {first}", from_id=ASKER),
+        private_text(2, 701, f"/t {first}"),
+    ]
+
+    async def slow(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/sendMessage"):
+            await asyncio.sleep(0.3)
+        return api(request)
+
+    client = TelegramClient(
+        FAKE_TOKEN, transport=httpx.MockTransport(slow), api_base="https://api.telegram.org"
+    )
+    try:
+        with _travel(NOW), caplog.at_level(logging.INFO, logger="tracker.worker"):
+            result = await loop.tick(
+                now=NOW, session_factory=SessionLocal, stop=asyncio.Event(), telegram=client
+            )
+    finally:
+        await client.aclose()
+    assert result.ok is True
+    assert api.bodies("sendMessage") == []  # the first send was cut before the fake saw it
+    assert _drop_lines(caplog) == [f"{DROPPED} (1)"]
+    assert TEAM_CHAT not in telegram_queries._waiting
+    assert [q.reply_to for _, q in telegram_queries._waiting[701]] == [2]
+
+    monkeypatch.setattr(tg_worker, "REPLY_BUDGET_SECONDS", 3.0)
+    clock.at(1)
+    assert (await tick(api, now=_later(1))).ok is True
+    assert _cards(api.sent_to(701)) == [(first, 2)]
+    assert api.sent_to(TEAM_CHAT) == []  # the cut one is never sent twice
 
 
 # ── the per-minute limits, the queue bounds and the drop log (D-07, D-18) ─────

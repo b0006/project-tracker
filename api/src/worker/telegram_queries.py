@@ -10,11 +10,15 @@ open, none of it held across a send).
 A gate that says no, or fails, answers nothing. A handler that raises is rolled back alone,
 logged as `telegram: query <command> failed: <Class>` (the command is from the parser's
 allow-list; never the text, the arguments, an id or a name) and answered with one generic line.
-A failure of the session itself (e.g. `ensure_current`) is logged by class and answers nothing,
-so it never stops the poll's own replies, the bind or the offset of the same batch.
+A failure of the session itself (e.g. `ensure_current`) is logged by class and answers nothing;
+its questions are lost and counted for the drop line (IN-05). It never touches the poll's own
+replies, the bind or the offset of the same batch: those went out before the session opened.
 
-At most `MAX_ANSWERS_PER_TICK` intents are answered per batch, and none when less than
-`MIN_COMPUTE_ROOM_SECONDS` of the step is left. Imported only by `worker/telegram.py`.
+At most `MAX_ANSWERS_PER_TICK` intents are answered per batch. The session opens only with
+`MIN_COMPUTE_ROOM_SECONDS` left before its deadline, and every intent starts only with that much
+left (the poll passes a deadline that keeps the answers' send budget free, WR-01); an intent not
+reached goes back to the front of its chat's queue (`requeue`) and is answered on a later tick.
+Imported only by `worker/telegram.py`.
 
 Pacing (D-07, D-18): the poll does not answer a batch's intents directly. `admit` puts them in a
 small per-chat queue in arrival order, and every poll (also one whose `getUpdates` brought
@@ -27,6 +31,9 @@ two later instead of being lost, and an answer never crowds a chat into Telegram
 All of it lives in this process's memory only: a restart drops the queue (and the limits), which
 is accepted with exactly one worker (ADR 0016, ADR 0028). A question is answered at most once: it
 leaves the queue when it is taken, so a crash after that loses it rather than answering twice.
+A question taken but not answered because the tick ran out of time (its turn in the session, or
+its send, never started) goes back (`requeue`); one whose session failed, or whose send was cut
+half-way (it may have arrived), is lost and counted for the drop line (`lose`, IN-05).
 """
 
 from __future__ import annotations
@@ -35,6 +42,7 @@ import logging
 import math
 import time
 from collections import deque
+from collections.abc import Iterable
 from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -46,7 +54,7 @@ from .scheduler import SessionFactory
 
 log = logging.getLogger("tracker.worker")
 
-# Intents answered per batch at most; the rest are dropped.
+# Intents answered per batch at most; the rest wait in their chats' queues (`requeue`).
 MAX_ANSWERS_PER_TICK = 5
 # The answers' session opens only with at least this much of the step left.
 MIN_COMPUTE_ROOM_SECONDS = 1.0
@@ -81,6 +89,9 @@ _last_answer: dict[int, float] = {}
 _windows: dict[tuple[str, int], deque[float]] = {}
 _dropped = 0
 _drop_logged_at: float | None = None
+# The questions the last `take_due` took, per chat (one per chat a tick): the question, when it
+# arrived and the chat's answer stamp before it was taken, so `requeue` can put one back as it was.
+_taken: dict[int, tuple[QueryIntent, float, float | None]] = {}
 
 
 def _reset() -> None:
@@ -89,6 +100,7 @@ def _reset() -> None:
     _waiting.clear()
     _last_answer.clear()
     _windows.clear()
+    _taken.clear()
     _dropped = 0
     _drop_logged_at = None
 
@@ -111,9 +123,34 @@ def _window(key: tuple[str, int], now: float) -> deque[float]:
     return stamps
 
 
-def _drop() -> None:
+def _drop(count: int = 1) -> None:
     global _dropped
-    _dropped += 1
+    _dropped += count
+
+
+def lose(count: int) -> None:
+    """Count `count` questions that were taken and will never be answered (their session failed,
+    or their send was cut half-way and may have arrived) for the count-only drop line (IN-05)."""
+    if count > 0:
+        _drop(count)
+
+
+def requeue(chat_ids: Iterable[int]) -> None:
+    """Put the question `take_due` took for each of `chat_ids` back at the front of its chat's
+    queue, with its arrival time, and give the chat its answer stamp from before, so a question
+    the tick had no time left for is answered on a later tick instead of being lost (WR-01,
+    IN-05). It still leaves the queue once it waited `QUEUE_MAX_AGE_SECONDS`. A chat with no
+    taken question is skipped; each question goes back at most once."""
+    for chat_id in chat_ids:
+        taken = _taken.pop(chat_id, None)
+        if taken is None:
+            continue
+        intent, arrived, stamp = taken
+        _waiting.setdefault(chat_id, deque()).appendleft((arrived, intent))
+        if stamp is None:
+            _last_answer.pop(chat_id, None)
+        else:
+            _last_answer[chat_id] = stamp
 
 
 def admit(intents: list[QueryIntent]) -> None:
@@ -160,8 +197,10 @@ def take_due(*, busy: set[int], cap: int) -> list[QueryIntent]:
     """The questions to answer this tick, taken out of the queue: at most one per chat, none for
     a chat in `busy` (it gets a poll reply this tick) or still inside its spacing, the chats with
     the oldest waiting question first, at most `cap`. A question that waited longer than
-    `QUEUE_MAX_AGE_SECONDS` is dropped (counted) instead of answered."""
+    `QUEUE_MAX_AGE_SECONDS` is dropped (counted) instead of answered. The taken ones are
+    remembered until the next call, for `requeue`."""
     now = _clock()
+    _taken.clear()
     for chat_id in list(_waiting):
         queue = _waiting[chat_id]
         while queue and now - queue[0][0] > QUEUE_MAX_AGE_SECONDS:
@@ -179,9 +218,10 @@ def take_due(*, busy: set[int], cap: int) -> list[QueryIntent]:
         _, intent = queue[0]
         if now - _last_answer.get(chat_id, -math.inf) < _spacing(intent):
             continue
-        queue.popleft()
+        arrived, _ = queue.popleft()
         if not queue:
             del _waiting[chat_id]
+        _taken[chat_id] = (intent, arrived, _last_answer.get(chat_id))
         _last_answer[chat_id] = now
         due.append(intent)
     return due
@@ -213,15 +253,29 @@ async def compute(
     now: datetime,
     deadline: float,
 ) -> list[Reply]:
-    """The replies answering `intents`, computed in one committed session; [] on any failure."""
-    if not intents or deadline - _clock() < MIN_COMPUTE_ROOM_SECONDS:
+    """The replies answering `intents`, computed in one committed session. `deadline` is when
+    the answers must be ready (the poll keeps its send budget after it): the session opens and
+    each intent starts only with `MIN_COMPUTE_ROOM_SECONDS` left, and the intents not reached go
+    back to their chats' queues (`requeue`). [] when the session fails: its intents are lost and
+    counted (`lose`)."""
+    if not intents:
+        return []
+    if deadline - _clock() < MIN_COMPUTE_ROOM_SECONDS:
+        requeue(i.chat_id for i in intents)
         return []
     answers: list[Reply] = []
+    reached = 0
     try:
         async with session_factory() as db:  # [one txn] the batch's answers, read only
             await cycle_service.ensure_current(db, now)
             batch = await telegram_query_service.open_batch(db, now=now)
-            for intent in intents[:MAX_ANSWERS_PER_TICK]:
+            for intent in intents:
+                if (
+                    reached >= MAX_ANSWERS_PER_TICK
+                    or deadline - _clock() < MIN_COMPUTE_ROOM_SECONDS
+                ):
+                    break  # out of time: the rest wait for a later tick (WR-01)
+                reached += 1
                 text = await _answer_one(db, intent, batch)
                 if text:
                     answers.append(
@@ -235,5 +289,7 @@ async def compute(
             await db.commit()
     except Exception as exc:
         log.warning("telegram: queries failed: %s", type(exc).__name__)
+        lose(len(intents))
         return []
+    requeue(i.chat_id for i in intents[reached:])
     return answers
