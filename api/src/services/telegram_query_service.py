@@ -350,6 +350,43 @@ async def _blocked(db: AsyncSession, intent: QueryIntent, batch: Batch) -> str |
     )
 
 
+async def _me(db: AsyncSession, intent: QueryIntent, batch: Batch) -> str | None:
+    """`/me` (D-11): the asking linked user's My work. The week's tickets by status and the PRs
+    waiting for their review everywhere; their unread mentions (key and title only, never the
+    comment) and the Friday report status only in their private chat, never in front of the
+    team. An unlinked sender in the team chat gets one fixed line."""
+    user = await db.get(User, intent.user_id) if intent.user_id is not None else None
+    if user is None:
+        return telegram_cards.LINK_TO_USE_ME
+    work = await team_query_service.my_work(db, actor=user, now=batch.now)
+    private = intent.scope == "private"
+    view = telegram_cards.MeView(
+        name=user.name,
+        week_key=work.cycle.key,
+        groups=tuple((g.status, tuple(_ref(t) for t in g.tickets)) for g in work.this_week),
+        reviews=tuple(
+            telegram_cards.PrRow(
+                keys=pr.ticket_keys,
+                title=pr.title,
+                author=pr.author.name or pr.author.login,
+                review=pr.review_state,
+                ci=pr.ci_state,
+            )
+            for pr in work.reviews
+        ),
+        mentions=tuple(
+            telegram_cards.TicketRef(key=m.ticket_key, title=m.title, status="")
+            for m in work.waiting_on_you
+        )
+        if private
+        else None,
+        report=work.report.status if private else None,
+    )
+    return telegram_cards.render_me(
+        view, link=f"{batch.base_url}/", budget=settings.TELEGRAM_TEXT_BUDGET
+    )
+
+
 # The occurrences a meetings list shows: skipped and cancelled ones are not coming calls.
 _LISTED_MEETINGS = frozenset({"scheduled", "moved"})
 
@@ -409,6 +446,7 @@ async def _help(db: AsyncSession, intent: QueryIntent, batch: Batch) -> str | No
 HANDLERS: dict[str, Handler] = {
     "t": _ticket_card,
     "who": _who,
+    "me": _me,
     "stuck": _stuck,
     "review": _review,
     "daily": _daily,

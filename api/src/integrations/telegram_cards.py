@@ -27,6 +27,8 @@ The inputs are plain frozen dataclasses built by `telegram_query_service`, never
 - `render_who`, `render_stuck`, `render_review`, `render_daily`, `render_week`, `render_free`,
   `render_blocked`: the team answers (D-04, D-11), from the Team, Cycles and Daily pages' read
   models. No per-person count, score or ranking, and never a daily's Progress or Help text.
+- `render_me`: one person's week and reviews; their mentions and report status only in a private
+  chat (the service leaves them None for the team chat, D-11).
 - `render_meetings`: the coming meetings (D-11, D-23); the times arrive worded by the service, so
   this module needs no zone rule. Never a call link, a doc or notes path, an RSVP or an id.
 - `help_text(scope, bot_username)`: the command list (`bot_commands.COMMANDS`). In the team chat
@@ -638,3 +640,54 @@ def render_meetings(rows: Sequence[MeetingRow], *, header: str, link: str, budge
         link=link,
         budget=budget,
     )
+
+
+# ── /me (D-11) ───────────────────────────────────────────────────────────────
+
+LINK_TO_USE_ME = "Link Telegram in Settings to use /me."
+NOTHING_THIS_WEEK = "Nothing assigned to you this week."
+REPORT_WORDS = {
+    "not_started": "not started",
+    "draft": "draft",
+    "submitted": "submitted",
+    "edited_after_submit": "edited after submit",
+}
+
+
+@dataclass(frozen=True)
+class MeView:
+    """One person's My work (`team_query_service.my_work`): this week's tickets by status, the
+    PRs waiting for their review, and only in a private chat their unread mentions (ticket key
+    and title, never the comment) and the Friday report status. `mentions` and `report` are None
+    when not shown (the team chat)."""
+
+    name: str
+    week_key: str
+    groups: tuple[tuple[str, tuple[TicketRef, ...]], ...] = ()
+    reviews: tuple[PrRow, ...] = ()
+    mentions: tuple[TicketRef, ...] | None = None
+    report: str | None = None
+
+
+def _my_review_row(pr: PrRow) -> str:
+    title = cut_words(safe(pr.title), TITLE_IN_LIST) if pr.title and pr.title.strip() else ""
+    author = safe(pr.author) if pr.author else "unknown author"
+    return DOT.join([", ".join(pr.keys), title or "(no title)", author])
+
+
+def render_me(view: MeView, *, link: str, budget: int) -> str:
+    """`/me` (D-11): `<name> · Week <key>`, the report status (private only), then the week's
+    tickets under their status, the reviews and the mentions (private only)."""
+    header = [f"{safe(view.name)}{DOT}Week {view.week_key}"]
+    if view.report is not None:
+        header.append("Friday report: " + REPORT_WORDS.get(view.report, view.report))
+    groups = [(status, rows) for status, rows in view.groups if rows]
+    if not groups:
+        header.append(NOTHING_THIS_WEEK)
+    sections = [Section(status, tuple(short(r) for r in rows)) for status, rows in groups]
+    sections.append(
+        Section("Reviews waiting for you:", tuple(_my_review_row(pr) for pr in view.reviews))
+    )
+    if view.mentions is not None:
+        sections.append(Section("Mentions:", tuple(short(r) for r in view.mentions)))
+    return fit_sections("\n".join(header), sections, cap=LIST_CAP, link=link, budget=budget)
