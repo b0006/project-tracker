@@ -1,10 +1,14 @@
+import { readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import mermaid from 'mermaid'
 import { describe, expect, it } from 'vitest'
 
 // The real mermaid 12.2.0 parser, no mock: jsdom cannot render, but parse works (RESEARCH
 // Pitfall 4). The sample is written for this test in the shape the lead pastes into
 // `product/db-schema` (quoted entity names, Cyrillic labels, a self relation, a many-to-many).
-// Plan 11-05 adds the generator's golden diagrams here.
+// The generator's golden diagrams (11-02, `api/src/core/schema_doc.py`) are parsed here too, so
+// the generated schema page always draws with the mermaid release the UI ships (D-05, D-13).
 
 const SAMPLE = `erDiagram
   "Workspace" ||--o{ "Channel" : "содержит"
@@ -29,5 +33,47 @@ describe('mermaid contract', () => {
 
   it('rejects an unclosed attribute block', async () => {
     await expect(mermaid.parse('erDiagram\n  "User" {\n    String id PK\n')).rejects.toThrow()
+  })
+})
+
+/** The api fixtures, from this file's directory (the CI ui job checks out the whole repo). A
+ * plain path, not `new URL(…, import.meta.url)`, which Vite would turn into an asset import. */
+const FIXTURES = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  '../../../../../api/src/tests/fixtures/prisma',
+)
+
+const golden = (name: string) => readFileSync(resolve(FIXTURES, name), 'utf8')
+
+/** The page's one mermaid fence, without the fence lines. */
+const mermaidFence = (markdown: string) => {
+  const fences = [...markdown.matchAll(/^```mermaid\n([\s\S]*?)^```$/gm)]
+  expect(fences).toHaveLength(1)
+  return fences[0][1]
+}
+
+describe("mermaid contract: the generator's goldens", () => {
+  it('parses the diagram of planktonic_sample.expected.md', async () => {
+    const diagram = mermaidFence(golden('planktonic_sample.expected.md'))
+    // The tricky shapes are inside what is parsed: a keyword-named entity, a renamed `pk` field,
+    // an Unsupported type, a self relation and a many-to-many.
+    expect(diagram).toMatch(/^erDiagram\n/)
+    expect(diagram).toContain('"end" {')
+    expect(diagram).toContain('Int pk_')
+    expect(diagram).toContain('Unsupported embedding')
+    expect(diagram).toContain('"Message" |o--o{ "Message" : "parent"')
+    expect(diagram).toContain('"Message" }o--o{ "Task" : "tasks"')
+    await expect(mermaid.parse(diagram)).resolves.toMatchObject({ diagramType: 'er' })
+  })
+
+  it('parses the entities-only diagram planktonic_sample.entities.mmd', async () => {
+    const diagram = golden('planktonic_sample.entities.mmd')
+    // Bare quoted entity lines (no attribute block) and the same relations.
+    expect(diagram).toMatch(/^erDiagram\n/)
+    expect(diagram).toMatch(/^ +"end"$/m)
+    expect(diagram).toMatch(/^ +"User"$/m)
+    expect(diagram).toContain('"Message" |o--o{ "Message" : "parent"')
+    expect(diagram).toContain('"Message" }o--o{ "Task" : "tasks"')
+    await expect(mermaid.parse(diagram)).resolves.toMatchObject({ diagramType: 'er' })
   })
 })
