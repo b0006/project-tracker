@@ -4,8 +4,8 @@ The worker's poll records `telegram_service.QueryIntent`s in its transaction; af
 `worker/telegram_queries.py` opens one short session per batch and asks this module for the
 answers. Everything here reads through the existing read models (`cycle_service`,
 `daily_service`, `dependency_service`, `github_service`, `meeting_service`, `roadmap_service`,
-`team_query_service`), so the bot says what the Team, Cycles, Daily, Meetings and ticket pages
-say. It only flushes, never commits, never writes a tracker row (no `log_event`, no
+`search_service`, `team_query_service`, `tz_service`), so the bot says what the Team, Cycles,
+Daily, Meetings, Roadmap, ТЗ, My work and ticket pages say. It only flushes, never commits, never writes a tracker row (no `log_event`, no
 `notify_user`, no `ticket_service` call) and never imports the Telegram client. The team chat has
 no actor: no visibility rule is ever given `SYSTEM` (its meetings come from
 `meeting_service.team_upcoming`, team meetings only, D-23), and no handler reads a call link.
@@ -15,8 +15,8 @@ no actor: no visibility rule is ever given `SYSTEM` (its meetings come from
 - `still_allowed(db, intent)`: the intake gate checked again in the answers' session (Pitfall 6):
   the team chat still bound and working, or the private chat still linked to an active,
   non-system user; and the asking user, when the intent names one, still that chat's owner.
-- `answer(db, intent, batch=...)`: the plain-text answer of one intent, or None for a command
-  with no handler yet.
+- `answer(db, intent, batch=...)`: the plain-text answer of one intent; `HANDLERS` covers every
+  command of `bot_commands.QUERY_COMMANDS` (a test locks it).
 """
 
 from __future__ import annotations
@@ -32,7 +32,9 @@ from ..core import timezones
 from ..core.bot_commands import parse_refs
 from ..core.config import settings
 from ..core.enums import CLOSED_STATUSES
+from ..core.errors import NotFoundError, UnprocessableError
 from ..core.meeting_time import describe_for, format_when, zone_label
+from ..core.phase_nums import normalise_num
 from ..core.ticket_keys import format_ticket_key
 from ..integrations import telegram_cards
 from ..models import Ticket, User
@@ -44,8 +46,10 @@ from . import (
     github_service,
     meeting_service,
     roadmap_service,
+    search_service,
     team_query_service,
     telegram_service,
+    tz_service,
 )
 from .telegram_service import QueryIntent
 
@@ -438,6 +442,103 @@ async def _meetings(db: AsyncSession, intent: QueryIntent, batch: Batch) -> str 
     )
 
 
+async def _phase(db: AsyncSession, intent: QueryIntent, batch: Batch) -> str | None:
+    """`/phase 9` (D-11): the phase page's facts. Only a number `normalise_num` accepted is ever
+    echoed (digits and dots); anything else answers the fixed usage line."""
+    if len(intent.args) != 1:
+        return telegram_cards.USAGE_PHASE
+    try:
+        num = normalise_num(intent.args[0])
+    except UnprocessableError:
+        return telegram_cards.USAGE_PHASE
+    try:
+        detail = await roadmap_service.detail(db, num)
+    except NotFoundError:
+        return telegram_cards.phase_not_found(num)
+    phase = detail.phase
+    graph = await dependency_service.phase_graph(db, tickets=detail.tickets)
+    open_rows = [t for t in graph.tickets if t.status not in CLOSED_STATUSES]
+    ready = sum(1 for t in open_rows if t.readiness.ready)
+    card = telegram_cards.PhaseCard(
+        num=phase.num,
+        title=phase.title,
+        status=phase.status,
+        done=phase.progress.done,
+        total=phase.progress.total,
+        ready=ready,
+        blocked=len(open_rows) - ready,
+        depends_on=tuple(link.num for link in phase.depends_on),
+        blocks=tuple(link.num for link in phase.blocks),
+        link=f"{batch.base_url}/roadmap/{phase.num}",
+    )
+    return telegram_cards.render_phase(card)
+
+
+async def _roadmap(db: AsyncSession, intent: QueryIntent, batch: Batch) -> str | None:
+    """`/roadmap` (D-11): the roadmap page's open numbered phases; never the backlog."""
+    phases = (await roadmap_service.overview(db)).open
+    rows = [
+        telegram_cards.RoadmapRow(
+            num=p.num,
+            title=p.title,
+            status=p.status,
+            done=p.progress.done,
+            total=p.progress.total,
+        )
+        for p in phases
+    ]
+    return telegram_cards.render_roadmap(
+        rows,
+        open_count=len(phases),
+        link=f"{batch.base_url}/roadmap",
+        budget=settings.TELEGRAM_TEXT_BUDGET,
+    )
+
+
+async def _tz(db: AsyncSession, intent: QueryIntent, batch: Batch) -> str | None:
+    """`/tz` (D-11): the ТЗ page's coverage of the required items."""
+    view = await tz_service.overview(db, scope="required")
+    return telegram_cards.render_tz(
+        view.overall.done_pct,
+        view.overall.linked_pct,
+        len(view.uncovered),
+        link=f"{batch.base_url}/tz",
+    )
+
+
+async def _find(db: AsyncSession, intent: QueryIntent, batch: Batch) -> str | None:
+    """`/find text` (D-11, D-21): tickets only, through `search_service.search_ticket_ids` (an
+    exact ref first). Docs are never searched (no docs read path at all), and the query is never
+    echoed: a too short or too long one answers the fixed usage line."""
+    q = intent.raw.strip()
+    if not telegram_cards.FIND_MIN <= len(q) <= telegram_cards.FIND_MAX:
+        return telegram_cards.USAGE_FIND
+    ids = await search_service.search_ticket_ids(db, q, limit=telegram_cards.FIND_CAP + 1)
+    shown = ids[: telegram_cards.FIND_CAP]
+    found = (
+        {t.id: t for t in (await db.execute(select(Ticket).where(Ticket.id.in_(shown)))).scalars()}
+        if shown
+        else {}
+    )
+    rows = []
+    for ticket_id in shown:
+        ticket = found.get(ticket_id)
+        if ticket is None:
+            continue
+        key = format_ticket_key(ticket_id)
+        rows.append(
+            telegram_cards.FindRow(
+                key=key,
+                status=ticket.status,
+                title=ticket.title,
+                link=f"{batch.base_url}/tickets/{key}",
+            )
+        )
+    return telegram_cards.render_find(
+        rows, more=len(ids) > telegram_cards.FIND_CAP, budget=settings.TELEGRAM_TEXT_BUDGET
+    )
+
+
 async def _help(db: AsyncSession, intent: QueryIntent, batch: Batch) -> str | None:
     """`/help` (D-11): the command list for the asking chat."""
     return telegram_cards.help_text(intent.scope, batch.bot_username)
@@ -454,12 +555,17 @@ HANDLERS: dict[str, Handler] = {
     "free": _free,
     "blocked": _blocked,
     "meetings": _meetings,
+    "phase": _phase,
+    "roadmap": _roadmap,
+    "tz": _tz,
+    "find": _find,
     "help": _help,
 }
 
 
 async def answer(db: AsyncSession, intent: QueryIntent, *, batch: Batch) -> str | None:
-    """The answer to one intent, or None when the command has no handler yet."""
+    """The answer to one intent (every command in `bot_commands.QUERY_COMMANDS` has a handler),
+    or None when a handler has nothing to say."""
     handler = HANDLERS.get(intent.command)
     if handler is None:
         return None

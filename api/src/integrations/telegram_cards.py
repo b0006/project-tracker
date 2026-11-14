@@ -29,6 +29,8 @@ The inputs are plain frozen dataclasses built by `telegram_query_service`, never
   models. No per-person count, score or ranking, and never a daily's Progress or Help text.
 - `render_me`: one person's week and reviews; their mentions and report status only in a private
   chat (the service leaves them None for the team chat, D-11).
+- `render_phase`, `render_roadmap`, `render_tz`, `render_find`: the plan answers (D-11, D-21).
+  `/find` lists tickets only, each row with its own link, and never shows the query.
 - `render_meetings`: the coming meetings (D-11, D-23); the times arrive worded by the service, so
   this module needs no zone rule. Never a call link, a doc or notes path, an RSVP or an id.
 - `help_text(scope, bot_username)`: the command list (`bot_commands.COMMANDS`). In the team chat
@@ -691,3 +693,136 @@ def render_me(view: MeView, *, link: str, budget: int) -> str:
     if view.mentions is not None:
         sections.append(Section("Mentions:", tuple(short(r) for r in view.mentions)))
     return fit_sections("\n".join(header), sections, cap=LIST_CAP, link=link, budget=budget)
+
+
+# ── /phase, /roadmap, /tz, /find (D-11, D-21) ────────────────────────────────
+
+USAGE_PHASE = "Usage: /phase 9"
+
+
+def phase_not_found(num: str) -> str:
+    """`num` is a number `phase_nums.normalise_num` accepted (digits and dots only)."""
+    return f"Phase {num}: not found"
+
+
+@dataclass(frozen=True)
+class PhaseCard:
+    """One roadmap phase (`roadmap_service.detail` and `dependency_service.phase_graph`): `done`
+    of `total` tickets (WONTFIX not counted), `ready` and `blocked` among its open tickets, the
+    phase numbers it depends on and blocks."""
+
+    num: str
+    title: str
+    status: str
+    done: int
+    total: int
+    ready: int
+    blocked: int
+    depends_on: tuple[str, ...]
+    blocks: tuple[str, ...]
+    link: str
+
+
+def render_phase(card: PhaseCard) -> str:
+    """`/phase 9` (D-11): the number and title, the status and progress, readiness (when it has
+    open tickets), the dependencies (the parts it has) and the link."""
+    lines = [
+        f"Phase {card.num}{DOT}{cut_words(safe(card.title), CARD_TITLE_MAX)}",
+        f"{card.status}{DOT}{card.done} of {card.total} tickets done",
+    ]
+    if card.ready or card.blocked:
+        lines.append(f"Ready to start: {card.ready}{DOT}Blocked: {card.blocked}")
+    links = []
+    if card.depends_on:
+        links.append("Depends on: " + ", ".join(card.depends_on))
+    if card.blocks:
+        links.append("Blocks: " + ", ".join(card.blocks))
+    if links:
+        lines.append(DOT.join(links))
+    lines.append(card.link)
+    return "\n".join(lines)
+
+
+@dataclass(frozen=True)
+class RoadmapRow:
+    """An open numbered phase (`roadmap_service.overview().open`)."""
+
+    num: str
+    title: str
+    status: str
+    done: int
+    total: int
+
+
+def render_roadmap(rows: Sequence[RoadmapRow], *, open_count: int, link: str, budget: int) -> str:
+    """`/roadmap` (D-11): the open numbered phases in number order, at most `LIST_CAP`; the
+    backlog is never listed."""
+    if not rows:
+        return empty_answer("No open phases.", link)
+    return fit_lines(
+        f"Roadmap{DOT}{open_count} open phase{'' if open_count == 1 else 's'}",
+        [
+            DOT.join(
+                [
+                    f"Phase {r.num}",
+                    cut_words(safe(r.title), TITLE_IN_LIST),
+                    r.status,
+                    f"{r.done} of {r.total} done",
+                ]
+            )
+            for r in rows
+        ],
+        cap=LIST_CAP,
+        link=link,
+        budget=budget,
+    )
+
+
+# The spec's name as the team writes it (Cyrillic "ТЗ").
+TZ_NAME = "\N{CYRILLIC CAPITAL LETTER TE}\N{CYRILLIC CAPITAL LETTER ZE}"
+
+
+def render_tz(done_pct: int, linked_pct: int, uncovered: int, *, link: str) -> str:
+    """`/tz` (D-11): the coverage of the required items, as the ТЗ page's tiles say it."""
+    items = "1 item" if uncovered == 1 else f"{uncovered} items"
+    return (
+        f"{TZ_NAME} coverage (required items): Covered {done_pct}%{DOT}Planned {linked_pct}%"
+        f"{DOT}{items} without a ticket\n{link}"
+    )
+
+
+# Tickets `/find` lists at most; the query's length in characters, after trimming.
+FIND_CAP = 10
+FIND_MIN = 2
+FIND_MAX = 100
+USAGE_FIND = f"Usage: /find text ({FIND_MIN} to {FIND_MAX} characters)"
+FIND_MORE = "More matches: narrow the search."
+NO_TICKETS_FOUND = "No tickets found."
+
+
+@dataclass(frozen=True)
+class FindRow:
+    """A ticket `/find` matched. Each row carries its own link: the tracker has no all-tickets
+    search page (its `?q=` lists filter by view), so there is no search link (D-21)."""
+
+    key: str
+    status: str
+    title: str
+    link: str
+
+
+def render_find(rows: Sequence[FindRow], *, more: bool, budget: int) -> str:
+    """`/find text` (D-11, D-21): `UL-n · STATUS · <title> → <link>` per ticket, best match
+    first, then `FIND_MORE` when more matched. The query itself is never shown."""
+    if not rows:
+        return NO_TICKETS_FOUND
+    lines = [
+        f"{r.key}{DOT}{r.status}{DOT}{cut_words(safe(r.title), TITLE_IN_LIST)} → {r.link}"
+        for r in rows[:FIND_CAP]
+    ]
+    if more:
+        tail = [FIND_MORE]
+        while lines and u16("\n".join(lines + tail)) > budget:
+            lines.pop()
+        return fit_text(lines + tail, budget)
+    return fit_text(lines, budget)
