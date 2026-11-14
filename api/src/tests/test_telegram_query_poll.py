@@ -11,16 +11,29 @@ Every Telegram client runs on the fake Bot API (`telegram_helpers`): no test rea
 from __future__ import annotations
 
 import logging
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import func, select
 from sqlalchemy import text as sql_text
 
 from src.core.config import settings
 from src.core.db import SessionLocal
+from src.integrations import telegram_cards
 from src.integrations.telegram_cards import USAGE_T, help_text
-from src.models import TelegramState, User
-from src.services import telegram_query_service, telegram_service, user_service
+from src.models import (
+    ActivityEvent,
+    Cycle,
+    CycleTicket,
+    TelegramState,
+    Ticket,
+    TicketTzLink,
+    TzItem,
+    User,
+)
+from src.services import cycle_service, telegram_query_service, telegram_service, user_service
 from src.worker import telegram_queries
 
 from .telegram_helpers import (
@@ -31,6 +44,7 @@ from .telegram_helpers import (
     private_text,
 )
 from .telegram_query_helpers import (
+    NOW,
     TEAM_CHAT,
     ask,
     bind_team_chat,
@@ -38,6 +52,7 @@ from .telegram_query_helpers import (
     link,
     tick,
 )
+from .test_reports import _travel
 
 ASKER = 4242
 BASE = "/api/v1"
@@ -530,3 +545,206 @@ async def test_a_query_follows_the_team_chat_into_its_supergroup(ticket_key):
     again.updates = [group_text(3, old, ASKER, f"/t@ulbi_test_bot {ticket_key}", chat_type="group")]
     assert (await tick(again)).ok is True
     assert again.bodies("sendMessage") == []
+
+
+# ── read-only: answering writes no tracker row (D-05, D-22, T-10-27) ──────────
+
+# Every table a tracker write would touch, and the newest ticket change.
+WRITE_TABLES = (
+    "activity_events",
+    "notifications",
+    "outbound_telegram",
+    "outbound_emails",
+    "cycles",
+    "cycle_tickets",
+    "daily_posts",
+    "weekly_reports",
+    "weekly_report_submissions",
+)
+# The telegram_state columns a poll may change: the offset, the update time, the bot identity.
+POLL_COLUMNS = {"update_offset", "last_update_at"}
+
+
+async def _write_snapshot() -> tuple[dict, dict]:
+    async with SessionLocal() as db:
+        counts = {
+            t: (await db.execute(sql_text(f"SELECT COUNT(*) FROM {t}"))).scalar_one()
+            for t in WRITE_TABLES
+        }
+        counts["max(tickets.updated_at)"] = (
+            await db.execute(sql_text("SELECT MAX(updated_at) FROM tickets"))
+        ).scalar_one()
+        state = dict((await db.execute(sql_text("SELECT * FROM telegram_state"))).mappings().one())
+    kept = {k: v for k, v in state.items() if k not in POLL_COLUMNS and not k.startswith("bot_")}
+    return counts, kept
+
+
+# The arguments each command is asked with in the sweep (the rest take none).
+SWEEP_ARGS = {"t": "{key} {dep}", "phase": "9", "find": "Login"}
+
+
+async def _seed_team(client: AsyncClient, lead: User, member: User, login) -> dict[str, str]:
+    """A team with something for every command: tickets in the cycle (one stuck, one needing
+    another), a PR, a phase, ТЗ items, a team meeting and a daily naming a blocker."""
+    from .test_telegram_queries import _meeting, _phase, _plan, _pr
+    from .test_telegram_queries import _ticket as make_ticket
+
+    phase_id = await _phase(lead)
+    stuck = await make_ticket(
+        lead,
+        "Stuck login form",
+        status="IN_PROGRESS",
+        assignees=(member,),
+        at=NOW - timedelta(days=4),
+        phase_id=phase_id,
+    )
+    dep = await make_ticket(lead, "Login API", status="IN_REVIEW", assignees=(lead,))
+    free = await make_ticket(lead, "Login docs", depends_on=[dep])
+    await _plan(lead, stuck, dep, free)
+    await _pr(dep)
+    async with SessionLocal() as db:
+        db.add(
+            TzItem(
+                code="TZ-CHAT-01",
+                section="CHAT",
+                text="Item",
+                optional=False,
+                spec_line=None,
+                status="IN_PROGRESS",
+            )
+        )
+        await db.flush()
+        item = (await db.execute(select(TzItem))).scalar_one()
+        db.add(TicketTzLink(ticket_id=stuck, tz_item_id=item.id))
+        await db.commit()
+    await _meeting(lead)
+    with _travel(NOW):
+        auth = await login(client, member.username)
+        r = await client.put(
+            "/api/v1/daily/me", json={"progress": "Login", "blocker": f"UL-{dep}"}, headers=auth
+        )
+        assert r.status_code == 200, r.text
+    return {"key": f"UL-{stuck}", "dep": f"UL-{dep}"}
+
+
+async def test_answering_every_command_writes_no_tracker_row(
+    client: AsyncClient, lead: User, member: User, login, monkeypatch
+):
+    monkeypatch.setattr(settings, "MEETING_NOTIFY_ENABLED", False)
+    monkeypatch.setattr(settings, "DAILY_REMINDER_ENABLED", False)
+    # One question a tick, ticks a few real milliseconds apart: no spacing wait (D-07).
+    monkeypatch.setattr(telegram_queries, "TEAM_SPACING_SECONDS", 0.0)
+    monkeypatch.setattr(telegram_queries, "PRIVATE_SPACING_SECONDS", 0.0)
+    keys = await _seed_team(client, lead, member, login)
+    await bind_team_chat()
+    await link(member, PRIVATE)
+    api = FakeBotApi()
+    # Two ticks settle everything the worker itself does: the week, the jobs (a catch-up job
+    # writes a bell notice after the first tick's fan-out) and the fan-out of that notice.
+    assert (await tick(api)).ok is True
+    assert (await tick(api, now=NOW + timedelta(seconds=1))).ok is True
+    before = await _write_snapshot()
+
+    asked: list[tuple[int, int]] = []
+    commands = [(c, "team") for c in telegram_query_service.HANDLERS] + [("me", "private")]
+    assert len(commands) >= 10
+    for i, (command, where) in enumerate(commands):
+        update_id = 100 + i
+        args = SWEEP_ARGS.get(command, "").format(**keys)
+        if where == "team":
+            # Each question by another teammate: one asker's limit is 6 a minute (D-07).
+            text = f"/{command}@ulbi_test_bot {args}".strip()
+            api.updates = [ask(update_id, text, from_id=ASKER + i)]
+            chat = TEAM_CHAT
+        else:
+            api.updates = [private_text(update_id, PRIVATE, f"/{command} {args}".strip())]
+            chat = PRIVATE
+        assert (await tick(api, now=NOW + timedelta(seconds=5 * (i + 1)))).ok is True
+        asked.append((chat, update_id))
+
+    answered = {
+        (b["chat_id"], b["reply_parameters"]["message_id"])
+        for b in api.bodies("sendMessage")
+        if "reply_parameters" in b
+    }
+    assert set(asked) <= answered, sorted(set(asked) - answered)
+    texts = [b["text"] for b in api.bodies("sendMessage")]
+    assert telegram_cards.GENERIC_ERROR not in texts  # every handler really answered
+    assert await _write_snapshot() == before
+
+
+# ── the Monday boundary: a query closes the old week once, committed (Pitfall 1) ──
+
+SUNDAY_NIGHT = datetime(2026, 11, 15, 20, 59, tzinfo=UTC)  # Sun 23:59 in Moscow, 2026-W46
+MONDAY = datetime(2026, 11, 15, 21, 0, 30, tzinfo=UTC)  # Mon 00:00:30 in Moscow, 2026-W47
+
+
+async def _cycle_status(key: str) -> str | None:
+    async with SessionLocal() as db:
+        for cycle in (await db.execute(select(Cycle))).scalars():
+            if cycle.key == key:
+                return cycle.status
+    return None
+
+
+async def _cycle_changes(ticket_id: int) -> int:
+    async with SessionLocal() as db:
+        return (
+            await db.execute(
+                select(func.count())
+                .select_from(ActivityEvent)
+                .where(ActivityEvent.ticket_id == ticket_id, ActivityEvent.kind == "CYCLE_CHANGE")
+            )
+        ).scalar_one()
+
+
+async def test_a_query_at_the_week_boundary_closes_the_old_week_once(
+    lead: User, member: User, monkeypatch
+):
+    from .test_telegram_queries import _ticket as make_ticket
+
+    monkeypatch.setattr(settings, "MEETING_NOTIFY_ENABLED", False)
+    monkeypatch.setattr(settings, "DAILY_REMINDER_ENABLED", False)
+    ticket_id = await make_ticket(lead, "Unfinished", status="IN_PROGRESS", assignees=(member,))
+    with _travel(SUNDAY_NIGHT):
+        async with SessionLocal() as db:
+            assert (await cycle_service.ensure_current(db, SUNDAY_NIGHT)).key == "2026-W46"
+            await db.commit()
+    changes_before = await _cycle_changes(ticket_id)
+    seen: list[tuple[str | None, str]] = []
+    real = cycle_service.ensure_current
+
+    async def spy(db, now=None):
+        old_before = await _cycle_status("2026-W46")
+        cycle = await real(db, now)
+        seen.append((old_before, cycle.key))
+        return cycle
+
+    # Only the answers' session runs through the spy; the worker's own cycle step does not.
+    monkeypatch.setattr(telegram_queries, "cycle_service", SimpleNamespace(ensure_current=spy))
+    await bind_team_chat()
+    api = FakeBotApi()
+    api.updates = [ask(1, "/who@ulbi_test_bot", from_id=ASKER)]
+
+    assert (await tick(api, now=MONDAY)).ok is True
+
+    (body,) = api.sent_to(TEAM_CHAT)
+    assert body["text"].split("\n")[0] == "Who's on what · Week 2026-W47"
+    # The answers' session met the old week still active and closed it.
+    assert seen == [("active", "2026-W47")]
+    # A fresh session sees the close committed and the ticket carried exactly once; the tick's
+    # own cycle step after the Telegram step changed nothing more.
+    assert await _cycle_status("2026-W46") == "closed"
+    assert await _cycle_status("2026-W47") == "active"
+    assert await _cycle_changes(ticket_id) == changes_before + 1
+    async with SessionLocal() as db:
+        ticket = await db.get(Ticket, ticket_id)
+        new_week = await db.get(Cycle, ticket.cycle_id)
+        assert new_week.key == "2026-W47"
+        rows = (
+            (await db.execute(select(CycleTicket).where(CycleTicket.ticket_id == ticket_id)))
+            .scalars()
+            .all()
+        )
+    assert sorted(db_row.cycle_id for db_row in rows) == sorted({r.cycle_id for r in rows})
+    assert sum(1 for r in rows if r.cycle_id == new_week.id) == 1

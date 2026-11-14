@@ -8,7 +8,11 @@
 - only `event_logger` and `notification_service` build `Notification` rows, and the event-less
   reasons `notify_user` accepts are exactly the ones the notifications CHECK allows (D-21);
 - only the worker imports the Telegram client (`integrations.telegram_client`, TG-04), the two
-  bell writers import nothing Telegram (D-05), and `integrations.telegram_format` is pure.
+  bell writers import nothing Telegram (D-05), and `integrations.telegram_format` is pure;
+- the bot's query modules (Phase 10, ADR 0028, D-13): `core.bot_commands` and
+  `integrations.telegram_cards` are pure (the stdlib and named app modules only), the read-only
+  `services.telegram_query_service` imports no writer, no worker module and no Telegram client,
+  and the api, MCP and CLI processes never load `worker.telegram_queries`, even transitively.
 - only `ticket_service` writes `ticket_tz_links` (Phase 5.3).
 """
 
@@ -139,6 +143,7 @@ def test_the_api_processes_never_load_the_telegram_client_even_transitively():
         "assert 'src.integrations.telegram_client' not in sys.modules, loaded\n"
         "assert 'src.worker.telegram' not in sys.modules, loaded\n"
         "assert 'src.worker.telegram_outbox' not in sys.modules, loaded\n"
+        "assert 'src.worker.telegram_queries' not in sys.modules, loaded\n"
         "print('ok')\n"
     )
     r = subprocess.run(
@@ -189,6 +194,59 @@ def test_telegram_format_is_pure():
     assert not bad, f"telegram_format imports from the app: {bad}"
     allowed = {"__future__", "html", "re", "dataclasses"}
     assert {mod[1] for _, mod in mods} <= allowed
+
+
+def _app_and_stdlib(name: str) -> tuple[set[tuple[str, ...]], set[str]]:
+    """The app modules (each as its first two path parts) and the stdlib top-level modules that
+    `name` (a path under `src/`) imports."""
+    path = SRC / name
+    mods = _imported_modules(ast.parse(path.read_text(encoding="utf-8")), path)
+    assert mods, f"{name} imports nothing at all: the rule checks nothing"
+    app = {tuple(mod[:2]) for _, mod in mods if mod[:1] != ["<ext>"]}
+    ext = {mod[1] for _, mod in mods if mod[:1] == ["<ext>"]}
+    return app, ext
+
+
+def test_bot_commands_is_pure():
+    """Phase 10 (D-01, D-10): the command parser does no I/O and imports no service."""
+    app, ext = _app_and_stdlib("core/bot_commands.py")
+    assert app, "bot_commands imports no app module: the rule checks nothing"
+    assert app <= {("core", "errors"), ("core", "ticket_keys")}, app
+    assert ext <= {"__future__", "re", "dataclasses"}, ext
+
+
+def test_telegram_cards_is_pure():
+    """Phase 10 (D-08, D-13): the answers' text builders import only the stdlib, the shared
+    format helpers and the command list."""
+    app, ext = _app_and_stdlib("integrations/telegram_cards.py")
+    assert app, "telegram_cards imports no app module: the rule checks nothing"
+    assert app <= {("integrations", "telegram_format"), ("core", "bot_commands")}, app
+    allowed = {"__future__", "re", "dataclasses", "collections", "typing", "unicodedata"}
+    assert ext <= allowed, ext
+
+
+# What the read-only query service must never import (D-05, D-13, BOTQ-05): a writer of tickets,
+# events, notices, mail or Telegram rows, a worker module, or the Bot API client.
+QUERY_SERVICE_FORBIDDEN = [
+    ["services", "event_logger"],
+    ["services", "notification_service"],
+    ["services", "ticket_service"],
+    ["services", "email_service"],
+    ["services", "telegram_outbox_service"],
+    TELEGRAM_CLIENT,
+]
+
+
+def test_the_query_service_imports_no_writer_and_no_client():
+    path = SRC / "services" / "telegram_query_service.py"
+    mods = _imported_modules(ast.parse(path.read_text(encoding="utf-8")), path)
+    assert any(mod[:1] == ["services"] for _, mod in mods), "no service import: checks nothing"
+    bad = [
+        (line, ".".join(mod))
+        for line, mod in mods
+        if mod[:1] == ["worker"] or any(mod[: len(f)] == f for f in QUERY_SERVICE_FORBIDDEN)
+    ]
+    assert not bad, f"telegram_query_service imports a writer, the worker or the client: {bad}"
 
 
 WRITER = SRC / "services" / "event_logger.py"

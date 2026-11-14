@@ -28,10 +28,10 @@ from src.core.db import SessionLocal
 from src.integrations import telegram_client
 from src.integrations.telegram_client import HTTP_LOGGERS, TokenRedactingFilter
 from src.models import User
-from src.services import telegram_service
-from src.worker import loop
+from src.services import telegram_service, ticket_service
+from src.worker import loop, telegram_queries
 
-from .telegram_helpers import FAKE_TOKEN, FakeBotApi, err, private_text, tg_client
+from .telegram_helpers import FAKE_TOKEN, FakeBotApi, err, group_text, private_text, tg_client
 from .test_reports import _travel
 from .test_telegram_outbox import (  # noqa: F401  (_fresh_process_state is an autouse fixture)
     LATE_NIGHT,
@@ -239,6 +239,106 @@ async def test_the_meeting_dm_flow_never_logs_the_token_or_a_chat_id(
     for record in debug_logs.records:
         for text in _texts(record):
             assert str(MEETING_CHAT) not in text, record.name
+    _assert_httpx_logged_redacted(debug_logs)
+
+
+# Phase 10 (D-13, T-10-26): ids, names and texts no port, id or timestamp of a run can contain.
+QUERY_TEAM_CHAT = -1_002_846_193_507
+QUERY_SENDER = 6_284_019_377
+QUERY_PRIVATE = 7_391_046_283
+TITLE_MARKER = "Zephyrquill"
+FIND_MARKER = "Vortexmint"
+TG_NAME = "Yorickblue"
+TRACKER_NAME = "Ximena Quillfeather"
+
+
+async def test_the_query_flow_never_logs_text_ids_or_the_token(
+    mk_user, debug_logs, monkeypatch: pytest.MonkeyPatch
+):
+    """The bot's query answers (Phase 10): a team `/t` on a marked ticket, a team `/find`, a
+    private `/me`, then a 500 and a read timeout on an answer's sendMessage. No record may hold
+    the token, a message text or argument, a chat id, a Telegram id or a display name."""
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_TOKEN", FAKE_TOKEN)
+    monkeypatch.setattr(settings, "MEETING_NOTIFY_ENABLED", False)
+    monkeypatch.setattr(settings, "DAILY_REMINDER_ENABLED", False)
+    # One question a tick, ticks a few real milliseconds apart: no spacing wait (D-07).
+    monkeypatch.setattr(telegram_queries, "TEAM_SPACING_SECONDS", 0.0)
+    monkeypatch.setattr(telegram_queries, "PRIVATE_SPACING_SECONDS", 0.0)
+    await seed_state()
+    async with SessionLocal() as db:
+        row = await telegram_service.state(db)
+        row.team_chat_id = QUERY_TEAM_CHAT
+        row.team_chat_title = "Team"
+        row.team_bound_at = NOW
+        await db.commit()
+    person = await mk_user("ximena", TRACKER_NAME)
+    await link(person, QUERY_PRIVATE)
+    with _travel(NOW):
+        async with SessionLocal() as db:
+            actor = await db.get(User, person.id)
+            ticket = await ticket_service.create_ticket(
+                db,
+                actor=actor,
+                title=f"{TITLE_MARKER} login form",
+                body_md="",
+                area="BACKEND",
+                status="IN_PROGRESS",
+                priority="MEDIUM",
+                type="TASK",
+                assignees=[person.id],
+                labels=[],
+                due_date=None,
+            )
+            await db.commit()
+            key = f"UL-{ticket.id}"
+
+    def team(update_id: int, text: str) -> dict:
+        update = group_text(update_id, QUERY_TEAM_CHAT, QUERY_SENDER, text)
+        update["message"]["from"]["first_name"] = TG_NAME
+        return update
+
+    def private(update_id: int, text: str) -> dict:
+        update = private_text(update_id, QUERY_PRIVATE, text)
+        update["message"]["from"]["first_name"] = TG_NAME
+        update["message"]["chat"]["first_name"] = TG_NAME
+        return update
+
+    api = FakeBotApi()
+    flow = [
+        (team(1, f"/t@ulbi_test_bot {key}"), None),
+        (team(2, f"/find@ulbi_test_bot {FIND_MARKER}"), None),
+        (private(3, "/me"), None),
+        (team(4, f"/t@ulbi_test_bot {key}"), "500"),
+        (private(5, "/me"), "timeout"),
+    ]
+    for i, (update, failure) in enumerate(flow):
+        if failure == "500":
+            api.answers["sendMessage"].append(err(500, "Internal Server Error"))
+        elif failure == "timeout":
+            api.raises["sendMessage"].append(httpx.ReadTimeout)
+        api.updates = [update]
+        later = NOW + timedelta(seconds=5 * (i + 1))
+        assert (await tick(api, now=later)).ok is True
+
+    team_answers = api.sent_to(QUERY_TEAM_CHAT)
+    private_answers = api.sent_to(QUERY_PRIVATE)
+    assert [b["reply_parameters"]["message_id"] for b in team_answers] == [1, 2, 4]
+    assert [b["reply_parameters"]["message_id"] for b in private_answers] == [3, 5]
+    assert TITLE_MARKER in team_answers[0]["text"]  # the marker really travelled
+    _assert_no_token(debug_logs)
+    forbidden = [
+        TITLE_MARKER,
+        FIND_MARKER,
+        str(QUERY_TEAM_CHAT),
+        str(QUERY_SENDER),
+        str(QUERY_PRIVATE),
+        TG_NAME,
+        TRACKER_NAME,
+    ]
+    for record in debug_logs.records:
+        for text in _texts(record):
+            for value in forbidden:
+                assert value not in text, (record.name, value)
     _assert_httpx_logged_redacted(debug_logs)
 
 
