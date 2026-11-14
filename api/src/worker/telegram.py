@@ -244,9 +244,12 @@ async def _poll(
     # [no txn] the waiting questions (D-07, D-18): this batch's join the per-chat queue, and the
     # ones due now are taken, one per chat, none for a chat that gets a reply this tick
     telegram_queries.admit(applied.intents)
-    due = telegram_queries.take_due(
-        busy={r.chat_id for r in replies}, cap=telegram_queries.MAX_ANSWERS_PER_TICK
-    )
+    due: list[telegram_service.QueryIntent] = []
+    if deadline - _clock() >= telegram_queries.MIN_COMPUTE_ROOM_SECONDS:
+        # Taken only when the answers' session will run: otherwise they wait, not get lost.
+        due = telegram_queries.take_due(
+            busy={r.chat_id for r in replies}, cap=telegram_queries.MAX_ANSWERS_PER_TICK
+        )
     telegram_queries.log_drops()
     # [own txn, closed before any send] their answers (ADR 0028); no session when none is due
     answers = await telegram_queries.compute(session_factory, due, now=now, deadline=deadline)

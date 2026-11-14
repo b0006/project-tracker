@@ -183,6 +183,25 @@ async def test_six_chats_get_five_answers_now_and_the_sixth_next_tick(keys, mk_u
     assert len(api.bodies("sendMessage")) == 6
 
 
+async def test_a_tick_with_no_room_for_answers_leaves_the_question_waiting(
+    keys, clock, monkeypatch
+):
+    first, _ = keys
+    await bind_team_chat()
+    api = FakeBotApi()
+    api.updates = [ask(1, f"/t@ulbi_test_bot {first}", from_id=ASKER)]
+    # Less of the step left than the answers' session needs: nothing is taken from the queue.
+    monkeypatch.setattr(telegram_queries, "MIN_COMPUTE_ROOM_SECONDS", 10_000.0)
+    assert (await tick(api)).ok is True
+    assert api.sent_to(TEAM_CHAT) == []
+    assert len(telegram_queries._waiting[TEAM_CHAT]) == 1
+
+    monkeypatch.setattr(telegram_queries, "MIN_COMPUTE_ROOM_SECONDS", 1.0)
+    clock.at(1)
+    assert (await tick(api, now=_later(1))).ok is True
+    assert _cards(api.sent_to(TEAM_CHAT)) == [(first, 1)]
+
+
 async def _token_for(user: User) -> str:
     async with SessionLocal() as db:
         u = await db.get(User, user.id)
