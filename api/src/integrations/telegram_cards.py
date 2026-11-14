@@ -1,6 +1,7 @@
 """The text of the bot's answers to query commands (Phase 10, ADR 0028, D-08, D-09, D-10, D-24).
-Pure: no I/O, nothing from the app but `telegram_format` and the command list, so the worker, the
-query service and the tests share one renderer.
+Pure: no I/O, nothing from the app but `telegram_format`, the command list and the one ticket key
+rule (`core/report_format.find_ticket_keys`, `core/ticket_keys`), so the worker, the query
+service and the tests share one renderer.
 
 Answers are plain text: no parse mode, so nothing is escaped and no markup can be injected. But
 every people-written string (a ticket title, a display name) goes through `safe`, so a title like
@@ -46,6 +47,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from ..core.bot_commands import COMMANDS
+from ..core.report_format import find_ticket_keys
+from ..core.ticket_keys import _MAX_ID, format_ticket_key
 from .telegram_format import Line, cut_line, cut_words, u16
 
 GENERIC_ERROR = "Something went wrong. Try again later."
@@ -400,8 +403,10 @@ def render_who(week_key: str, people: Sequence[PersonLine], *, link: str, budget
     )
 
 
-# A daily's Blocker in `/daily`, in characters at most (D-04).
+# A daily's Blocker in `/daily`, in characters at most (D-04), before the keys the cut lost.
 BLOCKER_MAX = 120
+# The ticket keys a cut Blocker lost that its line names again, at most (D-04: keys kept).
+BLOCKER_KEYS_MAX = 5
 # The "Not posted yet" names line of `/daily`, in characters at most.
 MISSING_MAX = 600
 
@@ -500,15 +505,30 @@ class DailyView:
     blockers: tuple[tuple[str, str], ...] = ()
 
 
+def _blocker(text: str) -> str:
+    """A Blocker cut to `BLOCKER_MAX`, then the ticket keys the cut left out in parentheses
+    (D-04: the keys are kept; review WR-02), at most `BLOCKER_KEYS_MAX` of them. Keys come from
+    the one key rule, `report_format.find_ticket_keys`, in first-appearance order."""
+    flat = safe(text)
+    cut = cut_words(flat, BLOCKER_MAX)
+    if cut == flat:
+        return cut
+    kept = set(find_ticket_keys(cut))
+    lost = [format_ticket_key(n) for n in find_ticket_keys(flat) if n not in kept and n <= _MAX_ID]
+    if not lost:
+        return cut
+    more = ", …" if len(lost) > BLOCKER_KEYS_MAX else ""
+    return f"{cut} ({', '.join(lost[:BLOCKER_KEYS_MAX])}{more})"
+
+
 def render_daily(view: DailyView, *, link: str, budget: int) -> str:
-    """`/daily` (D-04): one cut line per Blocker, under a "Blockers:" heading when any."""
+    """`/daily` (D-04): one cut line per Blocker (with the keys the cut lost), under a
+    "Blockers:" heading when any."""
     header = [f"Daily{DOT}{view.day}{DOT}posted {view.posted} of {view.expected}"]
     if view.missing:
         names = ", ".join(safe(n) for n in view.missing)
         header.append("Not posted yet: " + cut_words(names, MISSING_MAX))
-    rows = tuple(
-        f"{safe(name)}: {cut_words(safe(text), BLOCKER_MAX)}" for name, text in view.blockers
-    )
+    rows = tuple(f"{safe(name)}: {_blocker(text)}" for name, text in view.blockers)
     return fit_sections(
         "\n".join(header), [Section("Blockers:", rows)], cap=LIST_CAP, link=link, budget=budget
     )

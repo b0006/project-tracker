@@ -504,6 +504,32 @@ def test_render_daily_cuts_blockers_and_skips_the_heading_without_any():
     )
 
 
+def test_render_daily_keeps_the_keys_a_long_blocker_cut_off():
+    """D-04, review WR-02: a key after the cut is named again in parentheses, once, in order;
+    a key the cut kept is not repeated, and the line names at most five lost keys."""
+    long = (
+        "Waiting for the backend team to finish the auth refactor and the deployment pipeline "
+        "review (UL-3), then I can continue with UL-77 and ul-80, and UL-77 again"
+    )
+    view = DailyView(day="2026-11-10", posted=1, expected=1, blockers=(("Alice", long),))
+    row = render_daily(view, link=LIST_LINK, budget=BUDGET).split("\n")[2]
+    cut, keys = row.removeprefix("Alice: ").rsplit(" (", 1)
+    assert len(cut) <= BLOCKER_MAX and cut.endswith("…")
+    assert "UL-3" in cut
+    assert keys == "UL-77, UL-80)"
+
+    many = "word " * 40 + " ".join(f"UL-{n}" for n in range(1, 9))
+    view = DailyView(day="2026-11-10", posted=1, expected=1, blockers=(("Bob", many),))
+    row = render_daily(view, link=LIST_LINK, budget=BUDGET).split("\n")[2]
+    assert row.endswith("(UL-1, UL-2, UL-3, UL-4, UL-5, …)")
+
+    short_one = "Blocked on UL-9"
+    view = DailyView(day="2026-11-10", posted=1, expected=1, blockers=(("Carol", short_one),))
+    assert render_daily(view, link=LIST_LINK, budget=BUDGET).split("\n")[2] == (
+        "Carol: Blocked on UL-9"
+    )
+
+
 def _emoji(i: int) -> str:
     return f"{EMOJI * 70} @x{i}"
 

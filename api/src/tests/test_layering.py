@@ -217,10 +217,15 @@ def test_bot_commands_is_pure():
 
 def test_telegram_cards_is_pure():
     """Phase 10 (D-08, D-13): the answers' text builders import only the stdlib, the shared
-    format helpers and the command list."""
+    format helpers, the command list and the pure ticket key rule (review WR-02)."""
     app, ext = _app_and_stdlib("integrations/telegram_cards.py")
     assert app, "telegram_cards imports no app module: the rule checks nothing"
-    assert app <= {("integrations", "telegram_format"), ("core", "bot_commands")}, app
+    assert app <= {
+        ("integrations", "telegram_format"),
+        ("core", "bot_commands"),
+        ("core", "report_format"),
+        ("core", "ticket_keys"),
+    }, app
     allowed = {"__future__", "re", "dataclasses", "collections", "typing", "unicodedata"}
     assert ext <= allowed, ext
 
