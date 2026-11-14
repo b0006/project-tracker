@@ -14,15 +14,22 @@ import logging
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import text as sql_text
 
 from src.core.config import settings
 from src.core.db import SessionLocal
-from src.integrations.telegram_cards import help_text
+from src.integrations.telegram_cards import USAGE_T, help_text
 from src.models import TelegramState, User
-from src.services import telegram_query_service, telegram_service
+from src.services import telegram_query_service, telegram_service, user_service
 from src.worker import telegram_queries
 
-from .telegram_helpers import FakeBotApi, private_text
+from .telegram_helpers import (
+    FakeBotApi,
+    group_member_status,
+    group_text,
+    migrate_service,
+    private_text,
+)
 from .telegram_query_helpers import (
     TEAM_CHAT,
     ask,
@@ -324,3 +331,198 @@ async def test_an_unlinked_chat_keeps_the_fixed_help_text(member, text):
     assert (await tick(api)).ok is True
 
     assert [b["text"] for b in api.sent_to(PRIVATE + 1)] == [telegram_service.HELP_TEXT]
+
+
+# ── the silence matrix (D-02, T-10-10, T-10-11) ──────────────────────────────
+
+OTHER_GROUP = -100999
+PLAIN_GROUP = -4321
+CHANNEL = -100555
+
+# Each case: one tick with `/t@ulbi_test_bot <key>`. Groups and channels get nothing; a private
+# chat that is not an active, non-system account's own gets exactly the fixed help text.
+_SILENT = {
+    "broken_bot_removed": "group",
+    "broken_http_403": "group",
+    "broken_chat_not_found": "group",
+    "another_supergroup": "group",
+    "unbound_plain_group": "group",
+    "channel": "group",
+    "from_bot": "group",
+    "anonymous_admin": "group",
+    "channel_sender_chat": "group",
+    "other_bot": "group",
+    "deactivated_private": "private",
+    "system_private": "private",
+    "foreign_sender_private": "private",
+}
+
+
+def _quiet_logs(caplog) -> None:
+    caplog.set_level(logging.DEBUG)
+    for name in ("tracker.telegram", "tracker.worker"):
+        caplog.set_level(logging.DEBUG, logger=name)
+    for name in ("markdown_it", "aiosqlite"):
+        logging.getLogger(name).setLevel(logging.INFO)
+
+
+@pytest.mark.parametrize("case", list(_SILENT))
+async def test_the_bot_is_silent_where_it_must_be(case, member, ticket_key, caplog):
+    _quiet_logs(caplog)
+    query = f"/t@ulbi_test_bot {ticket_key}"
+    chat, sender = TEAM_CHAT, ASKER
+    if case.startswith("broken_"):
+        await bind_team_chat(broken=case.removeprefix("broken_"))
+    else:
+        await bind_team_chat()
+    if case == "another_supergroup":
+        update = ask(1, query, chat_id=OTHER_GROUP, from_id=ASKER)
+        chat = OTHER_GROUP
+    elif case == "unbound_plain_group":
+        update = group_text(1, PLAIN_GROUP, ASKER, query, chat_type="group")
+        chat = PLAIN_GROUP
+    elif case == "channel":
+        update = group_text(1, CHANNEL, ASKER, query, chat_type="channel")
+        chat = CHANNEL
+    elif case == "from_bot":
+        update = group_text(1, TEAM_CHAT, ASKER, query, from_bot=True)
+    elif case == "anonymous_admin":
+        update = group_text(
+            1,
+            TEAM_CHAT,
+            ASKER,
+            query,
+            from_bot=True,
+            sender_chat={"id": TEAM_CHAT, "type": "supergroup", "title": "Team"},
+        )
+    elif case == "channel_sender_chat":
+        update = group_text(
+            1,
+            TEAM_CHAT,
+            ASKER,
+            query,
+            sender_chat={"id": CHANNEL, "type": "channel", "title": "News"},
+        )
+    elif case == "other_bot":
+        update = ask(1, f"/t@other_bot {ticket_key}", from_id=ASKER)
+    elif case == "deactivated_private":
+        await link(member, PRIVATE)
+        async with SessionLocal() as db:
+            (await db.get(User, member.id)).is_active = False
+            await db.commit()
+        chat = sender = PRIVATE
+        update = private_text(1, PRIVATE, query)
+    elif case == "system_private":
+        async with SessionLocal() as db:
+            system = await user_service.github_system_user(db)
+            system.telegram_chat_id = PRIVATE
+            await db.commit()
+        chat = sender = PRIVATE
+        update = private_text(1, PRIVATE, query)
+    elif case == "foreign_sender_private":
+        # A18: a private chat has its user's own id; another sender is nobody's linked account.
+        await link(member, PRIVATE)
+        chat, sender = PRIVATE, ASKER
+        update = private_text(1, PRIVATE, query, from_id=ASKER)
+    else:  # broken bindings: the bound chat itself
+        update = ask(1, query, from_id=ASKER)
+    api = FakeBotApi()
+    api.updates = [update]
+
+    assert (await tick(api)).ok is True
+
+    if _SILENT[case] == "group":
+        assert api.bodies("sendMessage") == []
+    else:
+        assert [b["text"] for b in api.bodies("sendMessage")] == [telegram_service.HELP_TEXT]
+        assert all("reply_parameters" not in b for b in api.bodies("sendMessage"))
+    assert await _offset() == 2
+    for record in caplog.records:
+        line = record.getMessage()
+        assert ticket_key not in line, line
+        assert str(chat) not in line and str(sender) not in line, line
+        assert "query" not in line, line
+
+
+# ── the gate again in the answers' session (Pitfall 6, T-10-13) ───────────────
+
+
+async def test_a_stop_in_the_same_batch_answers_only_the_stop(member, ticket_key):
+    await link(member, PRIVATE)
+    api = FakeBotApi()
+    api.updates = [
+        private_text(1, PRIVATE, f"/t {ticket_key}"),
+        private_text(2, PRIVATE, "/stop"),
+    ]
+
+    assert (await tick(api)).ok is True
+
+    assert [b["text"] for b in api.bodies("sendMessage")] == [telegram_service.STOPPED_TEXT]
+
+
+async def test_the_bot_removed_in_the_same_batch_answers_nothing(ticket_key):
+    await bind_team_chat()
+    api = FakeBotApi()
+    api.updates = [
+        ask(1, f"/t@ulbi_test_bot {ticket_key}", from_id=ASKER),
+        group_member_status(2, TEAM_CHAT, "left"),
+    ]
+
+    assert (await tick(api)).ok is True
+
+    assert api.bodies("sendMessage") == []
+    async with SessionLocal() as db:
+        assert (await db.get(TelegramState, 1)).team_last_error == "bot_removed"
+
+
+# ── the bound chat's privacy (ADR 0023 D-18 as amended, T-10-14) ─────────────
+
+
+async def test_bound_chat_text_that_is_no_query_is_neither_stored_nor_logged(
+    member, ticket_key, caplog
+):
+    await bind_team_chat()
+    _quiet_logs(caplog)
+    secret = "quarterly-salaries-are-in-the-sheet"
+    api = FakeBotApi()
+    api.updates = [
+        ask(1, secret, from_id=ASKER),
+        ask(2, f"/t@other_bot {secret}", from_id=ASKER),
+        ask(3, f"/t {secret}-not-a-key", from_id=ASKER),
+    ]
+
+    assert (await tick(api)).ok is True
+
+    (body,) = api.bodies("sendMessage")
+    assert body["text"] == USAGE_T
+    assert body["reply_parameters"]["message_id"] == 3
+    assert secret not in body["text"]
+    assert secret not in caplog.text
+    async with SessionLocal() as db:
+        for table in ("telegram_state", "telegram_link_tokens", "outbound_telegram", "users"):
+            dump = (await db.execute(sql_text(f"SELECT * FROM {table}"))).all()
+            assert secret not in repr(dump), table
+
+
+# ── a supergroup migration (Pitfall 8) ───────────────────────────────────────
+
+
+async def test_a_query_follows_the_team_chat_into_its_supergroup(ticket_key):
+    old = -777
+    await bind_team_chat(old)
+    api = FakeBotApi()
+    api.updates = [
+        migrate_service(1, old, TEAM_CHAT),
+        ask(2, f"/t@ulbi_test_bot {ticket_key}", from_id=ASKER),
+    ]
+
+    assert (await tick(api)).ok is True
+
+    (body,) = api.sent_to(TEAM_CHAT)
+    assert body["text"].startswith(f"{ticket_key} · ")
+    assert api.sent_to(old) == []
+
+    again = FakeBotApi()
+    again.updates = [group_text(3, old, ASKER, f"/t@ulbi_test_bot {ticket_key}", chat_type="group")]
+    assert (await tick(again)).ok is True
+    assert again.bodies("sendMessage") == []
