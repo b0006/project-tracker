@@ -761,7 +761,7 @@ Phases 1 → 5 executed in order. After Phase 5, lanes: Lane A 5.1 → 6 (its ow
 | 7. Meeting Calendar and Time Zones | 20/20 | Complete    | 2026-11-10 |
 | 8. Sub-lead Ticket Assignment | 5/5 | Complete    | 2026-11-12 |
 | 9. Ticket Dependencies | 8/8 | Complete    | 2026-11-13 |
-| 10. Telegram Bot Queries | 6/7 | In Progress | - |
+| 10. Telegram Bot Queries | 6/7 | Executed — UAT deferred (10-07 after Phase 11) | - |
 
 ### Phase 9: Ticket Dependencies
 
@@ -811,4 +811,4 @@ Plans:
 - [x] 10-04-PLAN.md — Wave 3: `/meetings` (new `meeting_service.team_upcoming`, no call link, visibility case), `/me`, `/phase`, `/roadmap`, `/tz`, `/find`; every command has a handler
 - [x] 10-05-PLAN.md — Wave 3: pacing queue and per-minute limits (D-07, D-18), `setMyCommands` menu, read-only sweep, Monday boundary, failure isolation, log sweep, layering locks
 - [x] 10-06-PLAN.md — Wave 4: ADR 0028 (amends ADR 0023 D-18), ARCHITECTURE flow 31 / rule 36, CLAUDE.md, deploy/README "Telegram" (menu, asking, the entity probe), CHANGELOG, the Settings → Telegram hint; the phase's full local gate
-- [ ] 10-07-PLAN.md — Wave 5 (not autonomous): with the lead's yes, the dev-bot check in a test group and the D-24 entity probe; the fallback neutraliser if it fails
+- [ ] 10-07-PLAN.md — **Deferred by the lead 2026-11-14 until after Phase 11 (10-UAT.md); do not deploy Phase 10 before it passes.** Wave 5 (not autonomous): with the lead's yes, the dev-bot check in a test group and the D-24 entity probe; the fallback neutraliser if it fails

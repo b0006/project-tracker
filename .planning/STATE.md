@@ -2,8 +2,8 @@
 gsd_state_version: "1.0"
 current_phase: 10
 current_phase_name: Telegram Bot Queries
-status: executing
-stopped_at: Completed 10-06-PLAN.md
+status: verifying
+stopped_at: Phase 10 executed; UAT (10-07) deferred until after Phase 11
 last_updated: "2026-11-14T08:18:45.715Z"
 state_head: aef4f7c33de0ded69c3a0bc2c7bd967b73bd4a9a
 progress:
@@ -27,7 +27,7 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 
 ## Current Position
 
-Phase: 10 (Telegram Bot Queries) — executing, plan 6 of 7 complete (10-06 docs and gate: ADR 0028 amending ADR 0023 D-18, ARCHITECTURE flow 31 and rule 36, CLAUDE.md, deploy/README Telegram (worker-published menu, Asking the bot, the D-24 dev-bot entity probe), CHANGELOG, the Settings → Telegram hint; phase gate green: api 6393 passed, ui 3254 passed with 4 workers, ruff, tsc, eslint, build, no contract/migration/MCP drift since 9b2a0202); next 10-07 (dev-bot walk-through and entity probe, needs the lead's yes)
+Phase: 10 (Telegram Bot Queries) — executed 6 of 7 plans on `feat/telegram-queries`, PR #4 open (not merged, not deployed). Review 0C/4W/9I fixed or accepted (10-REVIEW-FIX.md); security SECURED 37/37 (10-SECURITY.md); verification human_needed 5/7 (10-VERIFICATION.md); full suites green at the final head (api 6415, ui 3256). **10-07 (dev-bot walk-through and the D-24 entity probe) deferred by the lead on 2026-11-14 until after Phase 11** — 10-UAT.md holds the three pending items; Phase 10 must not be deployed before the probe passes (T-10-36).
 
 Phase 7 (complete 2026-11-10):
 - 20 plans / 20 serial waves on `lane-7/calendar`; rebased onto main 38cfbc99 (no renumber needed): migration `0020_calendar` (users timezone + 3 meeting switches; meetings, meeting_attendees, meeting_exceptions, meeting_rsvps, meeting_occurrence_notes, append-only meeting_changes, meeting_notify_cursors, meeting_notices ledger, calendar_feeds; notifications rebuilt with the five meeting reasons, meeting_id, payload_json; outbound_telegram expires_at + quiet_bypass), ADR 0025 (MCP cap 37; + `upcoming_meetings`), MCP 37/37; ARCHITECTURE flows 27–29, rules 31–33
