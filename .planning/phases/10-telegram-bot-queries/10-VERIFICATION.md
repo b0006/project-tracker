@@ -194,7 +194,15 @@ No gaps. Every roadmap success criterion and every BOTQ requirement has code and
 
 ### Full-suite results (orchestrator-run)
 
-_Results appended by the orchestrator._
+Run on `feat/telegram-queries` at 4b302869 (after the review fixes), 2026-11-14:
+
+| Check | Result |
+|---|---|
+| api `pytest -q` (full) | 6415 passed, 3 deselected (load test), 0 failed, 15 min 46 s |
+| `uvx ruff@0.17.2 check .` + `format --check .` | clean (340 files) |
+| ui `npm test -- --maxWorkers=4` (full) | 158 files, 3256 tests passed |
+| ui `tsc -b`, `eslint .`, `npm run build` | clean, build ok |
+| No drift since 9b2a0202 (openapi, generated client, alembic, mcp_server) | empty diff (verifier) |
 
 ---
 
