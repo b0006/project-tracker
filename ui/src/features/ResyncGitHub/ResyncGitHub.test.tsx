@@ -21,6 +21,7 @@ import {
   useTeamStatusQuery,
 } from '@/shared/api'
 import { ResyncAllButton } from './ResyncAllButton'
+import { ResyncSchemaButton } from './ResyncSchemaButton'
 import { ResyncTicketButton } from './ResyncTicketButton'
 
 // AntD's Tooltip / message measure themselves; jsdom has no ResizeObserver.
@@ -519,5 +520,129 @@ describe('ResyncAllButton', () => {
       await screen.findByText("GitHub didn't answer. Nothing was changed; try again in a minute."),
     ).toBeInTheDocument()
     expect(watched.map(gets)).toEqual([1, 1, 1, 1])
+  })
+})
+
+// ── Resync schema (Phase 11, D-16) ───────────────────────────────────────────
+
+const schemaPosts = () =>
+  fetchMock.mock.calls.filter(
+    ([input]) => methodOf(input) === 'POST' && pathOf(input).endsWith('/github/schema/resync'),
+  )
+
+const SCHEMA_PENDING = {
+  enabled: true,
+  repo: 'ulbi-project-group-12/planktonic',
+  path: 'apps/api/prisma/schema.prisma',
+  branch: null,
+  page_path: 'generated/db-schema',
+  pending: true,
+  requested_at: '2026-11-14T10:00:00Z',
+  checked_at: null,
+  outcome: null,
+  error: null,
+  commit_sha: null,
+  commit_at: null,
+  ok_at: null,
+}
+
+// The GitHub page's two other cards, subscribed as /github does, to see what a Resync refetches.
+const StatusAndJobs = () => {
+  useGetGithubStatusQuery()
+  useListSystemJobsQuery()
+  return null
+}
+
+const renderSchema = (disabled = false) => {
+  const store = makeStore('lead')
+  render(
+    <Provider store={store}>
+      <App>
+        <ResyncSchemaButton disabled={disabled} />
+        <StatusAndJobs />
+      </App>
+    </Provider>,
+  )
+  return store
+}
+
+const schemaButton = () => screen.getByRole('button', { name: /Resync schema/ })
+
+describe('ResyncSchemaButton', () => {
+  beforeEach(() => {
+    fetchMock.mockReset()
+    vi.stubGlobal('fetch', fetchMock)
+    setAccessToken(freshToken())
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    clearAccessToken()
+  })
+
+  const serveSchema = (answer: () => Response | Promise<Response>) =>
+    fetchMock.mockImplementation(async (input: unknown) => {
+      const path = pathOf(input)
+      if (path.endsWith('/github/schema/resync')) return answer()
+      if (path.endsWith('/system/jobs')) return json(200, [])
+      return json(200, {})
+    })
+
+  it('is a default button with a visible label and a decorative icon', () => {
+    serveSchema(() => json(202, SCHEMA_PENDING))
+    renderSchema()
+    expect(schemaButton()).toHaveTextContent('Resync schema')
+    expect(schemaButton()).not.toHaveClass('ant-btn-primary')
+    expect(schemaButton().querySelector('.anticon')).toHaveAttribute('aria-hidden', 'true')
+  })
+
+  it('is disabled when the card says so, and sends nothing', () => {
+    serveSchema(() => json(202, SCHEMA_PENDING))
+    renderSchema(true)
+    expect(schemaButton()).toBeDisabled()
+    fireEvent.click(schemaButton())
+    expect(schemaPosts()).toHaveLength(0)
+  })
+
+  it('sends one POST with no confirm on a double click, disabled until it answers, then says it is queued', async () => {
+    let release: (r: Response) => void = () => {}
+    serveSchema(() => new Promise<Response>((resolve) => (release = resolve)))
+    renderSchema()
+    fireEvent.click(schemaButton())
+    fireEvent.click(schemaButton())
+    await waitFor(() => expect(schemaPosts()).toHaveLength(1))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await waitFor(() => expect(schemaButton()).toBeDisabled())
+    release(json(202, SCHEMA_PENDING))
+    expect(await screen.findByText('Schema check queued.')).toBeInTheDocument()
+    await waitFor(() => expect(schemaButton()).not.toBeDisabled())
+    expect(schemaPosts()).toHaveLength(1)
+  })
+
+  it('refetches the GitHub status and the jobs after a Resync', async () => {
+    serveSchema(() => json(202, SCHEMA_PENDING))
+    renderSchema()
+    await waitFor(() => expect([gets('/github/status'), gets('/system/jobs')]).toEqual([1, 1]))
+    fireEvent.click(schemaButton())
+    await waitFor(() => expect([gets('/github/status'), gets('/system/jobs')]).toEqual([2, 2]))
+  })
+
+  it.each([
+    [
+      409,
+      'db_schema_off',
+      'The DB schema page is off on this server (DB_SCHEMA_REPO is empty).',
+    ],
+    [429, 'rate_limited', 'Too many attempts. Wait a few minutes and try again.'],
+  ])('shows the copy for a %s %s and refetches nothing', async (status, code, copy) => {
+    serveSchema(() => json(status, { detail: 'server words', code }))
+    renderSchema()
+    await waitFor(() => expect(gets('/github/status')).toBe(1))
+    fireEvent.click(schemaButton())
+    expect(await screen.findByText(copy)).toBeInTheDocument()
+    expect(screen.queryByText('server words')).toBeNull()
+    expect(screen.queryByText('Schema check queued.')).toBeNull()
+    await waitFor(() => expect(schemaButton()).not.toBeDisabled())
+    expect(gets('/github/status')).toBe(1)
   })
 })
