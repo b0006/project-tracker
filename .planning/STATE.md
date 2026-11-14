@@ -3,14 +3,14 @@ gsd_state_version: "1.0"
 current_phase: 10
 current_phase_name: Telegram Bot Queries
 status: executing
-stopped_at: Completed 10-04-PLAN.md
-last_updated: "2026-11-14T07:17:32.384Z"
-state_head: dd03ea1699e1a4e899ee9f7a887ff2045921a46f
+stopped_at: Completed 10-05-PLAN.md
+last_updated: "2026-11-14T07:42:52.073Z"
+state_head: 68b01998e86c71509f94f8b912accb18b20ece2c
 progress:
   total_phases: 14
   completed_phases: 13
   total_plans: 176
-  completed_plans: 173
+  completed_plans: 174
   percent: 93
 last_activity: 2026-11-10
 last_activity_desc: Phase 7 (Meeting Calendar and Time Zones) complete — deployed in release 20261110-114314-6c1afadd and verified (production public checks + signed-in walk-through on a local copy of the same commit)
@@ -27,7 +27,7 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 
 ## Current Position
 
-Phase: 10 (Telegram Bot Queries) — executing, plan 4 of 7 complete (10-04 personal and plan answers: /me, /meetings via meeting_service.team_upcoming, /phase, /roadmap, /tz, /find; all 15 commands wired); next 10-05
+Phase: 10 (Telegram Bot Queries) — executing, plan 5 of 7 complete (10-05 pacing and limits: per-chat queue with 3 s team / 1 s private spacing, team 15 / asker 6 / private 10 a minute, queue 5 per chat / 20 in all / 60 s, count-only drop line; setMyCommands menu; read-only, Monday-boundary, isolation, log and layering locks); next 10-06
 
 Phase 7 (complete 2026-11-10):
 - 20 plans / 20 serial waves on `lane-7/calendar`; rebased onto main 38cfbc99 (no renumber needed): migration `0020_calendar` (users timezone + 3 meeting switches; meetings, meeting_attendees, meeting_exceptions, meeting_rsvps, meeting_occurrence_notes, append-only meeting_changes, meeting_notify_cursors, meeting_notices ledger, calendar_feeds; notifications rebuilt with the five meeting reasons, meeting_id, payload_json; outbound_telegram expires_at + quiet_bypass), ADR 0025 (MCP cap 37; + `upcoming_meetings`), MCP 37/37; ARCHITECTURE flows 27–29, rules 31–33
@@ -187,6 +187,7 @@ Decided 2026-11-08 (lead): phases 5.1–5.4 inserted (5.1 = sign-in and registra
 | Phase 10 P02 | 8min | 3 tasks | 4 files |
 | Phase 10 P03 | 15min | 3 tasks | 4 files |
 | Phase 10 P04 | 25min | 3 tasks | 6 files |
+| Phase 10 P05 | 21min | 3 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -404,6 +405,8 @@ Recent decisions affecting current work:
 - [Phase 10]: 10-04: meeting_service.team_upcoming filters audience == team itself and returns TeamOccurrenceView with no call link, doc or notes path, RSVP or id; the group never uses visible_clause(SYSTEM)
 - [Phase 10]: 10-04: /me shows mentions (key and title only) and the Friday report status only in a linked private chat; the team chat gets the week and the reviews
 - [Phase 10]: 10-04: /find lists tickets only, each row with its own ticket link (no search link, D-21), never echoes the query
+- [Phase 10]: 10-05: bot query limits live in the one worker's memory (windows count admissions; a dropped question takes no window place); take_due runs only when the answers' session has room, so a question waits rather than being lost
+- [Phase 10]: 10-05: the menu is the 15 query commands plus stop (default scope) and the 15 (all_group_chats), published after every ok getMe; a scope failure is logged by code and the next scope still tried
 
 ### Pending Todos
 
@@ -428,6 +431,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-14T07:17:29.164Z
-Stopped at: Completed 10-04-PLAN.md
+Last session: 2026-11-14T07:42:49.440Z
+Stopped at: Completed 10-05-PLAN.md
 Resume file: None
