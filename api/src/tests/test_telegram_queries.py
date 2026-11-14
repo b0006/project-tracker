@@ -44,6 +44,7 @@ from .telegram_query_helpers import (
 from .test_reports import _travel
 
 AT = "\N{FULLWIDTH COMMERCIAL AT}"
+SLASH = "\N{FULLWIDTH SOLIDUS}"
 TIMES = "\N{MULTIPLICATION SIGN}"
 LAST_WEEK = datetime(2026, 11, 5, 9, tzinfo=UTC)  # Thursday of 2026-W45
 USAGE = "Usage: /t UL-123 (up to 3 tickets, e.g. /t UL-12 UL-15)"
@@ -380,3 +381,124 @@ async def test_who_shows_no_wip_number_and_neutralises_names(lead: User, mk_user
         assert not any(ch.isdigit() for ch in stripped), line
     assert "@" not in text
     assert "WIP" not in text and "limit" not in text
+
+
+async def _daily(client: AsyncClient, login, user: User, **sections: str) -> None:
+    with _travel(NOW):
+        auth = await login(client, user.username)
+        r = await client.put("/api/v1/daily/me", json=sections, headers=auth)
+        assert r.status_code == 200, r.text
+
+
+FOUR_DAYS_AGO = datetime(2026, 11, 7, 9, tzinfo=UTC)
+
+
+async def test_stuck_lists_age_and_daily_blocker_rows(
+    client: AsyncClient, lead: User, mk_user, login
+):
+    alice = await mk_user("alice", "Alice")
+    bob = await mk_user("bob", "Bob")
+    aged = await _ticket(
+        lead, "Old @ops work", at=FOUR_DAYS_AGO, status="IN_PROGRESS", assignees=(alice,)
+    )
+    named = await _ticket(lead, "Flaky deploy")
+    await _daily(client, login, bob, blocker=f"{_key(named)} keeps failing")
+
+    text = await _query("stuck")
+
+    assert text is not None
+    assert text.split("\n") == [
+        "Stuck tickets",
+        f"{_key(aged)} Old {AT}ops work · IN_PROGRESS · stuck 4 days · Alice",
+        f"{_key(named)} Flaky deploy · TODO · daily blocker (Bob, 2026-11-11) · Unassigned",
+        f"{BASE}/team",
+    ]
+
+
+async def test_stuck_empty_is_one_sentence_and_the_link(lead: User):
+    await _ticket(lead, "Fresh", status="IN_PROGRESS", assignees=(lead,))
+    assert await _query("stuck") == f"Nothing is stuck.\n{BASE}/team"
+
+
+async def _gh_pr(ticket_id: int, number: int, **fields: Any) -> None:
+    await _pr(
+        ticket_id,
+        pr_number=number,
+        ref=f"feat/pr-{number}",
+        url=f"https://github.com/ulbi/tracker/pull/{number}",
+        **fields,
+    )
+
+
+async def test_review_shows_the_queue_and_the_waiting_prs(lead: User, mk_user):
+    alice = await mk_user("alice", "Alice")
+    async with SessionLocal() as db:
+        (await db.get(User, alice.id)).github_login = "alice-gh"
+        await db.commit()
+    tickets = [await _ticket(lead, f"Review {i}", status="IN_REVIEW") for i in range(5)]
+    await _gh_pr(
+        tickets[0], 701, title="Fix @ops /deploy", author_login="alice-gh", ci_state="failure"
+    )
+    await _gh_pr(tickets[1], 702, title=None, author_login="ghost-dev", ci_state="success")
+
+    text = await _query("review")
+
+    assert text is not None
+    assert text.split("\n") == [
+        "Review queue: 5 of 5 · full",
+        f"{_key(tickets[0])} · Fix {AT}ops {SLASH}deploy · Alice · review needed · CI failing",
+        f"{_key(tickets[1])} · (no title) · ghost-dev · review needed · CI passing",
+        f"{BASE}/team",
+    ]
+    for hidden in ("701", "702", "ulbi/tracker", "github.com", "#"):
+        assert hidden not in text
+
+
+async def test_review_over_the_limit_and_no_prs(lead: User):
+    for i in range(6):
+        await _ticket(lead, f"Review {i}", status="IN_REVIEW")
+    assert await _query("review") == (
+        f"Review queue: 6 of 5 · over the limit\nNo PRs waiting for review.\n{BASE}/team"
+    )
+
+
+async def test_daily_shows_counts_missing_names_and_cut_blockers_only(
+    client: AsyncClient, mk_user, login
+):
+    alice = await mk_user("alice", "Alice")
+    bob = await mk_user("bob", "Bob")
+    await mk_user("carol", "Carol")
+    with _travel(NOW):
+        auth = await login(client, alice.username)
+        r = await client.post(
+            "/api/v1/tickets", json={"title": "Deploy access", "area": "INFRA"}, headers=auth
+        )
+        assert r.status_code == 201, r.text
+    key = _key(r.json()["id"])
+    blocker = f"waiting on @devops for {key} deploy access, see /stop " + "and more words " * 20
+    assert len(blocker) >= 300
+    await _daily(
+        client, login, alice, progress="SECRET-PROGRESS", blocker=blocker, help="SECRET-HELP"
+    )
+    await _daily(client, login, bob, progress="BOB-PROGRESS", help="BOB-HELP")
+
+    text = await _query("daily")
+
+    assert text is not None
+    lines = text.split("\n")
+    assert lines[:3] == ["Daily · 2026-11-11 · posted 2 of 3", "Not posted yet: Carol", "Blockers:"]
+    (row,) = [line for line in lines if line.startswith("Alice: ")]
+    cut = row.removeprefix("Alice: ")
+    assert cut.startswith(f"waiting on {AT}devops for {key} deploy access, see {SLASH}stop ")
+    assert len(cut) <= 120 and cut.endswith("…")
+    assert not any(line.startswith("Bob") for line in lines)
+    assert lines[-1] == f"{BASE}/daily"
+    assert len(lines) == 5
+    for secret in ("SECRET-PROGRESS", "SECRET-HELP", "BOB-PROGRESS", "BOB-HELP"):
+        assert secret not in text
+
+
+async def test_daily_without_blockers_has_no_blockers_heading(client: AsyncClient, mk_user, login):
+    alice = await mk_user("alice", "Alice")
+    await _daily(client, login, alice, progress="did things")
+    assert await _query("daily") == f"Daily · 2026-11-11 · posted 1 of 1\n{BASE}/daily"
