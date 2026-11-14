@@ -1,6 +1,13 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { theme } from 'antd'
-import { isDarkColor, loadMermaid, nextDiagramId, RENDER_DEBOUNCE_MS } from './mermaidLoader'
+import { theme, Typography } from 'antd'
+import {
+  isDarkColor,
+  loadMermaid,
+  MERMAID_MAX_CHARS,
+  MermaidLoadError,
+  nextDiagramId,
+  RENDER_DEBOUNCE_MS,
+} from './mermaidLoader'
 
 interface Props {
   /** The fence's text, exactly as written. */
@@ -9,27 +16,40 @@ interface Props {
   fallback: ReactNode
 }
 
-type State = { svg?: string; failed?: boolean }
+type Failure = 'render' | 'load' | 'size'
+
+type State = { svg?: string; error?: Exclude<Failure, 'size'> }
+
+const FAILURE_COPY: Record<Failure, string> = {
+  render: 'Diagram could not be rendered.',
+  // Never an automatic reload: a doc editor's unsaved text would be lost (T-11-05).
+  load: 'Diagram could not be loaded. Reload the page to try again.',
+  size: 'This diagram is too large to draw.',
+}
 
 /**
- * A ` ```mermaid ` fence drawn as a diagram (D-06, D-13). mermaid loads lazily on the first fence,
- * renders at most once per RENDER_DEBOUNCE_MS (an editor preview re-renders per keystroke), and a
- * result that arrives after a newer source is dropped. The source stays copyable under the diagram.
+ * A ` ```mermaid ` fence drawn as a diagram (D-06, D-13, D-18). mermaid loads lazily on the first
+ * fence, renders at most once per RENDER_DEBOUNCE_MS (an editor preview re-renders per keystroke),
+ * and a result that arrives after a newer source is dropped. The source stays copyable under the
+ * diagram; when mermaid cannot draw it (a parse error, a failed chunk, a source over
+ * MERMAID_MAX_CHARS, which is never handed to mermaid) the code block shows with one line why.
  */
 export const MermaidBlock = ({ source, fallback }: Props) => {
   const { token } = theme.useToken()
   const dark = isDarkColor(token.colorBgContainer)
   const [state, setState] = useState<State>({})
+  const tooLarge = source.length > MERMAID_MAX_CHARS
 
   useEffect(() => {
+    if (source.length > MERMAID_MAX_CHARS) return
     let live = true
     const timer = setTimeout(async () => {
       try {
         const mermaid = await loadMermaid(dark)
         const { svg } = await mermaid.render(nextDiagramId(), source)
         if (live) setState({ svg })
-      } catch {
-        if (live) setState({ failed: true })
+      } catch (error) {
+        if (live) setState({ error: error instanceof MermaidLoadError ? 'load' : 'render' })
       }
     }, RENDER_DEBOUNCE_MS)
     return () => {
@@ -38,7 +58,15 @@ export const MermaidBlock = ({ source, fallback }: Props) => {
     }
   }, [source, dark])
 
-  if (state.failed) return <>{fallback}</>
+  const failure: Failure | undefined = tooLarge ? 'size' : state.error
+  if (failure) {
+    return (
+      <div className="md-diagram-fallback">
+        {fallback}
+        <Typography.Text type="secondary">{FAILURE_COPY[failure]}</Typography.Text>
+      </div>
+    )
+  }
   if (state.svg === undefined) {
     return (
       <div aria-busy="true" style={{ minHeight: 120, margin: '0 0 8px' }}>
