@@ -233,9 +233,10 @@ class DbSchemaStatus(BaseModel):
 
 
 class GithubStatusResponse(BaseModel):
-    """`GET /github/status` (lead only). Configuration is booleans only: never the webhook
-    secret, the token, the hook id or a file path. `sweep_configured` needs the token, the hook
-    id and the hook scope (D-23). `last_delivery` is the newest inbox row, a ping included.
+    """`GET /github/status` (lead only). Configuration is booleans only, except `db_schema`'s
+    public repository, branch and file path names: never the webhook secret, the token or the
+    hook id. `sweep_configured` needs the token, the hook id and the hook scope (D-23).
+    `last_delivery` is the newest inbox row, a ping included.
     `email` is the mail outbox (05.1, D-13): the backend name and counts only. `telegram` is the
     Telegram outbox and linking (D-24): counts and booleans only. `db_schema` is the database
     schema page (Phase 11, D-07): its public configuration and its last check, codes only."""

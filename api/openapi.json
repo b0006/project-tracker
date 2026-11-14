@@ -3181,7 +3181,7 @@
         "type": "object"
       },
       "GithubStatusResponse": {
-        "description": "`GET /github/status` (lead only). Configuration is booleans only: never the webhook\nsecret, the token, the hook id or a file path. `sweep_configured` needs the token, the hook\nid and the hook scope (D-23). `last_delivery` is the newest inbox row, a ping included.\n`email` is the mail outbox (05.1, D-13): the backend name and counts only. `telegram` is the\nTelegram outbox and linking (D-24): counts and booleans only. `db_schema` is the database\nschema page (Phase 11, D-07): its public configuration and its last check, codes only.",
+        "description": "`GET /github/status` (lead only). Configuration is booleans only, except `db_schema`'s\npublic repository, branch and file path names: never the webhook secret, the token or the\nhook id. `sweep_configured` needs the token, the hook id and the hook scope (D-23).\n`last_delivery` is the newest inbox row, a ping included.\n`email` is the mail outbox (05.1, D-13): the backend name and counts only. `telegram` is the\nTelegram outbox and linking (D-24): counts and booleans only. `db_schema` is the database\nschema page (Phase 11, D-07): its public configuration and its last check, codes only.",
         "properties": {
           "db_schema": {
             "$ref": "#/components/schemas/DbSchemaStatus"
