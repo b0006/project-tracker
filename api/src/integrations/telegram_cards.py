@@ -20,7 +20,13 @@ The inputs are plain frozen dataclasses built by `telegram_query_service`, never
   title; status, area and size; the assignees; phase and week (with the carry count); readiness
   (none for a closed ticket); how many open tickets it blocks; the PR; the stuck mark; the link.
   Never the body or the comments (D-10).
-- `fit_lines(lines, budget)`: lines joined with newlines, within the budget.
+- `fit_text(lines, budget)`: lines joined with newlines, within the budget (the card's fitter).
+- `fit_lines(header, rows, cap=, link=, budget=)` / `fit_sections(...)`: a list answer (D-08):
+  the header, at most `cap` rows while they fit the budget, then `…and N more → <link>` when
+  rows were left out, else the bare link. Section headings (a status, "Blocked") are not rows.
+- `render_who`, `render_stuck`, `render_review`, `render_daily`, `render_week`, `render_free`,
+  `render_blocked`: the team answers (D-04, D-11), from the Team, Cycles and Daily pages' read
+  models. No per-person count, score or ranking, and never a daily's Progress or Help text.
 - `help_text(scope, bot_username)`: the command list (`bot_commands.COMMANDS`). In the team chat
   the commands carry `@<bot>`, because with privacy mode on a group delivers a bare command only
   when this bot posted last; a linked private chat's list ends with how to disconnect.
@@ -29,6 +35,7 @@ The inputs are plain frozen dataclasses built by `telegram_query_service`, never
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from ..core.bot_commands import COMMANDS
@@ -199,7 +206,7 @@ def _card_lines(view: CardView) -> list[str]:
     return lines
 
 
-def fit_lines(lines: list[str], budget: int) -> str:
+def fit_text(lines: list[str], budget: int) -> str:
     """`lines` joined with newlines, at most `budget` UTF-16 units: a line longer than the budget
     is cut (`telegram_format.cut_line`), and the lines that no longer fit are left out."""
     kept: list[str] = []
@@ -232,7 +239,7 @@ def render_cards(views: list[CardView], *, notes: tuple[str, ...] = (), budget: 
     cards = [_card_lines(v) for v in views]
     while len(cards) > 1 and u16("\n".join(_join(cards, notes))) > budget:
         cards.pop()
-    return fit_lines(_join(cards, notes), budget)
+    return fit_text(_join(cards, notes), budget)
 
 
 HELP_HEADER = "Ulbi Tracker commands (read-only):"
@@ -253,3 +260,126 @@ def help_text(scope: str, bot_username: str | None) -> str:
     else:
         lines.append(HELP_STOP)
     return "\n".join(lines)
+
+
+# ── List answers (D-08, D-11) ────────────────────────────────────────────────
+
+# A ticket or PR title in a list row, in characters at most.
+TITLE_IN_LIST = 60
+UNASSIGNED = "Unassigned"
+
+
+def more_line(n: int, link: str) -> str:
+    """The closing line of a cut list (D-08)."""
+    return f"…and {n} more → {link}"
+
+
+@dataclass(frozen=True)
+class Section:
+    """Rows under an optional heading (a status, "Blocked"). The heading is shown only above a
+    shown row and is not a row: it does not count toward the cap."""
+
+    heading: str | None
+    rows: tuple[str, ...]
+
+
+def fit_sections(
+    header: str, sections: Sequence[Section], *, cap: int, link: str, budget: int
+) -> str:
+    """`header`, then the sections' rows while fewer than `cap` are shown and the text plus a
+    closing line still fits `budget` UTF-16 units, then `…and N more → <link>` (N = the rows
+    left out) or the bare `link`. A first row longer than the room is cut
+    (`telegram_format.cut_line`). The result never passes the budget."""
+    total = sum(len(s.rows) for s in sections)
+    # The longest closing line this answer can end with, reserved while rows are added.
+    reserve = 1 + max(u16(link), u16(more_line(total, link)))
+    lines = [header] if header else []
+    used = u16("\n".join(lines))
+    shown = 0
+    full = False
+    for section in sections:
+        heading_due = section.heading is not None
+        for row in section.rows:
+            if shown >= cap:
+                full = True
+                break
+            extra = [section.heading] if heading_due and section.heading is not None else []
+            cost = sum(u16(x) + 1 for x in [*extra, row]) - (0 if lines else 1)
+            if used + cost + reserve > budget:
+                room = budget - reserve - used - sum(u16(x) + 1 for x in extra) - 1
+                if shown > 0 or room <= 0:
+                    full = True
+                    break
+                row = cut_line(Line(row), room)[0].text
+                cost = sum(u16(x) + 1 for x in [*extra, row]) - (0 if lines else 1)
+            lines.extend([*extra, row])
+            used += cost
+            shown += 1
+            heading_due = False
+        if full:
+            break
+    left = total - shown
+    lines.append(more_line(left, link) if left else link)
+    return fit_text(lines, budget)
+
+
+def fit_lines(header: str, rows: Sequence[str], *, cap: int, link: str, budget: int) -> str:
+    """A one-section list answer: see `fit_sections`."""
+    return fit_sections(header, [Section(None, tuple(rows))], cap=cap, link=link, budget=budget)
+
+
+def empty_answer(sentence: str, link: str) -> str:
+    """An empty list: one plain sentence and the page link (D-08)."""
+    return f"{sentence}\n{link}"
+
+
+@dataclass(frozen=True)
+class TicketRef:
+    key: str
+    title: str
+    status: str
+
+
+def short(ref: TicketRef) -> str:
+    """`UL-1 <title>`, the title made inert and cut for a list row."""
+    return f"{ref.key} {cut_words(safe(ref.title), TITLE_IN_LIST)}"
+
+
+def _names(names: Sequence[str]) -> str:
+    return ", ".join(safe(n) for n in names) if names else UNASSIGNED
+
+
+@dataclass(frozen=True)
+class PersonLine:
+    """One person of `/who` (the Team page's row): the tickets, never a count (D-11)."""
+
+    name: str
+    current: tuple[TicketRef, ...] = ()
+    in_review: tuple[TicketRef, ...] = ()
+    blocked: tuple[TicketRef, ...] = ()
+    free: bool = False
+    next: TicketRef | None = None
+
+
+def _who_row(person: PersonLine) -> str:
+    parts: list[str] = []
+    if person.current:
+        parts.append(", ".join(f"{short(r)} ({r.status})" for r in person.current))
+    if person.in_review:
+        parts.append("in review " + ", ".join(short(r) for r in person.in_review))
+    if person.blocked:
+        parts.append("blocked " + ", ".join(short(r) for r in person.blocked))
+    if person.free:
+        parts.append("free" + (f"{DOT}next {short(person.next)}" if person.next else ""))
+    return f"{safe(person.name)}: " + ("; ".join(parts) or "nothing in progress")
+
+
+def render_who(week_key: str, people: Sequence[PersonLine], *, link: str, budget: int) -> str:
+    """`/who` (D-11): one row per person in the Team page's order, at most `LIST_CAP` people."""
+    return fit_lines(
+        f"Who's on what{DOT}Week {week_key}",
+        [_who_row(p) for p in people],
+        cap=LIST_CAP,
+        link=link,
+        budget=budget,
+    )

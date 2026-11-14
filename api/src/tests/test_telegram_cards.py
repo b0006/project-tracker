@@ -11,12 +11,21 @@ import pytest
 
 from src.integrations.telegram_cards import (
     CARD_TITLE_MAX,
+    LIST_CAP,
     MORE_REFS,
+    TITLE_IN_LIST,
     CardView,
+    PersonLine,
     PrLine,
+    Section,
+    TicketRef,
+    fit_lines,
+    fit_sections,
     not_found,
     render_cards,
+    render_who,
     safe,
+    short,
     size_of,
 )
 from src.integrations.telegram_format import u16
@@ -256,3 +265,114 @@ def test_a_small_budget_drops_whole_cards_then_cuts_lines(budget: int):
     assert u16(text) <= budget
     assert text.startswith("UL-1 · ")
     text.encode("utf-16-le").decode("utf-16-le")
+
+
+# ── List answers (D-08, D-11) ────────────────────────────────────────────────
+
+LIST_LINK = "https://tracker.example/team"
+
+
+def test_fit_lines_cuts_at_the_cap_and_counts_the_rest():
+    rows = [f"row {i}" for i in range(20)]
+    text = fit_lines("H", rows, cap=15, link=LIST_LINK, budget=BUDGET)
+    assert text.split("\n") == ["H", *rows[:15], f"…and 5 more → {LIST_LINK}"]
+
+
+def test_fit_lines_under_the_cap_ends_with_the_bare_link():
+    rows = ["a", "b", "c"]
+    assert fit_lines("H", rows, cap=15, link=LIST_LINK, budget=BUDGET) == "\n".join(
+        ["H", "a", "b", "c", LIST_LINK]
+    )
+
+
+def test_fit_lines_stops_at_the_budget_and_counts_what_is_left():
+    rows = [EMOJI * 300 + f" {i}" for i in range(15)]  # 600+ UTF-16 units each
+    text = fit_lines("H", rows, cap=15, link=LIST_LINK, budget=BUDGET)
+    lines = text.split("\n")
+    assert u16(text) <= BUDGET
+    shown = len(lines) - 2
+    assert 0 < shown < 15
+    assert lines[1 : 1 + shown] == rows[:shown]
+    assert lines[-1] == f"…and {15 - shown} more → {LIST_LINK}"
+
+
+def test_fit_lines_cuts_a_single_row_longer_than_the_budget():
+    text = fit_lines("H", [EMOJI * 5000, "next"], cap=15, link=LIST_LINK, budget=BUDGET)
+    lines = text.split("\n")
+    assert u16(text) <= BUDGET
+    assert lines[0] == "H"
+    assert lines[1].startswith(EMOJI)
+    assert lines[-1] == f"…and 1 more → {LIST_LINK}"
+
+
+@pytest.mark.parametrize("budget", [200, 500, 1000, 4000])
+def test_fit_sections_headings_are_not_rows_and_the_budget_holds(budget: int):
+    sections = [
+        Section("IN_PROGRESS", tuple(f"UL-{i} {EMOJI * 20}" for i in range(10))),
+        Section("TODO", tuple(f"UL-{i} {EMOJI * 20}" for i in range(10, 30))),
+    ]
+    text = fit_sections("Week", sections, cap=15, link=LIST_LINK, budget=budget)
+    lines = text.split("\n")
+    assert u16(text) <= budget
+    rows = [line for line in lines if line.startswith("UL-")]
+    assert len(rows) <= 15
+    assert lines[-1] == f"…and {30 - len(rows)} more → {LIST_LINK}"
+    if budget == 4000:
+        assert len(rows) == 15
+        assert lines.count("IN_PROGRESS") == 1 and lines.count("TODO") == 1
+    # A heading never stands without a row under it.
+    for i, line in enumerate(lines[:-1]):
+        if line in ("IN_PROGRESS", "TODO"):
+            assert lines[i + 1].startswith("UL-")
+
+
+def test_short_cuts_and_neutralises_the_title():
+    ref = TicketRef("UL-1", "ask @ivan to run /deploy " + "word " * 30, "TODO")
+    out = short(ref)
+    assert out.startswith(f"UL-1 ask {AT}ivan to run {SLASH}deploy ")
+    assert len(out) <= len("UL-1 ") + TITLE_IN_LIST
+    assert out.endswith("…")
+
+
+def _ref(n: int, title: str = "Work", status: str = "IN_PROGRESS") -> TicketRef:
+    return TicketRef(f"UL-{n}", title, status)
+
+
+def test_render_who_rows_in_the_given_order():
+    people = [
+        PersonLine(
+            "Alice", current=(_ref(1, "Login"),), in_review=(_ref(2, "Signup", "IN_REVIEW"),)
+        ),
+        PersonLine("Bob", free=True, next=_ref(3, "Docs", "TODO")),
+        PersonLine("Carol", blocked=(_ref(4, "Held", "BLOCKED"),), free=True),
+        PersonLine("Dan", free=True),
+        PersonLine("Eve"),
+    ]
+    text = render_who("2026-W46", people, link=LIST_LINK, budget=BUDGET)
+    assert text.split("\n") == [
+        "Who's on what · Week 2026-W46",
+        "Alice: UL-1 Login (IN_PROGRESS); in review UL-2 Signup",
+        "Bob: free · next UL-3 Docs",
+        "Carol: blocked UL-4 Held; free",
+        "Dan: free",
+        "Eve: nothing in progress",
+        LIST_LINK,
+    ]
+
+
+def test_render_who_neutralises_names_and_caps_people():
+    people = [PersonLine(f"Ivan @boss{i}", free=True) for i in range(LIST_CAP + 3)]
+    text = render_who("2026-W46", people, link=LIST_LINK, budget=BUDGET)
+    lines = text.split("\n")
+    assert lines[1] == f"Ivan {AT}boss0: free"
+    assert len(lines) == 1 + LIST_CAP + 1
+    assert lines[-1] == f"…and 3 more → {LIST_LINK}"
+    assert "@" not in text
+
+
+def test_render_who_stays_within_the_budget_with_emoji_titles():
+    many = tuple(_ref(i, EMOJI * 60) for i in range(20))
+    people = [PersonLine(f"P{i} {EMOJI}", current=many) for i in range(40)]
+    text = render_who("2026-W46", people, link=LIST_LINK, budget=BUDGET)
+    assert u16(text) <= BUDGET
+    assert text.split("\n")[-1].startswith("…and ")

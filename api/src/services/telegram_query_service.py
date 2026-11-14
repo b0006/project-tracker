@@ -1,4 +1,4 @@
-"""The read side of the bot's query commands (Phase 10, ADR 0028, D-05, D-10, D-11).
+"""The read side of the bot's query commands (Phase 10, ADR 0028, D-04, D-05, D-08, D-10, D-11).
 
 The worker's poll records `telegram_service.QueryIntent`s in its transaction; after that commit
 `worker/telegram_queries.py` opens one short session per batch and asks this module for the
@@ -170,6 +170,33 @@ def _pr_line(pr: PrSummary | None) -> telegram_cards.PrLine | None:
     return telegram_cards.PrLine(state=pr.state, review=pr.review, ci=pr.ci, count=pr.count)
 
 
+def _ref(row: team_query_service.TicketRow) -> telegram_cards.TicketRef:
+    return telegram_cards.TicketRef(key=row.key, title=row.title, status=row.status)
+
+
+async def _who(db: AsyncSession, intent: QueryIntent, batch: Batch) -> str | None:
+    """`/who` (D-11): the Team page's people in its order, each with their current, in-review and
+    blocked tickets, or free with the suggested next ticket. Never the WIP numbers."""
+    status = await batch.team_status(db)
+    people = [
+        telegram_cards.PersonLine(
+            name=row.user.name,
+            current=tuple(_ref(t) for t in row.current),
+            in_review=tuple(_ref(t) for t in row.in_review),
+            blocked=tuple(_ref(t) for t in row.blocked),
+            free=row.free,
+            next=_ref(row.suggested_next) if row.suggested_next is not None else None,
+        )
+        for row in status.people
+    ]
+    return telegram_cards.render_who(
+        status.cycle.key,
+        people,
+        link=f"{batch.base_url}/team",
+        budget=settings.TELEGRAM_TEXT_BUDGET,
+    )
+
+
 async def _help(db: AsyncSession, intent: QueryIntent, batch: Batch) -> str | None:
     """`/help` (D-11): the command list for the asking chat."""
     return telegram_cards.help_text(intent.scope, batch.bot_username)
@@ -177,6 +204,7 @@ async def _help(db: AsyncSession, intent: QueryIntent, batch: Batch) -> str | No
 
 HANDLERS: dict[str, Handler] = {
     "t": _ticket_card,
+    "who": _who,
     "help": _help,
 }
 

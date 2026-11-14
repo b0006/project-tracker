@@ -1,7 +1,13 @@
-"""The `/t` answer at the service level (Phase 10, BOTQ-03; D-09, D-10, D-24): the card is built
-from the read models the ticket page uses (cycle info, dependencies, PR summary, phase, stuck),
-up to three tickets with "not found" and "up to 3" notes, the usage line for a malformed ref, and
-no people-written text that pings or turns into a command.
+"""The query answers at the service level (Phase 10, BOTQ-03, BOTQ-04; D-04, D-08, D-09, D-10,
+D-11, D-24).
+
+`/t`: the card is built from the read models the ticket page uses (cycle info, dependencies, PR
+summary, phase, stuck), up to three tickets with "not found" and "up to 3" notes, the usage line
+for a malformed ref, and no people-written text that pings or turns into a command.
+
+The team answers (`/who`, `/stuck`, `/review`, `/daily`, `/week`, `/free`, `/blocked`) read the
+Team, Cycles and Daily pages' read models, are capped with "…and N more → <link>", stay within
+the budget and show no per-person count. `/who` also has a tracer through the real worker tick.
 
 Tickets are seeded through `ticket_service` inside a frozen clock; `telegram_query_service.answer`
 runs on a hand-built `QueryIntent`. No Bot API is involved.
@@ -26,7 +32,15 @@ from src.services import (
 )
 from src.services.telegram_service import QueryIntent
 
-from .telegram_query_helpers import NOW, TEAM_CHAT
+from .telegram_helpers import FakeBotApi
+from .telegram_query_helpers import (
+    NOW,
+    TEAM_CHAT,
+    ask,
+    bind_team_chat,
+    fresh_process_state,
+    tick,
+)
 from .test_reports import _travel
 
 AT = "\N{FULLWIDTH COMMERCIAL AT}"
@@ -117,6 +131,12 @@ async def _pr(ticket_id: int, **fields: Any) -> None:
 
 
 async def _ask(*args: str) -> str | None:
+    return await _query("t", *args)
+
+
+async def _query(command: str, *args: str, at: datetime = NOW) -> str | None:
+    """The answer to `/<command> <args>` asked in the team chat at `at`, as the worker's answers'
+    session computes it."""
     intent = QueryIntent(
         chat_id=TEAM_CHAT,
         thread_id=None,
@@ -124,14 +144,14 @@ async def _ask(*args: str) -> str | None:
         scope="team",
         asker=4242,
         user_id=None,
-        command="t",
+        command=command,
         args=tuple(args),
         raw=" ".join(args),
     )
-    with _travel(NOW):
+    with _travel(at):
         async with SessionLocal() as db:
-            await cycle_service.ensure_current(db, NOW)  # as the worker's answers' session
-            batch = await telegram_query_service.open_batch(db, now=NOW)
+            await cycle_service.ensure_current(db, at)  # as the worker's answers' session
+            batch = await telegram_query_service.open_batch(db, now=at)
             text = await telegram_query_service.answer(db, intent, batch=batch)
             await db.commit()
             return text
@@ -262,3 +282,101 @@ async def test_people_written_text_never_pings(lead: User, mk_user):
     assert text.startswith(f"{_key(a)} · ping {AT}ivan\n")
     assert f"Assignees: {AT}boss \N{FULLWIDTH SOLIDUS}stop" in text
     assert "@" not in text
+
+
+# ── Team answers (BOTQ-04) ───────────────────────────────────────────────────
+
+BASE = settings.PUBLIC_UI_URL.rstrip("/")
+WEEK = "2026-W46"  # the week of NOW
+
+
+async def _plan(lead: User, *ticket_ids: int) -> None:
+    """The lead plans the tickets into the current week."""
+    with _travel(NOW):
+        async with SessionLocal() as db:
+            await cycle_service.plan_cycle(
+                db,
+                actor=lead,
+                cycle_ref="current",
+                add=[_key(t) for t in ticket_ids],
+                remove=None,
+                apply=True,
+                now=NOW,
+            )
+            await db.commit()
+
+
+async def test_tracer_who_answers_from_team_status(
+    client: AsyncClient, lead: User, mk_user, login, tmp_path, monkeypatch
+):
+    fresh_process_state(monkeypatch, tmp_path)
+    alice = await mk_user("alice", "Alice")
+    await mk_user("bob", "Bob")
+    with _travel(NOW):
+        auth = await login(client, lead.username)
+        ids = []
+        for title, status, who in (
+            ("Login form", "IN_PROGRESS", [alice.id]),
+            ("Signup page", "IN_PROGRESS", [alice.id]),
+            ("Docs pass", "TODO", []),
+        ):
+            r = await client.post(
+                "/api/v1/tickets",
+                json={"title": title, "area": "BACKEND", "status": status, "assignees": who},
+                headers=auth,
+            )
+            assert r.status_code == 201, r.text
+            ids.append(r.json()["id"])
+        r = await client.post(
+            "/api/v1/cycles/current/plan",
+            json={"add": [_key(i) for i in ids], "apply": True},
+            headers=auth,
+        )
+        assert r.status_code == 200, r.text
+        r = await client.patch(
+            f"/api/v1/tickets/{_key(ids[1])}", json={"status": "IN_REVIEW"}, headers=auth
+        )
+        assert r.status_code == 200, r.text
+    one, two, three = (_key(i) for i in ids)
+    await bind_team_chat()
+    api = FakeBotApi()
+    api.updates = [ask(51, "/who@ulbi_test_bot", from_id=4242)]
+
+    result = await tick(api)
+
+    assert result.ok is True
+    (body,) = api.sent_to(TEAM_CHAT)
+    lines = body["text"].split("\n")
+    assert lines[0] == f"Who's on what · Week {WEEK}"
+    assert f"Alice: {one} Login form (IN_PROGRESS); in review {two} Signup page" in lines
+    assert f"Bob: free · next {three} Docs pass" in lines
+    # The Team page's order: people by name.
+    names = [line.split(":")[0] for line in lines[1:-1]]
+    assert names == ["Alice", "Bob", "Lead"]
+    assert lines[-1] == f"{BASE}/team"
+    assert body["reply_parameters"]["message_id"] == 51
+
+
+async def test_who_shows_no_wip_number_and_neutralises_names(lead: User, mk_user):
+    boss = await mk_user("boss", "Ivan @boss")
+    busy = await _ticket(lead, "Busy /stop work", status="IN_PROGRESS", assignees=(boss,))
+    blocked = await _ticket(lead, "Held", status="IN_PROGRESS", assignees=(boss,))
+    await _set_status(lead, blocked, "BLOCKED")
+    await _plan(lead, busy, blocked)
+
+    text = await _query("who")
+
+    assert text is not None
+    row = next(line for line in text.split("\n") if line.startswith("Ivan"))
+    assert row == (
+        f"Ivan {AT}boss: {_key(busy)} Busy \N{FULLWIDTH SOLIDUS}stop work (IN_PROGRESS); "
+        f"blocked {_key(blocked)} Held"
+    )
+    # Digits only inside ticket keys: no WIP count, limit or score next to anyone.
+    for line in text.split("\n")[1:-1]:
+        stripped = line
+        for key in (_key(busy), _key(blocked)):
+            stripped = stripped.replace(key, "")
+        assert not any(ch.isdigit() for ch in stripped), line
+    assert "@" not in text
+    assert "WIP" not in text and "limit" not in text
