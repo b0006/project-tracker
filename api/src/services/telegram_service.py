@@ -23,9 +23,12 @@ the REST handler owns the transaction.
 - `apply_updates`: one `getUpdates` batch, applied in the caller's one transaction together with
   the new offset (D-14, Pitfall 9: a crash before the commit refetches the same batch, and the
   single-use tokens make every bind idempotent). Private chats: `/start TOKEN` binds, `/stop`
-  unlinks, `my_chat_member` `kicked` (the user blocked the bot) unlinks with no reply, and a bare
-  `/start`, `/help` or any other text gets one fixed help reply that never echoes the input. It
-  returns the replies the worker sends after the commit, at most one per chat per batch. Replies
+  unlinks, `my_chat_member` `kicked` (the user blocked the bot) unlinks with no reply. A chat
+  linked to an active, non-system account may ask the read-only query commands (ADR 0028, Phase
+  10 D-02): they become `QueryIntent`s like the team chat's. An unlinked chat (a deactivated or
+  system account's too) gets one fixed help reply for a bare `/start`, `/help`, a query command
+  or any other text, never an echo of the input and never a hint why. It returns the replies
+  the worker sends after the commit, at most one per chat per batch. Replies
   are plain text (no `parse_mode`), so a display name needs no escaping. Groups and supergroups
   (D-17..D-19): `/start@bot TOKEN`, `/bindchat@bot TOKEN` or a bare `/bindchat TOKEN` binds the
   team chat for the token's lead; every failed check is silent in the group, and any other group
@@ -714,6 +717,25 @@ async def _bind_user_chat(
     return Reply(chat_id, CONNECTED_TEXT.format(name=user.name), rank=RANK_CONFIRM)
 
 
+async def _linked_private_user(db: AsyncSession, msg: TgMessage, sender: TgUser) -> User | None:
+    """The active, non-system account linked to this private chat, or None (Phase 10, D-02). A
+    private chat with the bot has its user's own id (A18), so a sender other than the chat's
+    owner, or a bot, is never anyone's linked account."""
+    if msg.chat.type != "private" or sender.is_bot or sender.id != msg.chat.id:
+        return None
+    return (
+        await db.execute(
+            select(User)
+            .where(
+                User.telegram_chat_id == msg.chat.id,
+                User.is_active.is_(True),
+                User.is_system.is_(False),
+            )
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+
+
 async def _on_private_start(
     db: AsyncSession, *, msg: TgMessage, sender: TgUser, match: re.Match[str], now: datetime
 ) -> Reply | None:
@@ -909,9 +931,27 @@ async def _on_message(
         match = pattern.match(text)
         if match is not None:
             return await handler(db, msg=msg, sender=msg.from_, match=match, now=now)
-    # `/help`, any other command or free text: the fixed help text, never an echo of the input
-    # (plain text, no parse mode, so the input could not inject markup anyway).
-    return Reply(msg.chat.id, HELP_TEXT)
+    user = await _linked_private_user(db, msg, msg.from_)
+    if user is None:
+        # An unlinked chat (also a deactivated or system account's): `/help`, a query command,
+        # any other command or free text all get the same fixed help text, never an echo of the
+        # input and never a hint why nothing else was answered (D-02, no oracle).
+        return Reply(msg.chat.id, HELP_TEXT)
+    row = await state(db)
+    command = bot_commands.parse(text, bot_username=row.bot_username)
+    if command is None:
+        return Reply(msg.chat.id, HELP_TEXT)
+    return QueryIntent(
+        chat_id=msg.chat.id,
+        thread_id=msg.message_thread_id if msg.is_topic_message else None,  # the bind's rule (A4)
+        reply_to=msg.message_id,
+        scope="private",
+        asker=msg.from_.id,
+        user_id=user.id,
+        command=command.name,
+        args=command.args,
+        raw=command.raw,
+    )
 
 
 async def _on_my_chat_member(

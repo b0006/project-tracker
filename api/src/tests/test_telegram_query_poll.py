@@ -19,15 +19,16 @@ from src.core.config import settings
 from src.core.db import SessionLocal
 from src.integrations.telegram_cards import help_text
 from src.models import TelegramState, User
-from src.services import telegram_query_service
+from src.services import telegram_query_service, telegram_service
 from src.worker import telegram_queries
 
-from .telegram_helpers import FakeBotApi
+from .telegram_helpers import FakeBotApi, private_text
 from .telegram_query_helpers import (
     TEAM_CHAT,
     ask,
     bind_team_chat,
     fresh_process_state,
+    link,
     tick,
 )
 
@@ -232,3 +233,50 @@ async def test_help_in_the_team_chat_answers_the_command_list():
     assert body["reply_parameters"] == {"message_id": 100, "allow_sending_without_reply": True}
     assert body["message_thread_id"] == 7
     assert "parse_mode" not in body
+
+
+# ── private chats (D-02, BOTQ-02) ────────────────────────────────────────────
+
+PRIVATE = 777
+
+
+async def test_tracer_a_linked_teammate_gets_the_card_in_private(member, ticket_key):
+    await link(member, PRIVATE)
+    api = FakeBotApi()
+    api.updates = [private_text(1, PRIVATE, f"/t {ticket_key}")]
+
+    assert (await tick(api)).ok is True
+
+    (body,) = api.sent_to(PRIVATE)
+    assert body["text"].startswith(f"{ticket_key} · Login form\n")
+    assert body["text"].endswith(_link_of(ticket_key))
+    assert body["reply_parameters"] == {"message_id": 1, "allow_sending_without_reply": True}
+    assert "message_thread_id" not in body
+    assert "parse_mode" not in body
+    assert await _offset() == 2
+
+
+async def test_an_unlinked_private_chat_gets_the_fixed_help_text(member, ticket_key):
+    await link(member, PRIVATE)
+    api = FakeBotApi()
+    api.updates = [private_text(2, PRIVATE + 1, f"/t {ticket_key}")]
+
+    assert (await tick(api)).ok is True
+
+    assert [b["text"] for b in api.sent_to(PRIVATE + 1)] == [telegram_service.HELP_TEXT]
+    assert api.sent_to(PRIVATE) == []
+
+
+async def test_the_bot_suffix_is_accepted_in_private_and_another_bots_is_not(member, ticket_key):
+    await link(member, PRIVATE)
+    api = FakeBotApi()
+    api.updates = [private_text(3, PRIVATE, f"/t@ulbi_test_bot {ticket_key}")]
+    assert (await tick(api)).ok is True
+    (body,) = api.sent_to(PRIVATE)
+    assert body["text"].startswith(f"{ticket_key} · ")
+
+    other = FakeBotApi()
+    other.updates = [private_text(4, PRIVATE, f"/t@other_bot {ticket_key}")]
+    assert (await tick(other)).ok is True
+    assert all(not b["text"].startswith(ticket_key) for b in other.sent_to(PRIVATE))
+    assert all("reply_parameters" not in b for b in other.sent_to(PRIVATE))
