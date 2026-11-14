@@ -170,8 +170,14 @@ def _pr_line(pr: PrSummary | None) -> telegram_cards.PrLine | None:
     return telegram_cards.PrLine(state=pr.state, review=pr.review, ci=pr.ci, count=pr.count)
 
 
+async def _help(db: AsyncSession, intent: QueryIntent, batch: Batch) -> str | None:
+    """`/help` (D-11): the command list for the asking chat."""
+    return telegram_cards.help_text(intent.scope, batch.bot_username)
+
+
 HANDLERS: dict[str, Handler] = {
     "t": _ticket_card,
+    "help": _help,
 }
 
 

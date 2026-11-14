@@ -21,6 +21,9 @@ The inputs are plain frozen dataclasses built by `telegram_query_service`, never
   (none for a closed ticket); how many open tickets it blocks; the PR; the stuck mark; the link.
   Never the body or the comments (D-10).
 - `fit_lines(lines, budget)`: lines joined with newlines, within the budget.
+- `help_text(scope, bot_username)`: the command list (`bot_commands.COMMANDS`). In the team chat
+  the commands carry `@<bot>`, because with privacy mode on a group delivers a bare command only
+  when this bot posted last; a linked private chat's list ends with how to disconnect.
 """
 
 from __future__ import annotations
@@ -28,6 +31,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from ..core.bot_commands import COMMANDS
 from .telegram_format import Line, cut_line, cut_words, u16
 
 GENERIC_ERROR = "Something went wrong. Try again later."
@@ -228,3 +232,23 @@ def render_cards(views: list[CardView], *, notes: tuple[str, ...] = (), budget: 
     while len(cards) > 1 and u16("\n".join(_join(cards, notes))) > budget:
         cards.pop()
     return fit_lines(_join(cards, notes), budget)
+
+
+HELP_HEADER = "Ulbi Tracker commands (read-only):"
+HELP_STOP = "Send /stop to disconnect."
+
+
+def help_text(scope: str, bot_username: str | None) -> str:
+    """The command list for the team chat (`scope` "team") or a linked private chat. The bot
+    username is the cached, checked one (`[A-Za-z0-9_]`), so it is not passed through `safe`."""
+    suffix = f"@{bot_username}" if scope == "team" and bot_username else ""
+    lines = [HELP_HEADER]
+    for spec in COMMANDS:
+        command = f"/{spec.name}{suffix}" + (f" {spec.args}" if spec.args else "")
+        lines.append(f"{command} \N{EM DASH} {spec.description}")
+    if scope == "team":
+        if bot_username:
+            lines.append(f"If the bot doesn't answer a bare command, add @{bot_username} to it.")
+    else:
+        lines.append(HELP_STOP)
+    return "\n".join(lines)

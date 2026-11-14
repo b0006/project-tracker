@@ -17,6 +17,7 @@ from httpx import AsyncClient
 
 from src.core.config import settings
 from src.core.db import SessionLocal
+from src.integrations.telegram_cards import help_text
 from src.models import TelegramState, User
 from src.services import telegram_query_service
 from src.worker import telegram_queries
@@ -217,3 +218,17 @@ async def test_at_most_five_answers_per_tick(ticket_key):
 
     assert len(api.sent_to(TEAM_CHAT)) == telegram_queries.MAX_ANSWERS_PER_TICK == 5
     assert await _offset() == 97
+
+
+async def test_help_in_the_team_chat_answers_the_command_list():
+    await bind_team_chat()
+    api = FakeBotApi()
+    api.updates = [ask(100, "/help@ulbi_test_bot", from_id=ASKER, thread_id=7, is_topic=True)]
+
+    assert (await tick(api)).ok is True
+
+    (body,) = api.sent_to(TEAM_CHAT)
+    assert body["text"] == help_text("team", "ulbi_test_bot")
+    assert body["reply_parameters"] == {"message_id": 100, "allow_sending_without_reply": True}
+    assert body["message_thread_id"] == 7
+    assert "parse_mode" not in body
