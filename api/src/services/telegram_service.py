@@ -29,7 +29,10 @@ the REST handler owns the transaction.
   are plain text (no `parse_mode`), so a display name needs no escaping. Groups and supergroups
   (D-17..D-19): `/start@bot TOKEN`, `/bindchat@bot TOKEN` or a bare `/bindchat TOKEN` binds the
   team chat for the token's lead; every failed check is silent in the group, and any other group
-  text is dropped unread (D-18). A channel never binds (A26).
+  text is dropped unread (D-18), except a query command (`core.bot_commands`, ADR 0028) from a
+  human sender in the bound, unbroken team chat: it becomes a `QueryIntent`, plain data the
+  worker answers after the commit in its own session (`worker/telegram_queries.py`, Phase 10
+  D-06). A channel never binds (A26).
 - `team_chat_status`, `create_team_chat_token`, `unbind_team_chat` (REST, lead only,
   `require_lead` first): the binding as the lead sees it (no ids), the `startgroup` link and the
   `/bindchat@bot` command, and Disconnect.
@@ -56,6 +59,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..core import bot_commands
 from ..core.config import settings
 from ..core.errors import RateLimitedError, ServiceUnavailableError
 from ..core.security import hash_secret
@@ -570,6 +574,7 @@ class TgChat(_Lenient):
 
 
 class TgMessage(_Lenient):
+    message_id: StrictInt | None = None
     chat: TgChat
     from_: TgUser | None = Field(default=None, alias="from")
     # Set when the message was sent on behalf of a chat (an anonymous admin, a channel).
@@ -607,12 +612,15 @@ RANK_CONFIRM = 2
 
 @dataclass(frozen=True)
 class Reply:
-    """One message the worker sends after the commit (plain text, link previews off)."""
+    """One message the worker sends after the commit (plain text, link previews off). A query
+    answer (Phase 10, D-08) replies to the asking message (`reply_to`), and still goes out when
+    that message was deleted meanwhile."""
 
     chat_id: int
     text: str
     thread_id: int | None = None
     rank: int = RANK_HELP
+    reply_to: int | None = None
 
     def payload(self) -> dict[str, Any]:
         body: dict[str, Any] = {
@@ -622,7 +630,42 @@ class Reply:
         }
         if self.thread_id is not None:
             body["message_thread_id"] = self.thread_id
+        if self.reply_to is not None:
+            body["reply_parameters"] = {
+                "message_id": self.reply_to,
+                "allow_sending_without_reply": True,
+            }
         return body
+
+
+@dataclass(frozen=True)
+class QueryIntent:
+    """A query command the poll accepted (Phase 10, ADR 0028, D-06): plain data, no ORM object,
+    answered by the worker after the poll's commit. `asker` is the sender's Telegram id, a rate
+    key held in memory only; `user_id` is the asker's linked tracker account when the command
+    needs one (`/me`), else None. Never logged: the repr names the scope and the command only."""
+
+    chat_id: int
+    thread_id: int | None
+    reply_to: int | None
+    scope: str  # "team" | "private"
+    asker: int
+    user_id: int | None
+    command: str
+    args: tuple[str, ...]
+    raw: str
+
+    def __repr__(self) -> str:
+        return f"QueryIntent(scope={self.scope!r}, command={self.command!r})"
+
+
+@dataclass
+class ApplyResult:
+    """What one applied batch leaves for the worker: the replies (at most one per chat, highest
+    rank first) and the query intents in arrival order. Intents never replace a reply."""
+
+    replies: list[Reply]
+    intents: list[QueryIntent]
 
 
 async def _bind_user_chat(
@@ -784,12 +827,53 @@ async def _migrate_team_chat(db: AsyncSession, *, old_id: int, new_id: int) -> N
     log.info("telegram: team chat moved to its supergroup")
 
 
+async def _team_query(
+    db: AsyncSession, msg: TgMessage, sender: TgUser, text: str, *, bot_username: str | None
+) -> QueryIntent | None:
+    """A query command in a group (Phase 10, D-01, D-02): an intent only in the bound team chat
+    while its binding works, and only from a human (not a bot, not an anonymous admin or a
+    channel post). Anything else is None with no log line: the bot is silent everywhere else and
+    never says why (no oracle)."""
+    command = bot_commands.parse(text, bot_username=bot_username)
+    if command is None:
+        return None
+    row = await state(db)
+    if row.team_chat_id is None or row.team_chat_id != msg.chat.id:
+        return None
+    if row.team_last_error is not None or sender.is_bot or msg.sender_chat is not None:
+        return None
+    user_id = None
+    if command.name == "me":
+        user_id = (
+            await db.execute(
+                select(User.id).where(
+                    User.telegram_chat_id == sender.id,
+                    User.is_active.is_(True),
+                    User.is_system.is_(False),
+                )
+            )
+        ).scalar_one_or_none()
+    return QueryIntent(
+        chat_id=msg.chat.id,
+        # The answer goes where the question was: a forum topic is a thread, a reply thread is
+        # not (the bind's rule, A4).
+        thread_id=msg.message_thread_id if msg.is_topic_message else None,
+        reply_to=msg.message_id,
+        scope="team",
+        asker=sender.id,
+        user_id=user_id,
+        command=command.name,
+        args=command.args,
+        raw=command.raw,
+    )
+
+
 async def _on_group_message(
     db: AsyncSession, msg: TgMessage, *, bot_username: str | None, now: datetime
-) -> Reply | None:
-    """A message in a group or supergroup. Only a bind command addressed to this bot (or to no
-    bot) is acted on; any other text is dropped unread: never stored, logged or answered
-    (D-18)."""
+) -> Reply | QueryIntent | None:
+    """A message in a group or supergroup. A bind command addressed to this bot (or to no bot)
+    is acted on first; then a query command in the bound team chat becomes an intent (ADR
+    0028). Any other text is dropped unread: never stored, logged or answered (D-18)."""
     if msg.migrate_to_chat_id is not None:
         await _migrate_team_chat(db, old_id=msg.chat.id, new_id=msg.migrate_to_chat_id)
         return None
@@ -797,7 +881,7 @@ async def _on_group_message(
         return None
     match = _GROUP_BIND_RE.match(msg.text.strip())
     if match is None:
-        return None
+        return await _team_query(db, msg, msg.from_, msg.text, bot_username=bot_username)
     addressed_to = match.group(2)
     if addressed_to is not None and (
         not bot_username or addressed_to.casefold() != bot_username.casefold()
@@ -806,7 +890,9 @@ async def _on_group_message(
     return await _bind_team_chat(db, msg=msg, sender=msg.from_, token=match.group(3), now=now)
 
 
-async def _on_message(db: AsyncSession, msg: TgMessage, *, now: datetime) -> Reply | None:
+async def _on_message(
+    db: AsyncSession, msg: TgMessage, *, now: datetime
+) -> Reply | QueryIntent | None:
     if msg.chat.type in _GROUP_TYPES:
         row = await state(db)
         return await _on_group_message(db, msg, bot_username=row.bot_username, now=now)
@@ -850,7 +936,9 @@ async def _on_my_chat_member(
     return None
 
 
-async def _apply_one(db: AsyncSession, update_: TgUpdate, *, now: datetime) -> Reply | None:
+async def _apply_one(
+    db: AsyncSession, update_: TgUpdate, *, now: datetime
+) -> Reply | QueryIntent | None:
     if update_.message is not None:
         return await _on_message(db, update_.message, now=now)
     if update_.my_chat_member is not None:
@@ -871,7 +959,7 @@ def _update_time(update_: TgUpdate, *, now: datetime) -> datetime | None:
         return None
 
 
-async def apply_updates(db: AsyncSession, updates: list[Any], *, now: datetime) -> list[Reply]:
+async def apply_updates(db: AsyncSession, updates: list[Any], *, now: datetime) -> ApplyResult:
     """Apply one `getUpdates` batch and move the offset past it, in the caller's transaction.
 
     Every update with an integer `update_id` moves the offset, also one that cannot be parsed or
@@ -883,11 +971,14 @@ async def apply_updates(db: AsyncSession, updates: list[Any], *, now: datetime) 
     At most one reply per chat: a higher-ranked reply (a bind confirmation, `/stop`) is never
     replaced by a lower one (the help text), and among equals the last one wins. The replies come
     back highest rank first, so the worker's per-tick cap drops help texts before confirmations
-    (core IN-01). `last_update_at` is the newest update's own time when it carries one (core
+    (core IN-01). Query commands come back as `QueryIntent`s in arrival order, beside the
+    replies (Phase 10, ADR 0028): this transaction only records them, and the worker computes
+    the answers after the commit in a session of their own (D-06). `last_update_at` is the newest update's own time when it carries one (core
     IN-03: Telegram's week of silence counts from its updates, not from when the worker read
     them), else `now`. Only flushes."""
     ids: list[int] = []
     replies: dict[int, Reply] = {}
+    intents: list[QueryIntent] = []
     newest: datetime | None = None
     for raw in updates:
         if not isinstance(raw, dict):
@@ -908,7 +999,9 @@ async def apply_updates(db: AsyncSession, updates: list[Any], *, now: datetime) 
         except Exception as exc:  # one bad update never blocks the queue
             log.warning("telegram: update %s skipped: %s", parsed.update_id, type(exc).__name__)
             continue
-        if reply is not None:
+        if isinstance(reply, QueryIntent):
+            intents.append(reply)
+        elif reply is not None:
             held = replies.get(reply.chat_id)
             if held is not None and held.rank > reply.rank:
                 continue
@@ -919,4 +1012,4 @@ async def apply_updates(db: AsyncSession, updates: list[Any], *, now: datetime) 
         row.update_offset = max(ids) + 1
         row.last_update_at = newest or now
         await db.flush()
-    return sorted(replies.values(), key=lambda r: -r.rank)
+    return ApplyResult(replies=sorted(replies.values(), key=lambda r: -r.rank), intents=intents)

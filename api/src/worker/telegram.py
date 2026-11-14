@@ -33,9 +33,14 @@ The poll sub-step (long polling, never a webhook, D-14):
    is logged as a WARNING at most hourly and makes the next tick clear the webhook again;
 5. one session applies the batch and stores the new offset (`telegram_service.apply_updates`)
    and commits: the bindings and the offset are one transaction (Pitfall 9);
-6. after the commit, at most `MAX_REPLIES_PER_TICK` replies go out with `sendMessage`, best
-   effort (their outcome is ignored), checking `stop` between them, all inside
-   `REPLY_BUDGET_SECONDS` (3 s) so slow replies never starve the fan-out and the sender.
+6. after the commit, with no session open, the batch's query intents are answered
+   (`telegram_queries.compute`, Phase 10, ADR 0028): one short session of their own that commits
+   and closes before any send;
+7. then at most `MAX_REPLIES_PER_TICK` replies and at most `telegram_queries.MAX_ANSWERS_PER_TICK`
+   answers go out with `sendMessage`, best effort (their outcome is ignored), checking `stop`
+   between them, all inside `REPLY_BUDGET_SECONDS` (3 s) so slow replies never starve the
+   fan-out and the sender: first the confirmations and the expired answers, then the query
+   answers (each a reply to the asking message, in its topic), then the help texts.
 
 Process state (whether the webhook was cleared, when `getMe` last ran, when a conflict last
 warned) lives in this module and is reset by a restart. `_clock` is the seam the tests pin.
@@ -53,6 +58,7 @@ from datetime import datetime, timedelta
 from ..core.config import settings
 from ..integrations.telegram_client import TelegramClient, TgResult
 from ..services import telegram_service
+from . import telegram_queries
 from .scheduler import SessionFactory
 from .telegram_outbox import fanout_step, send_step
 
@@ -197,12 +203,23 @@ async def _poll(
     if got.outcome != "ok" or not isinstance(got.result, list) or not got.result:
         return
     async with session_factory() as db:  # [one txn] every binding and the new offset
-        replies = await telegram_service.apply_updates(db, got.result, now=now)
+        applied = await telegram_service.apply_updates(db, got.result, now=now)
         await db.commit()
+    # [own txn, closed before any send] the answers to the batch's query commands (ADR 0028)
+    answers = await telegram_queries.compute(
+        session_factory, applied.intents, now=now, deadline=deadline
+    )
     # [no txn] best-effort replies after the commit (D-14), inside their own small budget so
-    # a slow Telegram cannot spend the fan-out's and the sender's time on them (core IN-05)
+    # a slow Telegram cannot spend the fan-out's and the sender's time on them (core IN-05):
+    # confirmations first, then the answers, then the help texts
+    replies = applied.replies[:MAX_REPLIES_PER_TICK]
+    ordered = [
+        *(r for r in replies if r.rank > telegram_service.RANK_HELP),
+        *answers,
+        *(r for r in replies if r.rank <= telegram_service.RANK_HELP),
+    ]
     reply_deadline = min(deadline, _clock() + REPLY_BUDGET_SECONDS)
-    for reply in replies[:MAX_REPLIES_PER_TICK]:
+    for reply in ordered:
         if stop.is_set():
             break
         if await _call_until(client, reply_deadline, "sendMessage", reply.payload()) is None:
