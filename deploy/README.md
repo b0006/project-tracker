@@ -288,6 +288,8 @@ When the token expires, the sweep, the nightly reconcile and invites stop (the `
 
 The worker keeps the read-only Docs page **`generated/db-schema`** ("Database schema (planktonic)") in step with the product repository's Prisma schema. The page holds the source commit, one mermaid ER diagram and a table per model and enum. Design: ADR 0029 and flow 32 in `docs/ARCHITECTURE.md`.
 
+**The review draft is a separate page.** The lead's hand-written schema review lives as the ordinary team page `product/db-schema`: the lead creates it in Docs (**New page**, path `product/db-schema`) and pastes the draft. Its ` ```mermaid ` blocks render, and it has comments and versions like any team page. Nothing on the box is involved, and the generated page never touches it.
+
 **Keys** (optional, in `/etc/ulbi-tracker/ulbi-tracker.env`; names and defaults only). Leave them all unset:
 
 | Key | Default | Meaning |
