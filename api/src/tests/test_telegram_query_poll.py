@@ -280,3 +280,47 @@ async def test_the_bot_suffix_is_accepted_in_private_and_another_bots_is_not(mem
     assert (await tick(other)).ok is True
     assert all(not b["text"].startswith(ticket_key) for b in other.sent_to(PRIVATE))
     assert all("reply_parameters" not in b for b in other.sent_to(PRIVATE))
+
+
+PRIVATE_HELP = help_text("private", "ulbi_test_bot")
+
+
+@pytest.mark.parametrize(
+    "text", ["hello", "/unknown", "/bindchat@ulbi_test_bot sometoken123", "/start", "/t@other_bot"]
+)
+async def test_a_linked_chat_gets_the_command_list_for_anything_else(member, text):
+    """D-20: a linked chat is told what it can ask; the list still says how to disconnect."""
+    await link(member, PRIVATE)
+    api = FakeBotApi()
+    api.updates = [private_text(5, PRIVATE, text)]
+
+    assert (await tick(api)).ok is True
+
+    (body,) = api.sent_to(PRIVATE)
+    assert body["text"] == PRIVATE_HELP
+    assert "Send /stop to disconnect." in body["text"]
+    assert "hello" not in body["text"] and "sometoken123" not in body["text"]
+    assert "parse_mode" not in body
+
+
+async def test_help_in_a_linked_chat_answers_the_command_list_as_a_reply(member):
+    await link(member, PRIVATE)
+    api = FakeBotApi()
+    api.updates = [private_text(6, PRIVATE, "/help")]
+
+    assert (await tick(api)).ok is True
+
+    (body,) = api.sent_to(PRIVATE)
+    assert body["text"] == PRIVATE_HELP
+    assert body["reply_parameters"] == {"message_id": 6, "allow_sending_without_reply": True}
+
+
+@pytest.mark.parametrize("text", ["/help", "/start", "hello"])
+async def test_an_unlinked_chat_keeps_the_fixed_help_text(member, text):
+    await link(member, PRIVATE)
+    api = FakeBotApi()
+    api.updates = [private_text(7, PRIVATE + 1, text)]
+
+    assert (await tick(api)).ok is True
+
+    assert [b["text"] for b in api.sent_to(PRIVATE + 1)] == [telegram_service.HELP_TEXT]
