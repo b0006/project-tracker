@@ -9,6 +9,7 @@ keeps the last good page and records a code.
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
@@ -17,15 +18,16 @@ import httpx
 import pytest
 import time_machine
 from httpx import AsyncClient
+from pydantic import ValidationError
 from sqlalchemy import select
 
 from src.core import schema_doc
-from src.core.config import settings
+from src.core.config import Settings, settings
 from src.core.db import SessionLocal
 from src.core.schema_doc import GENERATOR_VERSION
 from src.models import DbSchemaState, DocPage, DocPageVersion, ScheduledRun
 from src.services import db_schema_service
-from src.worker import scheduler
+from src.worker import inbox, scheduler
 
 from .db_schema_helpers import (
     COMMITTED_AT,
@@ -38,6 +40,8 @@ from .db_schema_helpers import (
     contents_body,
     enable,
 )
+from .github_helpers import URL as WEBHOOK
+from .github_helpers import load_fixture, signed, webhook_secret  # noqa: F401 (a fixture)
 
 DOCS = "/api/v1/docs/pages/by-path"
 
@@ -371,3 +375,176 @@ async def test_no_session_is_open_while_github_is_called(monkeypatch, fake: Fake
         outcomes = await scheduler.run_due(factory, now=NOW, stop=asyncio.Event())
     assert [o.status for o in outcomes] == ["done"]
     assert seen == [0, 0]
+
+
+# ── Task 3: a push asks for a refresh ────────────────────────────────────────
+
+
+def planktonic_push(*, touches: bool = True, full_name: str = REPO, ref: str = "refs/heads/main"):
+    """The squash push fixture moved to planktonic, a commit listing the schema (or not)."""
+    fixture = copy.deepcopy(load_fixture("push_default_branch_squash"))
+    payload = fixture["payload"]
+    payload["repository"]["full_name"] = full_name
+    payload["repository"]["name"] = full_name.split("/", 1)[1]
+    payload["repository"]["default_branch"] = "main"
+    payload["ref"] = ref
+    for commit in payload["commits"]:
+        commit.update(added=[], removed=[], modified=[PATH if touches else "README.md"])
+    return fixture
+
+
+async def note(payload: dict) -> bool:
+    async with SessionLocal() as db:
+        bumped = await db_schema_service.note_push(db, payload, now=NOW)
+        await db.commit()
+    return bumped
+
+
+async def seqs() -> tuple[int, int]:
+    st = await schema_state()
+    return (0, 0) if st is None else (st.request_seq, st.handled_seq)
+
+
+async def test_a_push_to_the_default_branch_touching_the_schema_asks_once(fake: FakeGitHub):
+    assert await note(planktonic_push()["payload"]) is True
+    assert await seqs() == (1, 0)
+    st = await schema_state()
+    assert st is not None and st.requested_at == NOW
+    assert await note(planktonic_push()["payload"]) is False  # already pending
+    assert await seqs() == (1, 0)
+
+
+async def test_the_repo_matches_case_insensitively(fake: FakeGitHub):
+    push = planktonic_push(full_name="Ulbi-Project-Group-12/Planktonic")["payload"]
+    assert await note(push) is True
+
+
+@pytest.mark.parametrize(
+    "push",
+    [
+        pytest.param(lambda: planktonic_push(full_name="ulbi-project-group-12/other"), id="repo"),
+        pytest.param(lambda: planktonic_push(ref="refs/heads/feature"), id="branch"),
+        pytest.param(lambda: planktonic_push(touches=False), id="other-file"),
+    ],
+)
+async def test_other_pushes_do_not_ask(fake: FakeGitHub, push):
+    assert await note(push()["payload"]) is False
+    assert await seqs() == (0, 0)
+
+
+async def test_a_configured_branch_is_the_only_one_that_counts(monkeypatch, fake: FakeGitHub):
+    monkeypatch.setattr(settings, "DB_SCHEMA_BRANCH", "develop")
+    assert await note(planktonic_push()["payload"]) is False
+    assert await note(planktonic_push(ref="refs/heads/develop")["payload"]) is True
+
+
+async def test_with_the_page_off_no_push_counts(monkeypatch, fake: FakeGitHub):
+    monkeypatch.setattr(settings, "DB_SCHEMA_REPO", "")
+    assert await note(planktonic_push()["payload"]) is False
+    assert await schema_state() is None
+
+
+async def test_no_default_branch_and_no_configured_branch_does_not_count(fake: FakeGitHub):
+    payload = planktonic_push()["payload"]
+    payload["repository"].pop("default_branch")
+    assert await note(payload) is False
+
+
+async def _deliver(client: AsyncClient, fixture: dict, guid: str) -> None:
+    raw, headers = signed(fixture, guid=guid)
+    r = await client.post(WEBHOOK, content=raw, headers=headers)
+    assert r.status_code == 202, r.text
+
+
+async def _drain(now: datetime) -> int:
+    return await inbox.drain_once(SessionLocal, limit=10, stop=asyncio.Event(), now=now)
+
+
+@pytest.mark.usefixtures("webhook_secret")
+async def test_a_signed_push_drained_by_the_inbox_refreshes_the_page(
+    client: AsyncClient, monkeypatch, fake: FakeGitHub
+):
+    await good_run(monkeypatch, fake)  # the nightly period is done
+    fake.commit(SHA2)
+    await _deliver(client, planktonic_push(), "11111111-0000-4000-8000-000000000001")
+    assert fake.requests == []  # the webhook and the inbox never call GitHub
+    assert await _drain(LATER) == 1
+    assert fake.requests == []
+    assert await seqs() == (1, 0)
+
+    outcomes = await run_due(LATER, only_schema=True, monkeypatch=monkeypatch)
+    assert [(o.period_key, o.status) for o in outcomes] == [("r:1", "done")]
+    assert fake.routes() == ["commits", "contents"]
+    facts = await page_facts()
+    assert facts is not None and SHA2[:7] in facts[3]
+    assert await seqs() == (1, 1)
+
+
+@pytest.mark.usefixtures("webhook_secret")
+async def test_a_burst_of_pushes_gives_one_request_and_one_run(
+    client: AsyncClient, monkeypatch, fake: FakeGitHub
+):
+    await good_run(monkeypatch, fake)
+    await _deliver(client, planktonic_push(), "11111111-0000-4000-8000-000000000002")
+    await _deliver(client, planktonic_push(), "11111111-0000-4000-8000-000000000003")
+    assert await _drain(LATER) == 2
+    assert await seqs() == (1, 0)
+    outcomes = await run_due(LATER, only_schema=True, monkeypatch=monkeypatch)
+    assert [o.period_key for o in outcomes] == ["r:1"]
+    assert fake.routes() == ["commits"]
+    again = await run_due(LATER + timedelta(minutes=1), only_schema=True, monkeypatch=monkeypatch)
+    assert again == []
+
+
+async def test_a_request_the_nightly_run_already_handled_makes_no_call(
+    monkeypatch, fake: FakeGitHub
+):
+    """The nightly period and a pending request due in one tick: one GitHub check, not two."""
+    await request_refresh(NOW)
+    outcomes = await run_due(only_schema=True, monkeypatch=monkeypatch)
+    assert [(o.period_key, o.status) for o in outcomes] == [
+        ("n:2026-11-11", "done"),
+        ("r:1", "done"),
+    ]
+    assert fake.routes() == ["commits", "contents"]
+    assert await seqs() == (1, 1)
+
+
+# ── Settings: validated at start (D-15) ──────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("DB_SCHEMA_REPO", "planktonic"),
+        ("DB_SCHEMA_REPO", "owner/.."),
+        ("DB_SCHEMA_REPO", "https://github.com/owner/repo"),
+        ("DB_SCHEMA_PATH", "/apps/schema.prisma"),
+        ("DB_SCHEMA_PATH", "apps/../schema.prisma"),
+        ("DB_SCHEMA_PATH", "apps//schema.prisma"),
+        ("DB_SCHEMA_PATH", "apps/schema prisma"),
+        ("DB_SCHEMA_PATH", "a" * 256),
+        ("DB_SCHEMA_BRANCH", "feat/../x"),
+        ("DB_SCHEMA_BRANCH", "ma\nin"),
+        ("DB_SCHEMA_BRANCH", "x\x00y"),
+        ("DB_SCHEMA_BRANCH", "b" * 256),
+        ("DB_SCHEMA_BRANCH", "/main"),
+    ],
+)
+def test_bad_db_schema_settings_stop_the_start(key: str, value: str):
+    with pytest.raises(ValidationError) as info:
+        Settings(**{key: value})
+    assert key in str(info.value)
+
+
+def test_good_db_schema_settings_and_the_off_switch():
+    on = Settings(DB_SCHEMA_REPO=" ulbi-project-group-12/planktonic ", DB_SCHEMA_BRANCH="feat/x")
+    assert (on.DB_SCHEMA_REPO, on.DB_SCHEMA_BRANCH) == (
+        "ulbi-project-group-12/planktonic",
+        "feat/x",
+    )
+    assert on.DB_SCHEMA_PATH == "apps/api/prisma/schema.prisma"
+    assert Settings(DB_SCHEMA_REPO="").DB_SCHEMA_REPO == ""
+    with pytest.raises(ValidationError):
+        Settings(DB_SCHEMA_REPO="o/r", DB_SCHEMA_PATH="")
+    assert Settings(DB_SCHEMA_REPO="", DB_SCHEMA_PATH="").DB_SCHEMA_PATH == ""

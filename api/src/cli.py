@@ -1,6 +1,7 @@
 """Admin CLI: `python -m src.cli create-user | reset-password | login-link | set-role |
 create-api-token | revoke-api-token | github-reconcile | docs-sync | import-roadmap | import-tz |
-telegram-test | meetings-doc-note | backfill-dependencies | db-schema-preview | seed`.
+telegram-test | meetings-doc-note | backfill-dependencies | db-schema-preview | db-schema-refresh |
+seed`.
 
 The operator (shell access on the box) acts as `SYSTEM`, which passes the lead checks in
 `user_service`. Passwords are never taken on the command line, where they would land in shell
@@ -66,6 +67,13 @@ no database session and refuses `--apply` and `--as`.
 (`core/schema_doc`) for a local `schema.prisma`, titled "Database schema (local file)". It opens
 no database session and makes no network call; a file over 512 KB (checked before decoding) or one
 that is not UTF-8 text exits 1 with one line and prints no Markdown.
+
+`db-schema-refresh` (Phase 11, D-17) runs one check of the generated page `generated/db-schema`
+now, the worker's `db_schema_refresh` work without a `scheduled_runs` claim: anonymously without
+`GITHUB_TOKEN`, with it when set. It prints `updated` or `unchanged`, or `failed: <code>` and exits
+1; with `DB_SCHEMA_REPO` empty it is off and exits 1. `--file <path>` writes the page from a local
+`schema.prisma` instead (development and UAT; refused when `ENVIRONMENT=production`), with the
+same 512 KB and UTF-8 checks as `db-schema-preview`.
 """
 
 from __future__ import annotations
@@ -97,6 +105,7 @@ from .core.ticket_keys import parse_ticket_ref
 from .integrations.github_client import GitHubClient, GitHubError
 from .models import ApiToken, Ticket, User
 from .services import (
+    db_schema_service,
     docs_service,
     meeting_service,
     roadmap_service,
@@ -422,32 +431,96 @@ def docs_sync() -> None:
     )
 
 
+def _read_schema_file(file: Path, command: str) -> str:
+    """A local `schema.prisma` as text: at most 512 KB (checked before decoding), UTF-8. A
+    missing, unreadable, too large or non-UTF-8 file prints one stderr line and exits 1."""
+    name = file.name
+    try:
+        with file.open("rb") as fh:
+            raw = fh.read(prisma_schema.MAX_SCHEMA_BYTES + 1)
+    except FileNotFoundError:
+        typer.echo(f"{command}: {name} not found", err=True)
+        raise typer.Exit(1) from None
+    except OSError:
+        typer.echo(f"{command}: {name} cannot be read", err=True)
+        raise typer.Exit(1) from None
+    if len(raw) > prisma_schema.MAX_SCHEMA_BYTES:
+        typer.echo(f"{command}: {name} is too large (over 512 KB)", err=True)
+        raise typer.Exit(1)
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        typer.echo(f"{command}: {name} is not UTF-8 text", err=True)
+        raise typer.Exit(1) from None
+
+
 @app.command("db-schema-preview")
 def db_schema_preview(
     file: Path = typer.Option(..., "--file", help="A local schema.prisma"),
 ) -> None:
     """Print the generated database schema page for a local `schema.prisma` (no database, no
     network). A file over 512 KB or one that is not UTF-8 text exits 1 with one line."""
-    name = file.name
-    try:
-        with file.open("rb") as fh:
-            raw = fh.read(prisma_schema.MAX_SCHEMA_BYTES + 1)
-    except FileNotFoundError:
-        typer.echo(f"db-schema-preview: {name} not found", err=True)
-        raise typer.Exit(1) from None
-    except OSError:
-        typer.echo(f"db-schema-preview: {name} cannot be read", err=True)
-        raise typer.Exit(1) from None
-    if len(raw) > prisma_schema.MAX_SCHEMA_BYTES:
-        typer.echo(f"db-schema-preview: {name} is too large (over 512 KB)", err=True)
+    text = _read_schema_file(file, "db-schema-preview")
+    source = schema_doc.SourceInfo(None, file.name, None, None)
+    typer.echo(schema_doc.render(prisma_schema.parse(text), source=source), nl=False)
+
+
+def _public_github_client():
+    """The anonymous-or-token client for the schema read (tests swap in a MockTransport)."""
+    return GitHubClient.public(settings)
+
+
+async def _db_schema_refresh() -> str:
+    """One check now, no claim: `updated` or `unchanged`; raises `DbSchemaRefreshError`."""
+    async with _public_github_client() as gh:
+        result = await runners.refresh_db_schema(SessionLocal, client=gh, now=datetime.now(UTC))
+    return result.outcome
+
+
+async def _db_schema_apply_file(body_md: str, title: str) -> str:
+    async with SessionLocal() as db:
+        outcome = await db_schema_service.apply_local_file(
+            db, body_md=body_md, title=title, now=datetime.now(UTC)
+        )
+        await db.commit()
+    return outcome
+
+
+@app.command("db-schema-refresh")
+def db_schema_refresh(
+    file: Path | None = typer.Option(
+        None, "--file", help="Write the page from a local schema.prisma (development only)"
+    ),
+) -> None:
+    """Refresh the generated database schema page now (one GitHub check, no claim), or write it
+    from a local file with --file (refused in production)."""
+    if file is not None:
+        # Checked before any DB access: the box's page comes only from the repository (T-11-25).
+        if settings.ENVIRONMENT == "production":
+            typer.echo(
+                "db-schema-refresh: --file refuses to run in production (ENVIRONMENT=production)",
+                err=True,
+            )
+            raise typer.Exit(1)
+        text = _read_schema_file(file, "db-schema-refresh")
+        source = schema_doc.SourceInfo(None, file.name, None, None)
+        body = schema_doc.render(prisma_schema.parse(text), source=source)
+        title = schema_doc.page_title(settings.DB_SCHEMA_REPO or None)
+        try:
+            outcome = asyncio.run(_db_schema_apply_file(body, title))
+        except AppError as e:
+            raise _fail(e) from None
+        typer.echo(f"db-schema-refresh: {outcome} from {file.name}")
+        return
+    if not db_schema_service.enabled():
+        typer.echo("db-schema-refresh: off (DB_SCHEMA_REPO is empty)", err=True)
         raise typer.Exit(1)
     try:
-        text = raw.decode("utf-8")
-    except UnicodeDecodeError:
-        typer.echo(f"db-schema-preview: {name} is not UTF-8 text", err=True)
+        outcome = asyncio.run(_db_schema_refresh())
+    except db_schema_service.DbSchemaRefreshError as e:
+        typer.echo(f"db-schema-refresh: failed: {e.code}", err=True)
         raise typer.Exit(1) from None
-    source = schema_doc.SourceInfo(None, name, None, None)
-    typer.echo(schema_doc.render(prisma_schema.parse(text), source=source), nl=False)
+    typer.echo(f"db-schema-refresh: {outcome}")
 
 
 _IMPORT_PROBLEMS_SHOWN = 10

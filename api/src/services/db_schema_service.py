@@ -27,7 +27,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from sqlalchemy import select
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -36,7 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..core import schema_doc
 from ..core.config import settings
 from ..models import DbSchemaState, DocPage
-from . import docs_service
+from . import docs_service, github_parser
 
 PAGE_PATH = "generated/db-schema"
 JOB_NAME = "db_schema_refresh"
@@ -210,3 +210,45 @@ async def record_error(db: AsyncSession, *, plan: CheckPlan, code: str, now: dat
     st.error = code
     _handled(st, plan)
     await db.flush()
+
+
+async def note_push(db: AsyncSession, payload: dict[str, Any], *, now: datetime) -> bool:
+    """A stored `push` delivery, in the inbox transaction: ask for a refresh when it went to
+    `DB_SCHEMA_REPO` (case-insensitive) on `DB_SCHEMA_BRANCH` (or the payload's default branch)
+    and `push_touches` says `yes` or `unknown`. Payload fields are only compared with the
+    settings, never used to build a request. No network. True when a request was added."""
+    if not enabled():
+        return False
+    repo = payload.get("repository")
+    repo = repo if isinstance(repo, dict) else {}
+    full_name = repo.get("full_name")
+    if not isinstance(full_name, str) or full_name.casefold() != settings.DB_SCHEMA_REPO.casefold():
+        return False
+    branch = settings.DB_SCHEMA_BRANCH or repo.get("default_branch")
+    if not isinstance(branch, str) or not branch or payload.get("ref") != f"refs/heads/{branch}":
+        return False
+    if github_parser.push_touches(payload, path=settings.DB_SCHEMA_PATH) == "no":
+        return False
+    return await bump(db, now=now)
+
+
+async def apply_local_file(db: AsyncSession, *, body_md: str, title: str, now: datetime) -> Outcome:
+    """The dev CLI's `db-schema-refresh --file`: write the page from a local file (no commit) and
+    record it with `source_key = "file"` and no commit or generator facts, so the next real check
+    always refetches. Only flushes."""
+    written = await docs_service.write_generated_page(
+        db, path=PAGE_PATH, title=title, body_md=body_md, source_ref=None, now=now
+    )
+    outcome: Outcome = "unchanged" if written == "unchanged" else "updated"
+    st = await state(db)
+    st.checked_at = now
+    st.ok_at = now
+    st.outcome = outcome
+    st.error = None
+    st.source_key = "file"
+    st.commit_sha = None
+    st.commit_at = None
+    st.blob_sha = None
+    st.generator_version = None
+    await db.flush()
+    return outcome

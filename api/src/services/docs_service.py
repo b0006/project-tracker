@@ -386,13 +386,13 @@ async def write_generated_page(
     path: str,
     title: str,
     body_md: str,
-    source_ref: str,
+    source_ref: str | None,
     now: datetime,
 ) -> Literal["created", "updated", "unchanged"]:
     """The one writer of generated pages (the worker's schema refresh and the dev CLI call it).
 
     Creates the page (source `generated`, visibility `team`, kind `page`, no author, version 1
-    with `source_ref`, e.g. the commit sha) or appends a version only when the title or the body
+    with `source_ref`, e.g. the commit sha, or None for the dev CLI's local file) or appends a version only when the title or the body
     changed; an archived generated page is unarchived (one revision bump). The sections are
     rebuilt through `_rebuild_sections` on every write; an equal title and body write nothing
     (`unchanged`). A path outside `generated/` is a programming error (ValueError); a team or repo
@@ -409,7 +409,7 @@ async def write_generated_page(
             "doc_too_long", f"A generated page body is at most {GENERATED_BODY_MAX:,} characters."
         )
     title = title[:TITLE_MAX]
-    source_ref = source_ref[:64]
+    source_ref = source_ref[:64] if source_ref else None
     page = (await db.execute(select(DocPage).where(DocPage.path == path))).scalar_one_or_none()
     if page is not None and page.source != GENERATED_SOURCE:
         raise ConflictError("doc_path_taken", "A page already has this path.")

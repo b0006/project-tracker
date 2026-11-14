@@ -297,6 +297,14 @@ async def _run_db_schema(
     now: datetime,
     stop: asyncio.Event | None = None,
 ) -> None:
+    if period_key.startswith("r:"):
+        # A request an earlier run already handled (the nightly period of the same tick, or a
+        # run between two ticks) needs no GitHub call: the page is as fresh as it gets.
+        async with session_factory() as db:
+            handled = (await db_schema_service.state(db)).handled_seq
+            await db.commit()
+        if handled >= int(period_key.removeprefix("r:")):
+            return
     await jobs.db_schema_refresh(session_factory, client=client, now=now, stop=stop)
 
 

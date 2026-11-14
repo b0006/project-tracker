@@ -109,7 +109,8 @@ def _expected_paths(root: Path) -> set[str]:
 
 
 def test_docs_sync_is_the_last_registered_db_job():
-    assert list(scheduler.JOBS)[-1] == "docs_sync"
+    # Network jobs may follow it (Phase 11's db_schema_refresh, which reads its page's root).
+    assert [name for name, job in scheduler.JOBS.items() if job.kind == "db"][-1] == "docs_sync"
     job = scheduler.JOBS["docs_sync"]
     assert (job.kind, job.needs) == ("db", None)
 
