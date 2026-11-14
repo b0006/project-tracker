@@ -200,7 +200,7 @@ class DbSchemaStatus(BaseModel):
     and `branch` are the configured public names (null while off; `branch` null = the
     repository's default branch); `page_path` is the Docs page it writes. `pending` is a check
     asked for (by a push or a Resync) that the worker has not run yet; `requested_at` is the last
-    request. The last check: `checked_at`, `outcome` and, for `error`, one of eight codes; the
+    request. The last check: `checked_at`, `outcome` and, for `error`, one of nine codes; the
     commit of the last good check (`commit_sha`, `commit_at`) and its time (`ok_at`). Never a
     token, a URL or GitHub's text."""
 
@@ -222,6 +222,7 @@ class DbSchemaStatus(BaseModel):
             "github_token_rejected",
             "github_unavailable",
             "page_path_taken",
+            "schema_page_too_long",
             "internal_error",
         ]
         | None

@@ -1929,6 +1929,7 @@ export type DbSchemaStatus = {
         | "github_token_rejected"
         | "github_unavailable"
         | "page_path_taken"
+        | "schema_page_too_long"
         | "internal_error"
       )
     | null;

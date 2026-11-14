@@ -334,6 +334,7 @@ It prints the outcome or the code only, never the token, a URL or GitHub's text.
 | `github_token_rejected` | GitHub refused `GITHUB_TOKEN` (401) or refused access (403) | Rotate the token ("Optional `GITHUB_TOKEN`" above), or remove the line to read anonymously; anonymous and still 403: check the repository is still public. |
 | `github_unavailable` | GitHub answered 5xx, timed out or could not be reached | Nothing; the next push, the nightly check or a Resync tries again. |
 | `page_path_taken` | A team or repo page already sits at `generated/db-schema` | Should not happen (the root is reserved); look at the page in Docs and tell the maintainer. The generator never overwrites it. |
+| `schema_page_too_long` | The file is under 512 KB, but the page generated from it is over 1,000,000 characters (long doc comments, many `&` and `<`) | Nothing on the box; the page keeps its last version. Tell the maintainer: the generator's output would need trimming. |
 | `internal_error` | The check failed with no code of its own (a locked database, a bug in the generator) | Read the worker log's traceback for `db_schema_refresh`. The request is spent, so a push or a Resync asks again; tell the maintainer if it repeats. |
 
 ## Email

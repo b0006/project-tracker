@@ -55,6 +55,8 @@ ERROR_CODES = (
     "github_token_rejected",
     "github_unavailable",
     "page_path_taken",
+    # The file is under 512 KB but its page is over `docs_service.GENERATED_BODY_MAX` (IN-02).
+    "schema_page_too_long",
     # A failure with no code of its own (a lock, a bug): recorded so the request is spent (WR-01).
     "internal_error",
 )

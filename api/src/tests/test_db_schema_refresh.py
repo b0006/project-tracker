@@ -27,7 +27,7 @@ from src.core.db import SessionLocal
 from src.core.errors import ConflictError, ForbiddenError, RateLimitedError
 from src.core.schema_doc import GENERATOR_VERSION
 from src.models import DbSchemaState, DocPage, DocPageVersion, ScheduledRun
-from src.services import db_schema_service
+from src.services import db_schema_service, docs_service
 from src.worker import inbox, scheduler
 
 from .db_schema_helpers import (
@@ -281,6 +281,28 @@ async def test_a_failure_keeps_the_last_good_page_and_records_the_code(
     run = (await schema_runs())[-1]
     assert (run.period_key, run.status) == ("r:1", "failed")
     assert run.error == f"DbSchemaRefreshError: {code}"
+
+
+async def test_a_page_over_the_page_cap_is_its_own_code_not_the_file_cap(
+    monkeypatch, fake: FakeGitHub
+):
+    """Review IN-02: a small file whose page renders over `GENERATED_BODY_MAX` is
+    `schema_page_too_long`, never `schema_too_large` (the 512 KB file cap)."""
+    before = await good_run(monkeypatch, fake)
+    fake.commit(SHA2)
+    monkeypatch.setattr(
+        schema_doc, "render", lambda *_a, **_k: "x" * (docs_service.GENERATED_BODY_MAX + 1)
+    )
+    await request_refresh(LATER)
+    outcomes = await run_due(LATER, only_schema=True, monkeypatch=monkeypatch)
+    assert [(o.period_key, o.status) for o in outcomes] == [("r:1", "failed")]
+    assert await page_facts() == before
+    st = await schema_state()
+    assert st is not None
+    assert (st.outcome, st.error) == ("error", "schema_page_too_long")
+    assert st.handled_seq == st.request_seq == 1
+    run = (await schema_runs())[-1]
+    assert run.error == "DbSchemaRefreshError: schema_page_too_long"
 
 
 async def test_an_uncoded_failure_is_internal_error_and_spends_the_request(

@@ -736,7 +736,9 @@ def _db_schema_code(exc: BaseException) -> str | None:
     if isinstance(exc, ConflictError) and exc.code == "doc_path_taken":
         return "page_path_taken"
     if isinstance(exc, UnprocessableError) and exc.code == "doc_too_long":
-        return "schema_too_large"
+        # The file passed the 512 KB cap, but the page it renders to is over the page cap
+        # (review IN-02): its own code, so the lead is not told the file is too big.
+        return "schema_page_too_long"
     return None
 
 
