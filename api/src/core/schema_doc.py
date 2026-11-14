@@ -44,6 +44,8 @@ _KEY_NAMES = frozenset({"pk", "fk", "uk"})
 _LINE_BREAKS = re.compile(r"[\r\n\v\f\x1c-\x1e\x85\u2028\u2029]")
 _CONTROLS = re.compile(r"[\x00-\x08\x0e-\x1b\x7f]")
 _BACKTICKS = re.compile(r"`+")
+# One to nine digits and `.` or `)`, then a space or the end, open an ordered list (CommonMark).
+_LIST_NUMBER = re.compile(r"^(\d{1,9})([.)])(?=[ \t]|$)")
 
 _SOFT_NOTE = (
     "The diagram shows entities and relationships only: with every field it would be too long "
@@ -86,11 +88,12 @@ def md_cell(text: str | None) -> str:
 
 def md_paragraph(text: str) -> str:
     """Plain text safe as a one-line paragraph: `md_cell`, plus a backslash before a leading
-    punctuation character so it can never start a heading, a list, a quote or a fence."""
+    punctuation character, or before the `.` or `)` after a leading number (`1. Primary`, review
+    IN-04), so it can never start a heading, a list, a quote or a fence."""
     out = md_cell(text)
     if out and out[0].isascii() and not out[0].isalnum() and not out[0].isspace():
         out = "\\" + out
-    return out
+    return _LIST_NUMBER.sub(r"\1\\\2", out, count=1)
 
 
 def code_span(text: str) -> str:

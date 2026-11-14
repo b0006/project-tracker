@@ -18,7 +18,14 @@ import pytest
 
 from src.core import doc_outline, schema_doc
 from src.core.prisma_schema import Schema, parse
-from src.core.schema_doc import SourceInfo, er_diagram, page_title, relationships, render
+from src.core.schema_doc import (
+    SourceInfo,
+    er_diagram,
+    md_paragraph,
+    page_title,
+    relationships,
+    render,
+)
 
 GOLDEN_UPDATE = os.environ.get("UPDATE_SCHEMA_GOLDEN") == "1"
 
@@ -220,6 +227,25 @@ def test_doc_comments_are_escaped_in_cells_and_paragraphs():
     # The doc never became a heading: the page's headings are the generator's own.
     texts = [h.text for h in doc_outline.outline(page)]
     assert texts == [page_title(SOURCE.repo), "Diagram", "Models", "A"]
+
+
+@pytest.mark.parametrize(
+    ("doc", "paragraph"),
+    [
+        ("1. Primary account", "1\\. Primary account"),
+        ("2) Second", "2\\) Second"),
+        ("10. Tenth", "10\\. Tenth"),
+        ("2026 was the year", "2026 was the year"),
+        ("3.5 kg", "3.5 kg"),
+        ("7.", "7\\."),
+        ("v1. not a list", "v1. not a list"),
+    ],
+)
+def test_a_leading_number_never_starts_an_ordered_list(doc: str, paragraph: str):
+    """Review IN-04: `/// 1. Primary account` is a paragraph, not an `<ol>`."""
+    assert md_paragraph(doc) == paragraph
+    page = render(parse(f"/// {doc}\nmodel A {{\n  id Int @id\n}}\n"), source=SOURCE)
+    assert f"\n{paragraph}\n" in page
 
 
 def test_a_default_holding_backticks_gets_a_longer_fence():
