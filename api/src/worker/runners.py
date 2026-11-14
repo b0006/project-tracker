@@ -52,7 +52,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ..core import prisma_schema, schema_doc
+from ..core.errors import ConflictError, UnprocessableError
 from ..integrations.github_client import (
+    FileRefused,
     GitHubClient,
     GitHubError,
     GitHubForbidden,
@@ -718,6 +720,26 @@ class DbSchemaResult:
     commit_sha: str
 
 
+def _db_schema_code(exc: BaseException) -> str | None:
+    """The `db_schema_service.ERROR_CODES` code of a failed check, or None for an unexpected
+    exception (a bug: it propagates as it is)."""
+    if isinstance(exc, db_schema_service.DbSchemaRefreshError | FileRefused):
+        return exc.code
+    if isinstance(exc, GitHubNotFound):
+        return "schema_not_found"
+    if isinstance(exc, GitHubRateLimited):
+        return "github_rate_limited"
+    if isinstance(exc, GitHubTokenRejected | GitHubForbidden):
+        return "github_token_rejected"
+    if isinstance(exc, GitHubError | InvalidRepoError):
+        return "github_unavailable"
+    if isinstance(exc, ConflictError) and exc.code == "doc_path_taken":
+        return "page_path_taken"
+    if isinstance(exc, UnprocessableError) and exc.code == "doc_too_long":
+        return "schema_too_large"
+    return None
+
+
 async def refresh_db_schema(
     session_factory: SessionFactory,
     *,
@@ -726,10 +748,38 @@ async def refresh_db_schema(
     stop: asyncio.Event | None = None,
 ) -> DbSchemaResult:
     """One check of the schema page. Read, then GitHub with no session open, then one short write
-    (RESEARCH Pattern 8)."""
+    (RESEARCH Pattern 8).
+
+    A failure never touches the page: a fresh short session records the code in
+    `db_schema_state` (`record_error`), one warning line names the code, and
+    `DbSchemaRefreshError(code)` is raised (its text is the code only), so the scheduled run is
+    `failed` without any GitHub text, URL or token. `Interrupted` (SIGTERM) propagates as is."""
     async with session_factory() as db:
         plan = await db_schema_service.begin_check(db)
         await db.commit()
+    try:
+        return await _check_db_schema(session_factory, plan, client=client, now=now, stop=stop)
+    except Interrupted:
+        raise
+    except Exception as exc:
+        code = _db_schema_code(exc)
+        if code is None:
+            raise
+    async with session_factory() as db:
+        await db_schema_service.record_error(db, plan=plan, code=code, now=now)
+        await db.commit()
+    log.warning("db schema check failed: %s", code)
+    raise db_schema_service.DbSchemaRefreshError(code)
+
+
+async def _check_db_schema(
+    session_factory: SessionFactory,
+    plan: db_schema_service.CheckPlan,
+    *,
+    client: GitHubClient,
+    now: datetime,
+    stop: asyncio.Event | None,
+) -> DbSchemaResult:
     commit = await _until_stopped(
         client.latest_commit_for_path(plan.repo, plan.path, ref=plan.branch), stop
     )
@@ -749,14 +799,18 @@ async def refresh_db_schema(
         body = schema_doc.render(prisma_schema.parse(file.text), source=source)
     _check_stop(stop)
     async with session_factory() as db:
-        outcome = await db_schema_service.finish_check(
-            db,
-            plan=plan,
-            now=now,
-            commit_sha=commit.sha,
-            commit_at=commit.committed_at,
-            blob_sha=blob,
-            body_md=body,
-        )
-        await db.commit()
+        try:
+            outcome = await db_schema_service.finish_check(
+                db,
+                plan=plan,
+                now=now,
+                commit_sha=commit.sha,
+                commit_at=commit.committed_at,
+                blob_sha=blob,
+                body_md=body,
+            )
+            await db.commit()
+        except BaseException:
+            await db.rollback()
+            raise
     return DbSchemaResult(outcome=outcome, commit_sha=commit.sha)
