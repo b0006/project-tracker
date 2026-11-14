@@ -14,8 +14,12 @@ passes (`TELEGRAM_TEXT_BUDGET`); a cut never splits a surrogate pair.
 
 The inputs are plain frozen dataclasses built by `telegram_query_service`, never ORM rows.
 
+- `size_of(labels)`: a ticket's size, the first known `size:*` label (the UI's rule).
 - `render_cards(views, notes=..., budget=...)`: the `/t` answer, one card per ticket separated by
-  a blank line, then the note lines.
+  a blank line, then the note lines (a not-found key, the "up to 3" note). A card: the key and
+  title; status, area and size; the assignees; phase and week (with the carry count); readiness
+  (none for a closed ticket); how many open tickets it blocks; the PR; the stuck mark; the link.
+  Never the body or the comments (D-10).
 - `fit_lines(lines, budget)`: lines joined with newlines, within the budget.
 """
 
@@ -33,6 +37,20 @@ LIST_CAP = 15
 CARD_TITLE_MAX = 200
 
 DOT = " · "
+READY_MARK = "\N{CHECK MARK}"
+WAITING_MARK = "\N{BALLOT X}"
+STUCK_MARK = "\N{WARNING SIGN}"
+TIMES = "\N{MULTIPLICATION SIGN}"
+
+USAGE_T = "Usage: /t UL-123 (up to 3 tickets, e.g. /t UL-12 UL-15)"
+MORE_REFS = "Up to 3 tickets at a time."
+
+REVIEW_WORDS = {
+    "review_required": "review needed",
+    "approved": "approved",
+    "changes_requested": "changes requested",
+}
+CI_WORDS = {"pending": "CI running", "success": "CI passing", "failure": "CI failing"}
 # What `safe` puts in place of `@` and of a word-leading `/` (D-24).
 FULLWIDTH_AT = "\N{FULLWIDTH COMMERCIAL AT}"
 FULLWIDTH_SLASH = "\N{FULLWIDTH SOLIDUS}"
@@ -53,9 +71,38 @@ def safe(text: str) -> str:
     return " ".join(text.split())
 
 
+# Mirrors `ui/src/shared/lib/tickets/difficulty.ts` (`DIFFICULTIES`, `difficultyOf`): keep both
+# in sync.
+SIZES = ("XS", "S", "M", "L", "XL")
+SIZE_PREFIX = "size:"
+
+
+def size_of(labels: list[str] | tuple[str, ...]) -> str | None:
+    """The first known `size:*` label, case-insensitive; None when the ticket has none. As in
+    `difficulty.ts`: the first five characters compared lower-cased with `size:`, then the rest
+    trimmed and upper-cased."""
+    for label in labels:
+        if label[: len(SIZE_PREFIX)].lower() != SIZE_PREFIX:
+            continue
+        size = label[len(SIZE_PREFIX) :].strip().upper()
+        if size in SIZES:
+            return size
+    return None
+
+
+@dataclass(frozen=True)
+class PrLine:
+    """A ticket's PR summary (`github_service.pr_summaries`)."""
+
+    state: str
+    review: str
+    ci: str
+    count: int = 1
+
+
 @dataclass(frozen=True)
 class CardView:
-    """The facts of one ticket card."""
+    """The facts of one ticket card. `waiting` holds the key and status of each open need."""
 
     key: str
     title: str
@@ -63,15 +110,86 @@ class CardView:
     area: str
     assignees: tuple[str, ...]
     link: str
+    size: str | None = None
+    phase_num: str | None = None
+    week_key: str | None = None
+    carry_count: int = 0
+    closed: bool = False
+    ready: bool = True
+    waiting: tuple[tuple[str, str], ...] = ()
+    blocks_open: int = 0
+    pr: PrLine | None = None
+    stuck_days: int | None = None
+    stuck_blocker: bool = False
+
+
+def not_found(key: str) -> str:
+    return f"{key}: not found"
+
+
+def _plural(n: int, word: str) -> str:
+    return f"{n} {word}" if n == 1 else f"{n} {word}s"
+
+
+def _place_line(view: CardView) -> str | None:
+    parts = []
+    if view.phase_num is not None:
+        parts.append(f"Phase {view.phase_num}")
+    if view.week_key is not None:
+        week = f"Week {view.week_key}"
+        if view.carry_count > 0:
+            week += f" (carried {TIMES}{view.carry_count})"
+        parts.append(week)
+    return DOT.join(parts) or None
+
+
+def _readiness_line(view: CardView) -> str | None:
+    if view.closed:
+        return None
+    if view.ready or not view.waiting:
+        return f"{READY_MARK} Ready"
+    needs = ", ".join(f"{key} ({status})" for key, status in view.waiting)
+    return f"{WAITING_MARK} Waiting for {needs}"
+
+
+def _pr_line(pr: PrLine) -> str:
+    parts = [pr.state]
+    if pr.review in REVIEW_WORDS:
+        parts.append(REVIEW_WORDS[pr.review])
+    if pr.ci in CI_WORDS:
+        parts.append(CI_WORDS[pr.ci])
+    line = "PR: " + DOT.join(parts)
+    if pr.count > 1:
+        line += f" (+{pr.count - 1} more)"
+    return line
+
+
+def _stuck_line(view: CardView) -> str | None:
+    if view.stuck_days is None and not view.stuck_blocker:
+        return None
+    head = f"{STUCK_MARK} Stuck"
+    if view.stuck_days is not None:
+        head += " " + _plural(view.stuck_days, "day")
+    if view.stuck_blocker:
+        head += DOT + "named in a daily blocker"
+    return head
 
 
 def _card_lines(view: CardView) -> list[str]:
-    lines = [
-        f"{view.key}{DOT}{cut_words(safe(view.title), CARD_TITLE_MAX)}",
-        f"{view.status}{DOT}{view.area}",
-    ]
+    head = f"{view.status}{DOT}{view.area}"
+    if view.size is not None:
+        head += f"{DOT}size {view.size}"
+    lines = [f"{view.key}{DOT}{cut_words(safe(view.title), CARD_TITLE_MAX)}", head]
     names = [safe(name) for name in view.assignees]
     lines.append(f"Assignees: {', '.join(names)}" if names else "Unassigned")
+    optional = [
+        _place_line(view),
+        _readiness_line(view),
+        f"Blocks {_plural(view.blocks_open, 'open ticket')}" if view.blocks_open > 0 else None,
+        _pr_line(view.pr) if view.pr is not None else None,
+        _stuck_line(view),
+    ]
+    lines.extend(line for line in optional if line is not None)
     lines.append(view.link)
     return lines
 

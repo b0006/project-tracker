@@ -28,10 +28,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.bot_commands import parse_refs
 from ..core.config import settings
+from ..core.enums import CLOSED_STATUSES
 from ..core.ticket_keys import format_ticket_key
 from ..integrations import telegram_cards
 from ..models import Ticket, User
-from . import team_query_service, telegram_service
+from ..schemas.github import PrSummary
+from . import (
+    cycle_service,
+    dependency_service,
+    github_service,
+    roadmap_service,
+    team_query_service,
+    telegram_service,
+)
 from .telegram_service import QueryIntent
 
 
@@ -100,17 +109,33 @@ def _sorted_names(ticket: Ticket) -> tuple[str, ...]:
 
 
 async def _ticket_card(db: AsyncSession, intent: QueryIntent, batch: Batch) -> str | None:
-    """`/t UL-12 [UL-13 [UL-14]]` (D-10)."""
+    """`/t UL-12 [UL-13 [UL-14]]` (D-10): one card per found ticket, from the read models the
+    ticket page uses; a missing ticket is a "not found" line, a malformed ref or none at all the
+    usage line. Never the body or the comments."""
     refs = parse_refs(intent.args)
-    tickets = {
-        t.id: t for t in (await db.execute(select(Ticket).where(Ticket.id.in_(refs.ids)))).scalars()
-    }
-    views = []
+    if refs.malformed or not refs.ids:
+        return telegram_cards.USAGE_T
+    # The Team page's stuck list first: it runs `ensure_current`, so a week the worker has not
+    # closed yet is carried over before the cycle info is read (the answers' session ran it too).
+    stuck = {row.key: row for row in (await batch.team_status(db)).stuck}
+    found = list((await db.execute(select(Ticket).where(Ticket.id.in_(refs.ids)))).scalars())
+    tickets = {t.id: t for t in found}
+    cycles = await cycle_service.ticket_cycle_info(db, found)
+    prs = await github_service.pr_summaries(db, tickets)
+    phases = await roadmap_service.phase_index(db) if any(t.phase_id for t in found) else {}
+    views: list[telegram_cards.CardView] = []
+    notes: list[str] = []
     for ticket_id in refs.ids:
+        key = format_ticket_key(ticket_id)
         ticket = tickets.get(ticket_id)
         if ticket is None:
+            notes.append(telegram_cards.not_found(key))
             continue
-        key = format_ticket_key(ticket.id)
+        block = await dependency_service.ticket_block(db, ticket_id)
+        cycle = cycles.get(ticket_id)
+        phase = phases.get(ticket.phase_id) if ticket.phase_id is not None else None
+        pr = prs.get(ticket_id)
+        row = stuck.get(key)
         views.append(
             telegram_cards.CardView(
                 key=key,
@@ -119,9 +144,30 @@ async def _ticket_card(db: AsyncSession, intent: QueryIntent, batch: Batch) -> s
                 area=ticket.area,
                 assignees=_sorted_names(ticket),
                 link=f"{batch.base_url}/tickets/{key}",
+                size=telegram_cards.size_of(ticket.label_list),
+                phase_num=phase.num if phase is not None else None,
+                week_key=cycle.cycle_key if cycle is not None else None,
+                carry_count=cycle.carry_count if cycle is not None else 0,
+                closed=ticket.status in CLOSED_STATUSES,
+                ready=block.ready,
+                waiting=tuple((n.key, n.status) for n in block.needs if not n.closed),
+                blocks_open=sum(1 for b in block.blocks if not b.closed),
+                pr=_pr_line(pr),
+                stuck_days=row.stuck_days if row is not None and "age" in row.reasons else None,
+                stuck_blocker=row is not None and "daily_blocker" in row.reasons,
             )
         )
-    return telegram_cards.render_cards(views, budget=settings.TELEGRAM_TEXT_BUDGET)
+    if refs.more:
+        notes.append(telegram_cards.MORE_REFS)
+    return telegram_cards.render_cards(
+        views, notes=tuple(notes), budget=settings.TELEGRAM_TEXT_BUDGET
+    )
+
+
+def _pr_line(pr: PrSummary | None) -> telegram_cards.PrLine | None:
+    if pr is None:
+        return None
+    return telegram_cards.PrLine(state=pr.state, review=pr.review, ci=pr.ci, count=pr.count)
 
 
 HANDLERS: dict[str, Handler] = {

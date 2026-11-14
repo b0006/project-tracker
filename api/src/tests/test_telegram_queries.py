@@ -1,0 +1,264 @@
+"""The `/t` answer at the service level (Phase 10, BOTQ-03; D-09, D-10, D-24): the card is built
+from the read models the ticket page uses (cycle info, dependencies, PR summary, phase, stuck),
+up to three tickets with "not found" and "up to 3" notes, the usage line for a malformed ref, and
+no people-written text that pings or turns into a command.
+
+Tickets are seeded through `ticket_service` inside a frozen clock; `telegram_query_service.answer`
+runs on a hand-built `QueryIntent`. No Bot API is involved.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import Any
+
+from httpx import AsyncClient
+
+from src.core.config import settings
+from src.core.db import SessionLocal
+from src.models import Ticket, TicketGitLink, User
+from src.services import (
+    cycle_service,
+    roadmap_service,
+    team_query_service,
+    telegram_query_service,
+    ticket_service,
+)
+from src.services.telegram_service import QueryIntent
+
+from .telegram_query_helpers import NOW, TEAM_CHAT
+from .test_reports import _travel
+
+AT = "\N{FULLWIDTH COMMERCIAL AT}"
+TIMES = "\N{MULTIPLICATION SIGN}"
+LAST_WEEK = datetime(2026, 11, 5, 9, tzinfo=UTC)  # Thursday of 2026-W45
+USAGE = "Usage: /t UL-123 (up to 3 tickets, e.g. /t UL-12 UL-15)"
+
+
+def _key(ticket_id: int) -> str:
+    return f"UL-{ticket_id}"
+
+
+def _link(ticket_id: int) -> str:
+    return f"{settings.PUBLIC_UI_URL.rstrip('/')}/tickets/{_key(ticket_id)}"
+
+
+async def _ticket(
+    actor: User,
+    title: str,
+    *,
+    at: datetime = NOW,
+    status: str = "TODO",
+    assignees: tuple[User, ...] = (),
+    labels: list[str] | None = None,
+    depends_on: list[int] | None = None,
+    phase_id: int | None = None,
+) -> int:
+    with _travel(at):
+        async with SessionLocal() as db:
+            t = await ticket_service.create_ticket(
+                db,
+                actor=actor,
+                title=title,
+                body_md="the body is never shown",
+                area="BACKEND",
+                status=status,
+                priority="MEDIUM",
+                type="TASK",
+                assignees=[u.id for u in assignees],
+                labels=labels or [],
+                due_date=None,
+                phase_id=phase_id,
+                depends_on=depends_on,
+            )
+            await db.commit()
+            return t.id
+
+
+async def _set_status(actor: User, ticket_id: int, status: str, *, at: datetime = NOW) -> None:
+    with _travel(at):
+        async with SessionLocal() as db:
+            t = await db.get(Ticket, ticket_id)
+            await ticket_service.update_ticket(db, actor=actor, ticket=t, patch={"status": status})
+            await db.commit()
+
+
+async def _phase(actor: User) -> int:
+    async with SessionLocal() as db:
+        phase = await roadmap_service.create_phase(
+            db, actor=actor, data={"num": "9", "title": "Bot — queries, cards", "area": "BACKEND"}
+        )
+        await db.commit()
+        return phase.id
+
+
+async def _pr(ticket_id: int, **fields: Any) -> None:
+    values: dict[str, Any] = {
+        "ticket_id": ticket_id,
+        "repo_full_name": "ulbi/tracker",
+        "kind": "pr",
+        "pr_number": 7,
+        "ref": "feat/pr-7",
+        "title": "PR 7",
+        "url": "https://github.com/ulbi/tracker/pull/7",
+        "state": "open",
+        "draft": False,
+        "base_ref": "main",
+        "default_branch": "main",
+        "drives": True,
+        "review_state": "review_required",
+        "ci_state": "success",
+        "gh_updated_at": NOW,
+        **fields,
+    }
+    async with SessionLocal() as db:
+        db.add(TicketGitLink(**values))
+        await db.commit()
+
+
+async def _ask(*args: str) -> str | None:
+    intent = QueryIntent(
+        chat_id=TEAM_CHAT,
+        thread_id=None,
+        reply_to=1,
+        scope="team",
+        asker=4242,
+        user_id=None,
+        command="t",
+        args=tuple(args),
+        raw=" ".join(args),
+    )
+    with _travel(NOW):
+        async with SessionLocal() as db:
+            await cycle_service.ensure_current(db, NOW)  # as the worker's answers' session
+            batch = await telegram_query_service.open_batch(db, now=NOW)
+            text = await telegram_query_service.answer(db, intent, batch=batch)
+            await db.commit()
+            return text
+
+
+async def _stuck_days(key: str) -> int:
+    with _travel(NOW):
+        async with SessionLocal() as db:
+            status = await team_query_service.team_status(db, now=NOW)
+            await db.commit()
+    (row,) = [r for r in status.stuck if r.key == key]
+    return row.stuck_days
+
+
+async def test_a_card_with_every_line(client: AsyncClient, lead: User, member: User, login):
+    phase_id = await _phase(lead)
+    review = await _ticket(lead, "Review me", at=LAST_WEEK, status="IN_REVIEW")
+    todo = await _ticket(lead, "Do me first", at=LAST_WEEK)
+    card = await _ticket(
+        lead,
+        "Bot   card\nfor tickets",
+        at=LAST_WEEK,
+        status="IN_PROGRESS",  # joins 2026-W45 and is carried into 2026-W46 at NOW
+        assignees=(member, lead),
+        labels=["spec:bot", "size:m"],
+        depends_on=[review, todo],
+        phase_id=phase_id,
+    )
+    await _ticket(lead, "Waits for the card", at=LAST_WEEK, depends_on=[card])
+    done = await _ticket(lead, "Also waited", at=LAST_WEEK, depends_on=[card])
+    await _set_status(lead, done, "DONE", at=LAST_WEEK)
+    await _pr(card)
+    with _travel(NOW):
+        auth = await login(client, member.username)
+        r = await client.put(
+            "/api/v1/daily/me", json={"blocker": f"{_key(card)} waits on review"}, headers=auth
+        )
+        assert r.status_code == 200, r.text
+
+    text = await _ask(_key(card))
+
+    days = await _stuck_days(_key(card))
+    assert days >= 3
+    assert text is not None
+    assert text.split("\n") == [
+        f"{_key(card)} · Bot card for tickets",
+        "IN_PROGRESS · BACKEND · size M",
+        "Assignees: Lead, Member",
+        f"Phase 9 · Week 2026-W46 (carried {TIMES}1)",
+        f"✗ Waiting for {_key(review)} (IN_REVIEW), {_key(todo)} (TODO)",
+        "Blocks 1 open ticket",
+        "PR: open · review needed · CI passing",
+        f"⚠ Stuck {days} days · named in a daily blocker",
+        _link(card),
+    ]
+    assert "the body is never shown" not in text
+
+
+async def test_a_ready_ticket_and_a_closed_one(lead: User):
+    ready = await _ticket(lead, "Nothing needed")
+    needed = await _ticket(lead, "Needed")
+    await _set_status(lead, needed, "DONE")
+    closed = await _ticket(lead, "Closed with an open need", depends_on=[ready])
+    await _set_status(lead, closed, "WONTFIX")
+
+    text = await _ask(_key(ready), _key(closed))
+
+    assert text is not None
+    first, second = text.split("\n\n")
+    assert first.split("\n") == [
+        f"{_key(ready)} · Nothing needed",
+        "TODO · BACKEND",
+        "Unassigned",
+        "✓ Ready",
+        _link(ready),
+    ]
+    assert second.split("\n") == [
+        f"{_key(closed)} · Closed with an open need",
+        "WONTFIX · BACKEND",
+        "Unassigned",
+        _link(closed),
+    ]
+
+
+async def test_up_to_three_tickets_with_not_found_and_the_note(lead: User):
+    a = await _ticket(lead, "First")
+    b = await _ticket(lead, "Second")
+    c = await _ticket(lead, "Fourth, left out")
+
+    text = await _ask(_key(a), "UL-999", _key(b), _key(c))
+
+    assert text is not None
+    blocks = text.split("\n\n")
+    assert [blk.split("\n")[0] for blk in blocks[:2]] == [
+        f"{_key(a)} · First",
+        f"{_key(b)} · Second",
+    ]
+    assert blocks[2] == "UL-999: not found\nUp to 3 tickets at a time."
+    assert "Fourth" not in text
+
+
+async def test_every_spelling_of_a_key_works(lead: User):
+    a = await _ticket(lead, "Spelled")
+    for ref in (str(a), f"#{a}", f"ul-{a}", f"UL-{a}"):
+        text = await _ask(ref)
+        assert text is not None and text.startswith(f"{_key(a)} · Spelled"), ref
+
+
+async def test_only_missing_tickets_answer_not_found_lines(lead: User):
+    assert await _ask("UL-999") == "UL-999: not found"
+
+
+async def test_a_malformed_ref_or_none_answers_the_usage_line(lead: User):
+    a = await _ticket(lead, "Real")
+    assert await _ask("abc") == USAGE
+    assert await _ask(_key(a), "abc") == USAGE
+    assert await _ask() == USAGE
+    assert await _ask("UL-0") == USAGE
+
+
+async def test_people_written_text_never_pings(lead: User, mk_user):
+    boss = await mk_user("boss", "@boss /stop")
+    a = await _ticket(lead, "ping @ivan", assignees=(boss,))
+
+    text = await _ask(_key(a))
+
+    assert text is not None
+    assert text.startswith(f"{_key(a)} · ping {AT}ivan\n")
+    assert f"Assignees: {AT}boss \N{FULLWIDTH SOLIDUS}stop" in text
+    assert "@" not in text
