@@ -80,3 +80,13 @@ Most of the team lives in Telegram. The lead asked: "can the bot give a short su
 - `@bot UL-123` without a slash, after a dev-bot probe confirms mentions arrive.
 - Write actions from Telegram (take a ticket, post a daily, RSVP).
 - Inline mode.
+
+## Decisions after research (2026-11-13, recommended options; the lead delegated the rest)
+
+- **D-18: Spacing, not dropping.** A second question that arrives within the same chat's spacing window waits in a small in-memory per-chat queue (bounded, e.g. 5) and goes out on a later tick; only questions over the D-07 per-minute limits, or over the queue bound, are dropped silently.
+- **D-19: A failing query answers one generic line** ("Something went wrong. Try again later."), never the exception text; the failure is logged by command and class only (D-13, D-14).
+- **D-20: Linked private chats.** `/help` and any unknown text get the new command list (which still says "Send /stop to disconnect"); an unlinked private chat keeps today's `HELP_TEXT`. The `private_chat` expectations in `test_telegram_team.py` change accordingly.
+- **D-21: `/find` link.** Link to the tracker's ticket list search if the UI has a query route (the planner checks, e.g. a `q` URL parameter on the Backlog / Active list); otherwise each result line carries its ticket link and there is no "search" link.
+- **D-22: The answers' session.** Every DB session takes BEGIN IMMEDIATE (`core/db.py`), and several read models call `ensure_current`; so the answers are computed in ONE short session per batch in a worker module: `ensure_current` first, then each query in its own savepoint, then commit (services never commit, `test_layering.py`), then the sends with no session open. Telegram network calls never happen inside it.
+- **D-23: Meetings for the team chat** come from a new small team-audience-only read in `meeting_service` (no call link in its view), with a case in `test_meetings_visibility.py`; `visible_clause(SYSTEM)` is never used for the group.
+- **D-24: Neutralising pings.** People-written text replaces `@` with the full-width `＠` and a leading `/` of a word with `／` (research A1); the dev-bot check (D-17, with the lead's yes) confirms via the `entities` Telegram returns.
