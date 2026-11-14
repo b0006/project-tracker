@@ -12,20 +12,27 @@ import pytest
 from src.integrations.telegram_cards import (
     BLOCKER_MAX,
     CARD_TITLE_MAX,
+    FIND_CAP,
+    FIND_MORE,
     LINK_TO_USE_ME,
     LIST_CAP,
     MORE_REFS,
     TITLE_IN_LIST,
+    USAGE_FIND,
+    USAGE_PHASE,
     BlockedRow,
     BlockedView,
     CardView,
     DailyView,
+    FindRow,
     FreeRow,
     MeView,
     PersonLine,
+    PhaseCard,
     PrLine,
     PrRow,
     ReviewView,
+    RoadmapRow,
     Section,
     StuckLine,
     TicketRef,
@@ -34,13 +41,18 @@ from src.integrations.telegram_cards import (
     fit_lines,
     fit_sections,
     not_found,
+    phase_not_found,
     render_blocked,
     render_cards,
     render_daily,
+    render_find,
     render_free,
     render_me,
+    render_phase,
     render_review,
+    render_roadmap,
     render_stuck,
+    render_tz,
     render_week,
     render_who,
     safe,
@@ -680,3 +692,115 @@ def test_render_me_stays_within_the_budget_with_emoji_titles():
     assert u16(text) <= BUDGET
     assert text.split("\n")[-1].startswith("…and ")
     assert "@" not in text
+
+
+# ── /phase, /roadmap, /tz, /find (D-11, D-21) ────────────────────────────────
+
+TZ = "\N{CYRILLIC CAPITAL LETTER TE}\N{CYRILLIC CAPITAL LETTER ZE}"
+PHASE_LINK = "https://tracker.example/roadmap/9"
+
+
+def _phase(**kw) -> PhaseCard:
+    base = {
+        "num": "9",
+        "title": "Bot \N{EM DASH} queries, @cards",
+        "status": "IN_PROGRESS",
+        "done": 2,
+        "total": 7,
+        "ready": 3,
+        "blocked": 2,
+        "depends_on": ("8",),
+        "blocks": ("10", "11"),
+        "link": PHASE_LINK,
+    }
+    base.update(kw)
+    return PhaseCard(**base)
+
+
+def test_usage_lines_are_fixed_text():
+    assert USAGE_PHASE == "Usage: /phase 9"
+    assert USAGE_FIND == "Usage: /find text (2 to 100 characters)"
+    assert FIND_MORE == "More matches: narrow the search."
+    assert FIND_CAP == 10
+    assert phase_not_found("99") == "Phase 99: not found"
+
+
+def test_render_phase_with_every_line():
+    assert render_phase(_phase()).split("\n") == [
+        f"Phase 9 · Bot \N{EM DASH} queries, {AT}cards",
+        "IN_PROGRESS · 2 of 7 tickets done",
+        "Ready to start: 3 · Blocked: 2",
+        "Depends on: 8 · Blocks: 10, 11",
+        PHASE_LINK,
+    ]
+
+
+def test_render_phase_leaves_out_the_parts_it_does_not_have():
+    card = _phase(done=0, total=0, ready=0, blocked=0, depends_on=(), blocks=("10",))
+    assert render_phase(card).split("\n") == [
+        f"Phase 9 · Bot \N{EM DASH} queries, {AT}cards",
+        "IN_PROGRESS · 0 of 0 tickets done",
+        "Blocks: 10",
+        PHASE_LINK,
+    ]
+    bare = render_phase(_phase(ready=0, blocked=0, depends_on=(), blocks=()))
+    assert bare.split("\n")[2:] == [PHASE_LINK]
+
+
+def test_render_roadmap_caps_at_fifteen_phases():
+    rows = [RoadmapRow(str(i), f"Theme {i} \N{EM DASH} a, b", "TODO", 1, 4) for i in range(20)]
+    text = render_roadmap(rows, open_count=20, link=LIST_LINK, budget=BUDGET)
+    lines = text.split("\n")
+    assert lines[0] == "Roadmap · 20 open phases"
+    assert lines[1] == "Phase 0 · Theme 0 \N{EM DASH} a, b · TODO · 1 of 4 done"
+    assert len(lines) == 17
+    assert lines[-1] == f"…and 5 more → {LIST_LINK}"
+
+
+def test_render_roadmap_one_phase_and_none():
+    one = render_roadmap(
+        [RoadmapRow("5.2", "Run /stop", "IN_PROGRESS", 3, 8)],
+        open_count=1,
+        link=LIST_LINK,
+        budget=BUDGET,
+    )
+    assert one.split("\n") == [
+        "Roadmap · 1 open phase",
+        f"Phase 5.2 · Run {SLASH}stop · IN_PROGRESS · 3 of 8 done",
+        LIST_LINK,
+    ]
+    assert render_roadmap([], open_count=0, link=LIST_LINK, budget=BUDGET) == (
+        f"No open phases.\n{LIST_LINK}"
+    )
+
+
+def test_render_tz_words_the_coverage():
+    assert render_tz(34, 70, 12, link=LIST_LINK) == (
+        f"{TZ} coverage (required items): Covered 34% · Planned 70% · "
+        f"12 items without a ticket\n{LIST_LINK}"
+    )
+    assert render_tz(0, 0, 1, link=LIST_LINK).split("\n")[0].endswith("1 item without a ticket")
+
+
+def _find(i: int, title: str = "Payment flow") -> FindRow:
+    return FindRow(f"UL-{i}", "TODO", title, f"https://tracker.example/tickets/UL-{i}")
+
+
+def test_render_find_rows_carry_their_links():
+    text = render_find([_find(1, "Pay @ops"), _find(2)], more=False, budget=BUDGET)
+    assert text.split("\n") == [
+        f"UL-1 · TODO · Pay {AT}ops → https://tracker.example/tickets/UL-1",
+        "UL-2 · TODO · Payment flow → https://tracker.example/tickets/UL-2",
+    ]
+
+
+def test_render_find_with_more_and_with_none():
+    text = render_find([_find(i) for i in range(10)], more=True, budget=BUDGET)
+    lines = text.split("\n")
+    assert len(lines) == 11 and lines[-1] == FIND_MORE
+    assert render_find([], more=False, budget=BUDGET) == "No tickets found."
+
+
+def test_render_find_stays_within_the_budget():
+    rows = [_find(i, _emoji(i)) for i in range(10)]
+    assert u16(render_find(rows, more=True, budget=600)) <= 600

@@ -19,12 +19,15 @@ from datetime import UTC, datetime
 from typing import Any
 
 from httpx import AsyncClient
+from sqlalchemy import select
 
+from src.core.bot_commands import QUERY_COMMANDS
 from src.core.config import settings
 from src.core.db import SessionLocal
-from src.models import Ticket, TicketGitLink, User
+from src.models import Ticket, TicketGitLink, TicketTzLink, TzItem, User
 from src.services import (
     cycle_service,
+    docs_service,
     meeting_service,
     roadmap_service,
     team_query_service,
@@ -932,3 +935,197 @@ async def test_me_in_a_linked_private_chat_through_the_tick(
         f"{BASE}/",
     ]
     assert body["reply_parameters"]["message_id"] == 71
+
+
+# ── /phase, /roadmap, /tz, /find (D-11, D-21) ────────────────────────────────
+
+USAGE_PHASE = "Usage: /phase 9"
+USAGE_FIND = "Usage: /find text (2 to 100 characters)"
+TZ = "\N{CYRILLIC CAPITAL LETTER TE}\N{CYRILLIC CAPITAL LETTER ZE}"
+
+
+async def _phases(lead: User, *specs: dict[str, Any]) -> dict[str, int]:
+    out: dict[str, int] = {}
+    async with SessionLocal() as db:
+        for spec in specs:
+            phase = await roadmap_service.create_phase(
+                db, actor=lead, data={"area": "BACKEND", **spec}
+            )
+            out[phase.num] = phase.id
+        await db.commit()
+    return out
+
+
+async def test_phase_answers_progress_readiness_and_links(lead: User):
+    ids = await _phases(
+        lead,
+        {"num": "8", "title": "Base — a, b"},
+        {
+            "num": "9",
+            "title": "Bot — queries, @cards",
+            "status": "IN_PROGRESS",
+            "depends_on": ["8"],
+        },
+        {"num": "10", "title": "Next — a, b", "depends_on": ["9"]},
+        {"num": "11", "title": "Later — a, b", "depends_on": ["9"]},
+    )
+    outside = await _ticket(lead, "Outside need")
+    nine = ids["9"]
+    for i in range(3):
+        await _ticket(lead, f"Ready {i}", phase_id=nine)
+    for i in range(2):
+        await _ticket(lead, f"Blocked {i}", phase_id=nine, depends_on=[outside])
+    for i in range(2):
+        await _set_status(lead, await _ticket(lead, f"Done {i}", phase_id=nine), "DONE")
+    await _set_status(lead, await _ticket(lead, "Dropped", phase_id=nine), "WONTFIX")
+
+    assert (await _query("phase", "9")).split("\n") == [
+        f"Phase 9 · Bot — queries, {AT}cards",
+        "IN_PROGRESS · 2 of 7 tickets done",
+        "Ready to start: 3 · Blocked: 2",
+        "Depends on: 8 · Blocks: 10, 11",
+        f"{BASE}/roadmap/9",
+    ]
+
+
+async def test_phase_usage_and_not_found(lead: User):
+    await _phases(lead, {"num": "9", "title": "Bot — a, b"})
+    for args in (("abc",), ("999",), (), ("9", "10"), ("@ops",)):
+        text = await _query("phase", *args)
+        assert text == USAGE_PHASE, args
+    assert await _query("phase", "99") == "Phase 99: not found"
+
+
+async def test_roadmap_lists_open_numbered_phases_capped(lead: User):
+    await _phases(
+        lead,
+        *({"num": str(i), "title": f"Theme {i} — a, b"} for i in range(1, 21)),
+        {"num": "21", "title": "Shipped — a, b", "status": "DONE"},
+        {"num": "999.1", "title": "Someday maybe"},
+        {"num": "999.2", "title": "Another idea"},
+    )
+
+    text = await _query("roadmap")
+
+    assert text is not None
+    lines = text.split("\n")
+    assert lines[0] == "Roadmap · 20 open phases"
+    assert lines[1] == "Phase 1 · Theme 1 — a, b · TODO · 0 of 0 done"
+    assert len([line for line in lines if line.startswith("Phase ")]) == 15
+    assert lines[-1] == f"…and 5 more → {BASE}/roadmap"
+    assert "Someday" not in text and "Shipped" not in text
+
+
+async def test_tz_answers_covered_planned_and_uncovered(lead: User):
+    async with SessionLocal() as db:
+        for code, status, optional in (
+            ("TZ-CHAT-01", "DONE", False),
+            ("TZ-CHAT-02", "NOT_STARTED", False),
+            ("TZ-CHAT-03", "NOT_STARTED", False),
+            ("TZ-VOICE-01", "NOT_STARTED", True),
+        ):
+            db.add(
+                TzItem(
+                    code=code,
+                    section=code.split("-")[1],
+                    text=f"Item {code}",
+                    optional=optional,
+                    spec_line=None,
+                    status=status,
+                )
+            )
+        await db.commit()
+    for code in ("TZ-CHAT-01", "TZ-CHAT-02"):
+        ticket_id = await _ticket(lead, f"Implements {code}")
+        async with SessionLocal() as db:
+            item = (await db.execute(select(TzItem).where(TzItem.code == code))).scalar_one()
+            db.add(TicketTzLink(ticket_id=ticket_id, tz_item_id=item.id))
+            await db.commit()
+
+    assert await _query("tz") == (
+        f"{TZ} coverage (required items): Covered 33% · Planned 66% · "
+        f"1 item without a ticket\n{BASE}/tz"
+    )
+
+
+async def test_find_lists_ten_tickets_with_their_links(lead: User):
+    for i in range(12):
+        await _ticket(lead, f"Payment flow {i}")
+
+    text = await _query("find", "payment")
+
+    assert text is not None
+    lines = text.split("\n")
+    assert len(lines) == 11
+    assert lines[-1] == "More matches: narrow the search."
+    for line in lines[:-1]:
+        key = line.split(" · ")[0]
+        assert line.startswith(f"{key} · TODO · Payment flow ")
+        assert line.endswith(f" → {BASE}/tickets/{key}")
+
+
+async def test_find_puts_an_exact_ref_first(lead: User):
+    target = await _ticket(lead, "Second ticket")
+    for i in range(3):
+        await _ticket(lead, f"See {_key(target)} first, take {i}")
+
+    text = await _query("find", _key(target))
+
+    assert text is not None
+    lines = text.split("\n")
+    assert lines[0] == f"{_key(target)} · TODO · Second ticket → {_link(target)}"
+    assert len(lines) == 4
+
+
+async def test_find_usage_never_echoes_the_query(lead: User):
+    await _ticket(lead, "Anything")
+    for raw in ("a", "  b  ", "x" * 101, ""):
+        args = tuple(raw.split())
+        intent_text = await _find_raw(raw, args)
+        assert intent_text == USAGE_FIND, raw
+    assert await _query("find", "zzsecretqueryzz") == "No tickets found."
+
+
+async def _find_raw(raw: str, args: tuple[str, ...]) -> str | None:
+    intent = QueryIntent(
+        chat_id=TEAM_CHAT,
+        thread_id=None,
+        reply_to=1,
+        scope="team",
+        asker=4242,
+        user_id=None,
+        command="find",
+        args=args,
+        raw=raw,
+    )
+    with _travel(NOW):
+        async with SessionLocal() as db:
+            batch = await telegram_query_service.open_batch(db, now=NOW)
+            text = await telegram_query_service.answer(db, intent, batch=batch)
+            await db.commit()
+            return text
+
+
+async def test_find_never_returns_a_lead_only_doc_page(lead: User):
+    async with SessionLocal() as db:
+        actor = await db.get(User, lead.id)
+        await docs_service.create_page(
+            db,
+            actor=actor,
+            path="lead/payroll",
+            title="Payroll secrets",
+            body_md="# Payroll secrets\n\npayroll numbers for everyone\n",
+            visibility="lead",
+        )
+        await db.commit()
+    shown = await _ticket(lead, "Payroll export")
+
+    text = await _query("find", "payroll")
+
+    assert text is not None
+    assert text.split("\n") == [f"{_key(shown)} · TODO · Payroll export → {_link(shown)}"]
+    assert "secrets" not in text.lower() and "/docs" not in text
+
+
+def test_every_command_has_a_handler():
+    assert set(telegram_query_service.HANDLERS) == QUERY_COMMANDS
