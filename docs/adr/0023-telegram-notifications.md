@@ -6,6 +6,8 @@ date: 2026-11-09
 deciders: Andrew (lead), Claude
 ---
 
+> **Amended by [ADR 0028](0028-read-only-bot-queries.md)** (Phase 10): query commands addressed to the bot in the bound team chat, and from linked private chats, are answered read-only; all other group text is still dropped unread.
+
 ## Context
 - The team already chats in Telegram, and the lead pasted the Friday team report into the «Еженедельные отчёты» chat by hand. Teammates saw the in-app bell only when they opened the tracker (TG-01..TG-04).
 - The bell is the guaranteed channel and must not change. Telegram must stay optional: every tracker action has to succeed, and the bell has to get every notice, whether Telegram is unreachable, the bot is blocked or the token is missing (TG-04).
