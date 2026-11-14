@@ -127,6 +127,27 @@ def test_raw_is_cut_and_args_are_capped():
     assert many.args[0] == "1" and many.args[-1] == "10"
 
 
+def test_args_come_from_the_cut_remainder():
+    """Review IN-07: no argument is longer than `raw`; a 4000-character one never reaches
+    `parse_ticket_ref` or the queue."""
+    cmd = parse("/t " + "9" * 4000, bot_username=BOT)
+    assert cmd is not None and cmd.args == ("9" * RAW_MAX,)
+    late = parse("/t " + "x" * (RAW_MAX + 5) + " UL-1", bot_username=BOT)
+    assert late is not None and late.args == ("x" * RAW_MAX,)
+
+
+def test_one_whitespace_rule_for_the_command_and_its_arguments():
+    """Review IN-07: both regexes use ASCII whitespace, so a Unicode space neither starts the
+    arguments nor splits them."""
+    em = "\N{EM SPACE}"
+    assert parse(f"/t{em}UL-1", bot_username=BOT) is None
+    cmd = parse(f"/t UL-1{em}UL-2", bot_username=BOT)
+    assert cmd is not None and cmd.args == (f"UL-1{em}UL-2",)
+    assert parse_refs(cmd.args).malformed is True
+    nbsp = parse("/t UL-1\N{NO-BREAK SPACE}UL-2, UL-3", bot_username=BOT)
+    assert nbsp is not None and nbsp.args == ("UL-1\N{NO-BREAK SPACE}UL-2", "UL-3")
+
+
 def test_parse_refs_dedupes_and_caps():
     assert parse_refs(("UL-1", "#1", "2", "3", "4")) == Refs(
         ids=(1, 2, 3), malformed=False, more=True

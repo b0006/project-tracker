@@ -9,8 +9,10 @@ Group privacy mode stays on, so in a group Telegram delivers `/cmd@this_bot` rel
   digit). A target that is not this bot (compared case-insensitively; any target while the bot's
   name is unknown) is another bot's command: None, like `telegram_service`'s bind rule. A name
   outside `QUERY_COMMANDS` is None too, so `/start` and `/bindchat` are never queries (their
-  regexes run first in `telegram_service`). The arguments are split on whitespace and commas, at
-  most `MAX_ARGS`; `raw` is the remainder, stripped and cut to `RAW_MAX` characters.
+  regexes run first in `telegram_service`). `raw` is the remainder, stripped and cut to
+  `RAW_MAX` characters, and the arguments are split from `raw` (never from the uncut remainder)
+  on ASCII whitespace and commas, at most `MAX_ARGS`: one whitespace rule for the command and its
+  arguments (review IN-07).
 - `parse_refs(args)`: the ticket refs of `/t`, each through `ticket_keys.parse_ticket_ref` only
   (never a key regex of its own), deduplicated in order and cut to `MAX_REFS`.
 - `COMMANDS`: the commands in the order the help text and the bot's menu list them, each with its
@@ -61,9 +63,10 @@ MAX_ARGS = 10
 MAX_REFS = 3
 
 # `/name`, an optional `@target`, then whitespace and the rest, or the end. `re.ASCII` keeps `\s`
-# to ASCII whitespace; the name and the target classes are spelled out.
+# to ASCII whitespace, here and in the argument split; the name and the target classes are
+# spelled out.
 _CMD_RE = re.compile(r"/([A-Za-z0-9_]{1,32})(?:@([A-Za-z0-9_]{1,64}))?(?:\s+(.*))?", re.S | re.A)
-_ARG_SPLIT = re.compile(r"[\s,]+")
+_ARG_SPLIT = re.compile(r"[\s,]+", re.A)
 
 
 @dataclass(frozen=True)
@@ -86,8 +89,9 @@ def parse(text: str, *, bot_username: str | None) -> Command | None:
         return None  # a command for another bot
     if name not in QUERY_COMMANDS:
         return None
-    args = tuple(part for part in _ARG_SPLIT.split(rest) if part)[:MAX_ARGS]
-    return Command(name=name, args=args, raw=rest.strip()[:RAW_MAX])
+    raw = rest.strip()[:RAW_MAX]
+    args = tuple(part for part in _ARG_SPLIT.split(raw) if part)[:MAX_ARGS]
+    return Command(name=name, args=args, raw=raw)
 
 
 @dataclass(frozen=True)
