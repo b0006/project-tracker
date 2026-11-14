@@ -88,7 +88,7 @@ const ERROR_COPY: Record<string, string> = {
   email_missing: 'Add an email in Settings first.',
   // Docs (Phase 5, UI-SPEC U35). The editor puts the path, label, status and title codes on
   // their fields; the others are toasts or alerts.
-  doc_read_only: 'This page is maintained in the repo. Change it with a pull request.',
+  doc_read_only: 'This page is read-only here: it is maintained in a repository.',
   stale_doc: 'Someone else saved this page. Reload to see their version.',
   invalid_doc_path:
     'Use lowercase letters, numbers and dashes, up to 4 parts separated by /. conventions/, tracker/, guides/ and generated/ are kept for the repo and generated docs.',
