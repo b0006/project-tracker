@@ -57,7 +57,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 8: Sub-lead Ticket Assignment** - A lead-set per-user `can_assign` flag lets the FE and BE sub-leads assign and unassign tickets to others, checked once in `ticket_service` for REST and MCP (completed 2026-11-12)
 - [x] **Phase 9: Ticket Dependencies** (completed 2026-11-13)
 - [ ] **Phase 10: Telegram Bot Queries** - Read-only bot commands (ticket card, who does what, the week, stuck, review, daily, meetings, phase, roadmap, ТЗ, search) answered in the bound team chat and in linked teammates' private chats
-- [ ] **Phase 11: DB Schema View** - Mermaid diagrams rendered in Docs, and a read-only Docs page generated from planktonic's `schema.prisma` (ER diagram + per-model tables), refreshed on push and by the lead
+- [x] **Phase 11: DB Schema View** (completed 2026-11-15) - Mermaid diagrams rendered in Docs, and a read-only Docs page generated from planktonic's `schema.prisma` (ER diagram + per-model tables), refreshed on push and by the lead
 
 ## Phase Details
 
@@ -763,7 +763,7 @@ Phases 1 → 5 executed in order. After Phase 5, lanes: Lane A 5.1 → 6 (its ow
 | 8. Sub-lead Ticket Assignment | 5/5 | Complete    | 2026-11-12 |
 | 9. Ticket Dependencies | 8/8 | Complete    | 2026-11-13 |
 | 10. Telegram Bot Queries | 6/7 | Executed — UAT deferred (10-07 after Phase 11) | - |
-| 11. DB Schema View | 8/8 | Executed — UAT deferred (11-UAT.md) | - |
+| 11. DB Schema View | 8/8 | Complete    | 2026-11-15 |
 
 ### Phase 9: Ticket Dependencies
 

@@ -1,7 +1,7 @@
 ---
 phase: 11-db-schema-view
 verified: 2026-11-14T18:40:00Z
-status: human_needed
+status: passed
 score: 4/6 must-haves verified (2 await the lead's browser UAT; none failed)
 covered_files:
   - ".env.example"
@@ -282,3 +282,8 @@ There are no gaps. Every roadmap success criterion and DBV requirement has code 
 
 _Verified: 2026-11-14_
 _Verifier: Claude (gsd-verifier)_
+
+
+## UAT (2026-11-15)
+
+All six human checks passed (11-UAT.md). Score after UAT: 6/6. DBV-05 and DBV-06 complete.
