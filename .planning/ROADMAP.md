@@ -763,7 +763,7 @@ Phases 1 → 5 executed in order. After Phase 5, lanes: Lane A 5.1 → 6 (its ow
 | 8. Sub-lead Ticket Assignment | 5/5 | Complete    | 2026-11-12 |
 | 9. Ticket Dependencies | 8/8 | Complete    | 2026-11-13 |
 | 10. Telegram Bot Queries | 6/7 | Executed — UAT deferred (10-07 after Phase 11) | - |
-| 11. DB Schema View | 8/8 | Executed — UAT pending (11-uat-runbook.md) | - |
+| 11. DB Schema View | 8/8 | Executed — UAT deferred (11-UAT.md) | - |
 
 ### Phase 9: Ticket Dependencies
 
