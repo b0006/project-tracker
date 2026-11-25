@@ -72,12 +72,17 @@
       "number": "10",
       "name": "Telegram Bot Queries",
       "status": "pending"
+    },
+    {
+      "number": "11",
+      "name": "DB Schema View",
+      "status": "complete"
     }
   ],
   "next": {
     "command": "/gsd-progress --next",
-    "label": "Advance to the next step (verify)",
-    "reason": "Phase 14 of 15 · 93% · ready to verify"
+    "label": "Advance to the next step",
+    "reason": "Phase 15 of 16 · 99% · executing"
   },
-  "updated_at": "2026-11-14T18:21:17.230Z"
+  "updated_at": "2026-11-25T23:36:33.754Z"
 }

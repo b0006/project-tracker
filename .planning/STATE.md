@@ -204,6 +204,7 @@ Decided 2026-11-08 (lead): phases 5.1–5.4 inserted (5.1 = sign-in and registra
 
 ### Roadmap Evolution
 
+- Phase 12 added (2026-11-25): PR Digest — an hourly Telegram DM to the lead with the org's new PRs and PRs waiting for review (lead decisions: lead only, private, new + waiting), stacked on feat/db-schema-view
 - Phase 8 added (2026-11-12): Sub-lead Ticket Assignment, a lead-set per-user `can_assign` flag for the FE/BE sub-leads (not planned yet)
 - Phase 9 added (2026-11-12): Ticket Dependencies — real "needs" links between tickets, ready/blocked status, a dependency graph, and a backfill from the `**Зависимости.**` body lines
 - Phase 11 added (2026-11-14): DB Schema View — mermaid in Docs + a read-only page generated from planktonic schema.prisma (A + B in one phase, the lead), stacked on feat/telegram-queries

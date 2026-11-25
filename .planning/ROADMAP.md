@@ -58,6 +58,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 9: Ticket Dependencies** (completed 2026-11-13)
 - [ ] **Phase 10: Telegram Bot Queries** - Read-only bot commands (ticket card, who does what, the week, stuck, review, daily, meetings, phase, roadmap, ТЗ, search) answered in the bound team chat and in linked teammates' private chats
 - [x] **Phase 11: DB Schema View** (completed 2026-11-15) - Mermaid diagrams rendered in Docs, and a read-only Docs page generated from planktonic's `schema.prisma` (ER diagram + per-model tables), refreshed on push and by the lead
+- [ ] **Phase 12: PR Digest** - An hourly Telegram DM to the lead listing the org's new pull requests and those waiting for review, from PR snapshots the webhook already delivers
 
 ## Phase Details
 
@@ -764,6 +765,7 @@ Phases 1 → 5 executed in order. After Phase 5, lanes: Lane A 5.1 → 6 (its ow
 | 9. Ticket Dependencies | 8/8 | Complete    | 2026-11-13 |
 | 10. Telegram Bot Queries | 6/7 | Executed — UAT deferred (10-07 after Phase 11) | - |
 | 11. DB Schema View | 8/8 | Complete    | 2026-11-15 |
+| 12. PR Digest | 0/? | Not started | - |
 
 ### Phase 9: Ticket Dependencies
 
@@ -839,3 +841,21 @@ Plans:
 - [x] 11-06-PLAN.md — Wave 3: lead-only `POST /github/schema/resync` (202; 409 `db_schema_off`; 429 floor) and the `db_schema` status block, OpenAPI + codegen, the `/github` DB schema line with Resync schema and the jobs copy (tracer: Resync → worker → status)
 - [x] 11-07-PLAN.md — Wave 4: ADR 0029, ARCHITECTURE flow 32 / rule 37, CLAUDE.md, deploy/README, MIGRATIONS, MCP-SETUP, CHANGELOG, .env.example; the phase's full local gate
 - [x] 11-08-PLAN.md — Wave 4: no-network UAT smoke on a temp DB and the runbook; six end-of-phase human checks (320 px, dark, draft page, fallbacks and XSS probes, /github Resync, the optional real planktonic check)
+
+### Phase 12: PR Digest
+
+**Goal:** As the lead, I want the tracker's Telegram bot to send me, at most once an hour, a short DM listing the team's pull requests opened since the last digest and those still waiting for review, so that I notice new work without watching GitHub.
+**Depends on:** Phase 11 (stacked branch; no functional dependency)
+**Requirements**: PRD-01, PRD-02, PRD-03, PRD-04, PRD-05
+**Context:** The lead decided 2026-11-25: the digest goes only to the lead, privately; it lists new PRs plus PRs waiting for review. Today only PRs that name a `UL-n` are stored (`ticket_git_links`); the org webhook already delivers every `pull_request` event of the org's repos, so a snapshot of every PR can be kept with no new GitHub call. Telegram DMs come from the bell (ADR 0023); quiet hours apply.
+**Success Criteria** (what must be TRUE):
+
+  1. Every pull request of a `GITHUB_ORG` repo delivered by the webhook (or the nightly reconcile) is kept as one snapshot row (repo, number, title, author, state, draft, requested reviewers, review decision, created/updated, url), whether or not it names a ticket; re-deliveries and stale snapshots never move it backwards.
+  2. Once an hour the worker builds the lead's digest: "New" (opened since the last digest, not authored by the recipient) and "Waiting for review" (open, not draft, no approval and no changes requested), each row with repo#number, title, author and age; it is sent only when something is new since the last digest (a new PR, or a PR newly waiting), never the same list twice.
+  3. The digest reaches only active leads with a linked Telegram and DMs on, through the existing DM path (quiet hours, rate interval, retries, expiry); people-written text is escaped/neutralised; nothing is logged but counts and codes; `PR_DIGEST_ENABLED=false` turns it off.
+  4. No REST contract or MCP change unless the plan proves one is needed; the `/github` Scheduled jobs card lists the digest job; ADR, ARCHITECTURE, CLAUDE.md, deploy/README, CHANGELOG updated.
+  5. Full api and ui suites green locally; the migration is deploy-safe and data-preserving; UAT on the fake transport, plus a real-Telegram check only with the lead's yes.
+**Plans:** 0 plans
+
+Plans:
+- [ ] TBD (run /gsd-plan-phase 12 to break down)
