@@ -545,7 +545,10 @@ def waiting(pr) -> bool:
 | A6 | GitHub's org PR search URL format (`https://github.com/search?q=org%3A<org>+is%3Apr+is%3Aopen&type=pullrequests`) if a "more" link is wanted | §5, OQ3 | Broken link; default is no link |
 | A7 | No `PR_DIGEST_INTERVAL_MINUTES` setting | §4 | Lead wanted the knob; easy to add later |
 
-## Open Questions
+## Open Questions (RESOLVED)
+
+Resolved in 12-CONTEXT.md D-14..D-18 (bots → D-14; requirement wording → fixed in REQUIREMENTS/ROADMAP; more-link → D-15; unlink → D-16; landing → D-18).
+
 
 1. **Bots in Waiting.** D-02 (locked) excludes bot authors only from New. A bot PR that enters Waiting triggers a digest by itself. *Recommendation:* ask the lead; until then follow D-02 literally (bots listed in Waiting) but plan the exclusion as one pure flag so either answer is a one-line change.
 2. **PRD-03 / ROADMAP criterion 3 wording** still say "bell → DM path". *Recommendation:* the planner rewords PRD-03 to "through the publication path, with the DM rules (quiet hours, interval, retries, expiry, unlink on 403)" in the first plan's docs touch, citing D-05 revised.
