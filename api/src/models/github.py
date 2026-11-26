@@ -15,10 +15,13 @@
 - `GithubPullRequest` (Phase 12, D-04, D-08, D-17, migration 0024): one row per org PR, whether or
   not it names a ticket, keyed by (repo, number) (uq_github_pull_requests_repo_number). Written
   only by `github_service`; GitHub's `updated_at` (`gh_updated_at`) is the stale guard, so an
-  older snapshot never overwrites a newer one. `first_seen_at` is the tracker's clock (what "new
-  since the last digest" reads) and the id is AUTOINCREMENT, so a pruned id never comes back.
-  Closed and merged PRs are pruned 30 days after their last GitHub update; open ones are kept. No
-  body is stored (size and privacy).
+  older snapshot never overwrites a newer one. The AUTOINCREMENT id is the digest's watermark
+  ("new since the last digest" is an id above it), so a pruned id never comes back.
+  `first_seen_at` is the tracker's clock at the first sighting: the digest reads it only to tell
+  whether the store has seen every review of the PR (first seen soon after GitHub opened it).
+  Closed and merged PRs are pruned 30 days after their last GitHub update; open ones are kept
+  (one untouched for 30 days is stale and never listed as waiting). No body is stored (size and
+  privacy).
 
 Every timestamp is `UTCDateTime`. Constraint and index names match migrations 0012 and 0024
 exactly, so `alembic check` stays clean.
