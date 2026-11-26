@@ -1,7 +1,8 @@
 """A small Telegram Bot API client for the worker (Phase 6, D-13, D-14, D-28).
 
 It does one thing: `POST https://api.telegram.org/bot<token>/<method>` with a JSON body, for the
-four methods the worker uses (`deleteWebhook`, `getMe`, `getUpdates`, `sendMessage`). Only the
+five methods the worker uses (`deleteWebhook`, `getMe`, `setMyCommands`, `getUpdates`,
+`sendMessage`). Only the
 worker calls it, with no database session open (CLAUDE.md network rule). This module imports
 nothing from the app beyond `settings`.
 

@@ -15,12 +15,17 @@ The outside readers (07-15): MCP `upcoming_meetings` and the ICS feed. alice's A
 calendar app never show the 1:1; bob's do. The MCP rows carry `doc_path` and `notes_path` exactly
 as the list does: the lead-only page's path is null for alice and bob, set for the lead.
 
+The bot's team chat (Phase 10, D-23): `meeting_service.team_upcoming` has no actor and lists only
+`team` meetings, so the 1:1 never reaches the group, whoever asks; its rows have no call link,
+doc or notes path, RSVP or id field. A linked private chat reads `list_occurrences` as its owner.
+
 A new meeting read path gets a case here (the bell's notify-job case is 07-12's), like
 `test_docs_visibility.py` for Docs.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import re
 from datetime import UTC, datetime, timedelta
@@ -404,3 +409,20 @@ async def test_the_ics_feed_leaves_the_hidden_meeting_out(client, hidden):
     finally:
         limiter.reset()
         log.setLevel(level)
+
+
+# ── The bot's team chat (Phase 10, D-23) ──
+
+
+async def test_the_team_chat_read_leaves_the_hidden_meeting_out(hidden):
+    """The group has no actor: `team_upcoming` lists `team` meetings only, never the 1:1 (not
+    even though bob, who attends it, may be the one asking), and its rows cannot carry a call
+    link, a doc or notes path, an RSVP or an id."""
+    async with SessionLocal() as db:
+        rows = await meeting_service.team_upcoming(db, now=NOV_9, days=7, limit=10)
+    assert [(r.title, r.start) for r in rows] == [
+        ("Thursday sync", datetime(2026, 11, 12, 17, 0, tzinfo=UTC))
+    ]
+    names = [f.name for f in dataclasses.fields(meeting_service.TeamOccurrenceView)]
+    for banned in ("call", "doc", "notes", "rsvp", "id"):
+        assert not any(banned in name for name in names), (banned, names)

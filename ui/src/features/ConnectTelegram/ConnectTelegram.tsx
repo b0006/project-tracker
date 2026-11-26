@@ -32,6 +32,8 @@ import { formatTimestamp } from '@/shared/lib/formatTimestamp'
 import { linkDeadline } from '@/shared/lib/linkExpiry'
 import { VisuallyHidden } from '@/shared/ui/VisuallyHidden'
 
+import { commandHint } from './commandHint'
+
 const { Text } = Typography
 
 /** While waiting for /start, `GET /telegram/me` polls this often (D-29). */
@@ -40,7 +42,6 @@ export const WAIT_POLL_MS = 3000
 export const WAIT_WINDOW_MS = 120_000
 
 const SAVE_FAILED = "Couldn't save. Check your connection and try again."
-
 /** The one-time deep link, held in component state only (UI-SPEC "Secrets in the browser"). */
 interface DeepLink {
   url: string
@@ -475,7 +476,16 @@ export const ConnectTelegram = () => {
   return (
     <>
       {live}
-      {body}
+      {me?.enabled ? (
+        <Flex vertical gap={16}>
+          {body}
+          <Text type="secondary" style={{ fontSize: token.fontSizeSM, overflowWrap: 'anywhere' }}>
+            {commandHint(me.bot_username)}
+          </Text>
+        </Flex>
+      ) : (
+        body
+      )}
     </>
   )
 }

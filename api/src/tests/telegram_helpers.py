@@ -10,6 +10,8 @@ a response) answers every method with it, and `raises` queues a transport error 
 method (e.g. `httpx.ReadTimeout` for the next `sendMessage`).
 
 The update builders return Bot API `Update` dicts. A private chat's id equals its user's id.
+`group_text` also builds a bot sender (`from_bot`, the anonymous admin's `GroupAnonymousBot`) and
+a message sent on behalf of a chat (`sender_chat`).
 """
 
 from __future__ import annotations
@@ -109,6 +111,15 @@ def err(code: int, description: str, **parameters: Any) -> httpx.Response:
     return httpx.Response(code, json=body)
 
 
+# The `from` of a message an anonymous group admin sends (core IN-07).
+ANONYMOUS_ADMIN: dict[str, Any] = {
+    "id": 1087968824,
+    "is_bot": True,
+    "first_name": "Group",
+    "username": "GroupAnonymousBot",
+}
+
+
 def _user(user_id: int, *, username: str | None = None) -> dict[str, Any]:
     user: dict[str, Any] = {"id": user_id, "is_bot": False, "first_name": "Test"}
     if username is not None:
@@ -175,16 +186,22 @@ def group_text(
     title: str = "Team",
     thread_id: int | None = None,
     is_topic: bool = False,
+    from_bot: bool = False,
+    sender_chat: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """A text message by `from_id` in the group `chat_id`; `thread_id` with `is_topic` is a forum
-    topic, `thread_id` alone a reply thread (A4)."""
+    topic, `thread_id` alone a reply thread (A4). `from_bot` makes the sender a bot (the
+    `GroupAnonymousBot` shape an anonymous admin posts with, `from_id` ignored); `sender_chat`
+    is the chat the message was sent on behalf of (an anonymous admin's group, a channel)."""
     message: dict[str, Any] = {
         "message_id": update_id,
         "date": _DATE,
         "chat": _group_chat(chat_id, chat_type=chat_type, title=title, is_forum=is_topic),
-        "from": _user(from_id),
+        "from": dict(ANONYMOUS_ADMIN) if from_bot else _user(from_id),
         "text": text,
     }
+    if sender_chat is not None:
+        message["sender_chat"] = sender_chat
     if thread_id is not None:
         message["message_thread_id"] = thread_id
     if is_topic:

@@ -8,6 +8,7 @@ import { authReducer } from '@/entities/User'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
 import { ONE_TIME_LINK_TTL_MS } from '@/shared/lib/linkExpiry'
+import { commandHint } from './commandHint'
 import { ConnectTelegram, WAIT_POLL_MS, WAIT_WINDOW_MS } from './ConnectTelegram'
 
 // A real store and the real generated endpoints (with the entity's cache tags) over a fetch
@@ -650,5 +651,59 @@ describe('ConnectTelegram: linked, the switch, Disconnect and the handle hint', 
     expect(await connectButton()).toBeInTheDocument()
     expect(screen.queryByText(/Connected/)).not.toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+})
+
+describe('ConnectTelegram: the bot command hint (Phase 10, D-16)', () => {
+  // Review IN-08: privacy mode delivers a bare command in a group only when the bot posted last,
+  // so the hint names the bot.
+  const HINT =
+    'In the team chat: /t@ulbi_tracker_bot UL-123, /who@ulbi_tracker_bot, /week@ulbi_tracker_bot… — /help@ulbi_tracker_bot for all, or pick one from the / menu.'
+  const NAMELESS =
+    "In the team chat, pick a command from the bot's / menu: /t UL-123, /who, /week… — /help for all."
+  const hints = () => screen.queryAllByText(HINT)
+
+  it('not linked with Telegram on: the hint is shown once, as secondary text', async () => {
+    renderCard()
+    await connectButton()
+    expect(hints()).toHaveLength(1)
+    expect(hints()[0]).toHaveClass('ant-typography-secondary')
+  })
+
+  it('linked: the same hint is shown once', async () => {
+    me = LINKED
+    renderCard()
+    await findSwitch()
+    expect(hints()).toHaveLength(1)
+    expect(hints()[0]).toHaveClass('ant-typography-secondary')
+  })
+
+  it('without a cached bot name the hint points to the bot\'s / menu instead', async () => {
+    me = { ...NOT_LINKED, bot_username: null }
+    renderCard()
+    await screen.findByText(NAMELESS)
+    expect(hints()).toHaveLength(0)
+  })
+
+  it('commandHint teaches the @bot form, never a bare command, when the name is known', () => {
+    expect(commandHint('ulbi_tracker_bot')).toBe(HINT)
+    expect(commandHint('ulbi_tracker_bot')).not.toMatch(/\/(t|who|week|help)[ ,…]/)
+    expect(commandHint(null)).toBe(NAMELESS)
+  })
+
+  it('with Telegram off on the server there is no hint', async () => {
+    me = { ...NOT_LINKED, enabled: false, bot_username: null }
+    renderCard()
+    await screen.findByText("Telegram isn't set up on this server yet. Notifications stay in the bell.")
+    expect(hints()).toHaveLength(0)
+  })
+
+  it('while me loads, and when it fails, there is no hint', async () => {
+    handler = (method, path) =>
+      method === 'GET' && path === '/telegram/me' ? json(500, { detail: 'x' }) : undefined
+    renderCard()
+    expect(hints()).toHaveLength(0)
+    await screen.findByRole('alert')
+    expect(hints()).toHaveLength(0)
   })
 })

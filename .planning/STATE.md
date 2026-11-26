@@ -1,16 +1,17 @@
 ---
 gsd_state_version: "1.0"
-current_phase: 9
-status: complete
-stopped_at: Phase 9 complete — all phases complete
-last_updated: "2026-11-13T05:25:41.134Z"
-state_head: 264afde24e4fffa21ac6fd267d2a09868adc5b43
+current_phase: 10
+current_phase_name: Telegram Bot Queries
+status: verifying
+stopped_at: Phase 10 executed; UAT (10-07) deferred until after Phase 11
+last_updated: "2026-11-14T08:18:45.715Z"
+state_head: aef4f7c33de0ded69c3a0bc2c7bd967b73bd4a9a
 progress:
-  total_phases: 13
-  completed_phases: 12
-  total_plans: 169
-  completed_plans: 169
-  percent: 92
+  total_phases: 14
+  completed_phases: 13
+  total_plans: 176
+  completed_plans: 175
+  percent: 93
 last_activity: 2026-11-10
 last_activity_desc: Phase 7 (Meeting Calendar and Time Zones) complete — deployed in release 20261110-114314-6c1afadd and verified (production public checks + signed-in walk-through on a local copy of the same commit)
 ---
@@ -26,7 +27,7 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 
 ## Current Position
 
-Phase: 9
+Phase: 10 (Telegram Bot Queries) — executed 6 of 7 plans on `feat/telegram-queries`, PR #4 open (not merged, not deployed). Review 0C/4W/9I fixed or accepted (10-REVIEW-FIX.md); security SECURED 37/37 (10-SECURITY.md); verification human_needed 5/7 (10-VERIFICATION.md); full suites green at the final head (api 6415, ui 3256). **10-07 (dev-bot walk-through and the D-24 entity probe) deferred by the lead on 2026-11-14 until after Phase 11** — 10-UAT.md holds the three pending items; Phase 10 must not be deployed before the probe passes (T-10-36).
 
 Phase 7 (complete 2026-11-10):
 - 20 plans / 20 serial waves on `lane-7/calendar`; rebased onto main 38cfbc99 (no renumber needed): migration `0020_calendar` (users timezone + 3 meeting switches; meetings, meeting_attendees, meeting_exceptions, meeting_rsvps, meeting_occurrence_notes, append-only meeting_changes, meeting_notify_cursors, meeting_notices ledger, calendar_feeds; notifications rebuilt with the five meeting reasons, meeting_id, payload_json; outbound_telegram expires_at + quiet_bypass), ADR 0025 (MCP cap 37; + `upcoming_meetings`), MCP 37/37; ARCHITECTURE flows 27–29, rules 31–33
@@ -81,7 +82,7 @@ Phase 5 (complete, on main):
 - deployed release 20261108-133559-24c5743 (alembic 0014, MCP 29 tools)
 - D-20 seed pages created in production (8 pages, temporary token revoked)
 
-Progress: [█████████░] 92% (11/11 phases incl. inserted 5.1–5.4 and 7 complete)
+Progress: [█████████░] 93% (11/11 phases incl. inserted 5.1–5.4 and 7 complete)
 
 ## Execution Lanes (after Phase 5)
 
@@ -182,6 +183,12 @@ Decided 2026-11-08 (lead): phases 5.1–5.4 inserted (5.1 = sign-in and registra
 | Phase 09 P06 | 14min | 3 tasks | 21 files |
 | Phase 9 P07 | 8min | 3 tasks | 9 files |
 | Phase 09 P08 | 16min | 2 tasks | 8 files |
+| Phase 10 P01 | 15min | 3 tasks | 12 files |
+| Phase 10 P02 | 8min | 3 tasks | 4 files |
+| Phase 10 P03 | 15min | 3 tasks | 4 files |
+| Phase 10 P04 | 25min | 3 tasks | 6 files |
+| Phase 10 P05 | 21min | 3 tasks | 8 files |
+| Phase 10 P06 | 35min | 3 tasks | 11 files |
 
 ## Accumulated Context
 
@@ -189,6 +196,7 @@ Decided 2026-11-08 (lead): phases 5.1–5.4 inserted (5.1 = sign-in and registra
 
 - Phase 8 added (2026-11-12): Sub-lead Ticket Assignment, a lead-set per-user `can_assign` flag for the FE/BE sub-leads (not planned yet)
 - Phase 9 added (2026-11-12): Ticket Dependencies — real "needs" links between tickets, ready/blocked status, a dependency graph, and a backfill from the `**Зависимости.**` body lines
+- Phase 10 added (2026-11-13): Telegram Bot Queries — read-only bot commands (ticket card, who/me/week/free/stuck/blocked/review/daily/meetings/phase/roadmap/tz/find) in the bound team chat and linked private chats; the lead approved the full set
 
 ### Decisions
 
@@ -387,6 +395,21 @@ Recent decisions affecting current work:
 - [Phase 9]: 09-07: a Needs chip focuses its target with preventScroll so scrollIntoView (smooth unless reduced motion) is the only scroll
 - [Phase 09]: ADR 0027 amends ADR 0026's scope (can_assign also covers dependency links) without editing 0026
 - [Phase 09]: Phase 9 is green locally: 6066 api tests, 3245 UI tests, empty contract diff; backfill apply waits for the lead's yes
+- [Phase 10]: apply_updates returns ApplyResult(replies, intents); query intents leave the poll transaction as plain data and are answered in one committed session per batch (ensure_current first, savepoint per query)
+- [Phase 10]: Bot answers are plain text; every title and display name goes through telegram_cards.safe (full-width at sign and solidus, controls and bidi stripped)
+- [Phase 10]: The /t handler reads the batch's team_status before cycle info so the week key reflects the lazy week close
+- [Phase 10]: Private intents carry user_id (the linked account) and asker (the sender id); still_allowed re-checks both in the answers' session
+- [Phase 10]: Linked private chats get help_text(private) at RANK_HELP for unknown text and a bare /start (D-20); unlinked chats keep HELP_TEXT for every text
+- [Phase 10]: 10-03: fit_lines takes (header, rows, cap, link, budget); the /t card's old fitter is renamed fit_text
+- [Phase 10]: 10-03: list answers cap at 15 rows, end with '…and N more → link' or the bare link, headings are not rows; empty lists answer one sentence plus the link
+- [Phase 10]: 10-03: /daily passes only names and Blocker texts to the renderer (never Progress or Help); /review never shows a PR number, repo or URL
+- [Phase 10]: 10-04: meeting_service.team_upcoming filters audience == team itself and returns TeamOccurrenceView with no call link, doc or notes path, RSVP or id; the group never uses visible_clause(SYSTEM)
+- [Phase 10]: 10-04: /me shows mentions (key and title only) and the Friday report status only in a linked private chat; the team chat gets the week and the reviews
+- [Phase 10]: 10-04: /find lists tickets only, each row with its own ticket link (no search link, D-21), never echoes the query
+- [Phase 10]: 10-05: bot query limits live in the one worker's memory (windows count admissions; a dropped question takes no window place); take_due runs only when the answers' session has room, so a question waits rather than being lost
+- [Phase 10]: 10-05: the menu is the 15 query commands plus stop (default scope) and the 15 (all_group_chats), published after every ok getMe; a scope failure is logged by code and the next scope still tried
+- [Phase 10]: 10-06: ADR 0023 keeps frontmatter status accepted (docs_sync fails closed on unknown statuses); the amendment shows as 'accepted (amended by 0028)' in the index and a blockquote
+- [Phase 10]: 10-06: the Settings → Telegram command hint shows whenever Telegram is on, including the link waiting/expired states
 
 ### Pending Todos
 
@@ -411,6 +434,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-13T04:19:47.960Z
-Stopped at: Phase 9 complete — all phases complete
+Last session: 2026-11-14T08:18:42.850Z
+Stopped at: Completed 10-06-PLAN.md
 Resume file: None

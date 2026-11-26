@@ -21,6 +21,7 @@ import uuid
 from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -29,13 +30,21 @@ from sqlalchemy import select
 from src.core.config import settings
 from src.core.db import SessionLocal
 from src.integrations.telegram_client import TelegramClient
-from src.models import ActivityEvent, GithubDelivery, Notification, OutboundEmail, User
-from src.services import email_service
-from src.worker import loop
+from src.models import (
+    ActivityEvent,
+    GithubDelivery,
+    Notification,
+    OutboundEmail,
+    TelegramState,
+    User,
+)
+from src.services import email_service, telegram_query_service, telegram_service
+from src.worker import loop, telegram_queries
 from src.worker import telegram as tg_worker
 
 from .github_helpers import TEST_SECRET, URL, signed
-from .telegram_helpers import FakeBotApi, err, tg_client
+from .telegram_helpers import FAKE_TOKEN, FakeBotApi, err, private_text, tg_client
+from .telegram_query_helpers import TEAM_CHAT, ask, bind_team_chat
 from .test_github_scenarios import _fixture
 from .test_reports import _travel
 from .test_telegram_outbox import (  # noqa: F401  (_fresh_process_state is an autouse fixture)
@@ -282,3 +291,98 @@ async def test_a_failing_telegram_step_logs_the_sub_step_and_a_class_name_only(
     assert SECRET_TEXT not in caplog.text
     assert "connection refused" not in caplog.text  # the ConnectError text of raise_all
     assert "Traceback" not in caplog.text
+
+
+# ── the bot's query answers never hurt the poll (Phase 10, D-14, D-19; BOTQ-05) ──
+
+TEAM_QUERY = "/t@ulbi_test_bot UL-1"
+
+
+async def _link_token(user: User) -> str:
+    async with SessionLocal() as db:
+        u = await db.get(User, user.id)
+        issued = await telegram_service.issue_link_token(db, user=u, purpose="user_link", now=NOW)
+        await db.commit()
+        return issued.token
+
+
+async def _query_tick(member: User) -> tuple[FakeBotApi, loop.TickResult]:
+    """One tick: a team-chat query and, in the same batch, a member's private `/start TOKEN`."""
+    await bind_team_chat()
+    token = await _link_token(member)
+    api = FakeBotApi()
+    api.updates = [
+        ask(1, TEAM_QUERY, from_id=6_284_019_377),
+        private_text(2, MEMBER_CHAT, "/start " + token),
+    ]
+    with _travel(NOW):
+        client = tg_client(api)
+        try:
+            result = await loop.tick(
+                now=NOW, session_factory=SessionLocal, stop=asyncio.Event(), telegram=client
+            )
+        finally:
+            await client.aclose()
+    return api, result
+
+
+async def _assert_poll_unhurt(api: FakeBotApi, result: loop.TickResult, member: User) -> None:
+    assert result.ok is True
+    beat = json.loads(Path(settings.WORKER_HEARTBEAT_PATH).read_text(encoding="utf-8"))
+    assert beat["last_tick_ok"] is True
+    (confirmation,) = api.sent_to(MEMBER_CHAT)
+    assert confirmation["text"].startswith("Connected to Ulbi Tracker as Member.")
+    async with SessionLocal() as db:
+        assert (await db.get(User, member.id)).telegram_chat_id == MEMBER_CHAT
+        assert (await db.get(TelegramState, 1)).update_offset == 3
+
+
+def _quiet(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.DEBUG)
+    for logger in ("markdown_it", "aiosqlite"):
+        logging.getLogger(logger).setLevel(logging.INFO)
+
+
+async def test_a_raising_query_answers_the_generic_line_and_the_bind_still_lands(
+    member, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    _quiet(caplog)
+
+    async def boom(db, intent, batch):
+        raise RuntimeError("UL-1 secret " + FAKE_TOKEN)
+
+    monkeypatch.setitem(telegram_query_service.HANDLERS, "t", boom)
+
+    api, result = await _query_tick(member)
+
+    await _assert_poll_unhurt(api, result, member)
+    (answer,) = api.sent_to(TEAM_CHAT)
+    assert answer["text"] == "Something went wrong. Try again later."
+    assert answer["reply_parameters"]["message_id"] == 1
+    failures = [r.getMessage() for r in caplog.records if "failed" in r.getMessage()]
+    assert failures == ["telegram: query t failed: RuntimeError"]
+    assert all(r.exc_info is None and r.exc_text is None for r in caplog.records)
+    assert "Traceback" not in caplog.text
+    assert "secret" not in caplog.text
+    assert FAKE_TOKEN not in caplog.text and FAKE_TOKEN.split(":", 1)[1] not in caplog.text
+
+
+async def test_a_raising_ensure_current_in_the_answers_session_keeps_the_poll(
+    member, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    _quiet(caplog)
+
+    async def boom(db, now=None):
+        raise RuntimeError("the week " + FAKE_TOKEN)
+
+    # Only the answers' session: the worker's own cycle step keeps the real one.
+    monkeypatch.setattr(telegram_queries, "cycle_service", SimpleNamespace(ensure_current=boom))
+
+    api, result = await _query_tick(member)
+
+    await _assert_poll_unhurt(api, result, member)
+    assert api.sent_to(TEAM_CHAT) == []
+    failures = [r.getMessage() for r in caplog.records if "failed" in r.getMessage()]
+    assert failures == ["telegram: queries failed: RuntimeError"]
+    assert "Traceback" not in caplog.text and "the week" not in caplog.text
+    assert FAKE_TOKEN not in caplog.text

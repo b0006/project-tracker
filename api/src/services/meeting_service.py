@@ -13,6 +13,8 @@ CLI) sees every meeting, anyone else a `team` meeting or a `selected` one they a
 meeting the caller may not see answers exactly like one that does not exist (404 `not_found`).
 The audience of a `team` meeting is every active non-system user at read time; a `selected`
 meeting's is its listed people who are still active (the system user is never an attendee).
+The bot's team chat has no actor: its read, `team_upcoming` (Phase 10, D-23), filters
+`audience == "team"` itself and returns views with no call link, never `visible_clause(SYSTEM)`.
 
 Services flush, adapters commit. This module imports only `core`, `models`, `authz` and
 `sqlalchemy` at the top, never another service (`docs_service` is imported inside the functions
@@ -130,6 +132,20 @@ class OccurrenceView:
     # The series is cancelled (R2, for ui WR-05): an occurrence held before the cancel keeps its
     # own status, but nothing on it can be answered or changed any more.
     series_cancelled: bool
+
+
+@dataclass(frozen=True)
+class TeamOccurrenceView:
+    """One coming occurrence of a `team` meeting as the bot's team chat shows it (Phase 10,
+    D-23, ADR 0028). By construction it has no call link, no doc or notes path, no RSVP and no
+    id, so the group can never render them."""
+
+    title: str
+    kind: str
+    start: datetime  # UTC
+    end: datetime  # UTC
+    tz: str  # the organizer's zone
+    status: str  # scheduled | moved
 
 
 @dataclass(frozen=True)
@@ -934,6 +950,53 @@ async def list_occurrences(
     views = [_occurrence_view(m, occ, actor, ctx) for m, occ in found]
     views.sort(key=lambda v: (v.start, v.meeting_id))
     return views
+
+
+async def team_upcoming(
+    db: AsyncSession, *, now: datetime, days: int = 7, limit: int | None = 10
+) -> list[TeamOccurrenceView]:
+    """The next occurrences of `team` meetings, for the bot's team chat (Phase 10, D-11, D-23):
+    the window `[now, now + days)` with overlap semantics like `list_occurrences` (a call
+    already under way is included), scheduled or moved only, sorted by start then meeting id,
+    at most `limit` (None: all of them, within `OCCURRENCES_MAX`, so the bot can say how many
+    more there are). A cancelled series is not listed, and a skipped occurrence is never
+    expanded, so every occurrence found is scheduled or moved (no status filter, review IN-06).
+
+    The group has no actor, so this read filters `Meeting.audience == "team"` itself: it never
+    goes through `visible_clause(SYSTEM)` (or any lead), which would show every `selected`
+    meeting, a 1:1 included. The views carry no call link, doc or notes path, RSVP or id."""
+    meetings = list(
+        (
+            await db.execute(
+                select(Meeting)
+                .where(Meeting.audience == "team", Meeting.cancelled_at.is_(None))
+                .order_by(Meeting.id)
+            )
+        ).scalars()
+    )
+    exceptions = await _exceptions(db, [m.id for m in meetings])
+    end = now + timedelta(days=days)
+    found: list[tuple[Meeting, recurrence.Occurrence]] = []
+    for meeting in meetings:
+        found.extend(
+            (meeting, occ)
+            for occ in recurrence.expand(
+                rule_of(meeting), exceptions[meeting.id], start=now, end=end, include_skipped=False
+            )
+        )
+    found.sort(key=lambda item: (item[1].start, item[0].id))
+    found = cap_occurrences(found, "team chat", now=now, end_of=lambda item: item[1].end)
+    return [
+        TeamOccurrenceView(
+            title=m.title,
+            kind=m.kind,
+            start=occ.start,
+            end=occ.end,
+            tz=m.tz,
+            status=occurrence_status(m, occ),
+        )
+        for m, occ in (found if limit is None else found[:limit])
+    ]
 
 
 def cap_occurrences[T](

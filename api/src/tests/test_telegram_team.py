@@ -24,6 +24,7 @@ from sqlalchemy import select, text
 from src.core.config import settings
 from src.core.db import SessionLocal
 from src.core.security import hash_secret
+from src.integrations.telegram_cards import help_text
 from src.models import TelegramLinkToken, TelegramState, User
 from src.services import telegram_service
 from src.worker import loop
@@ -309,8 +310,11 @@ async def test_every_failed_check_binds_nothing_and_says_nothing(
     if case != "private_chat":
         assert api.bodies("sendMessage") == []  # no oracle in the group
     else:
-        # A private chat never binds a team chat; it only gets the fixed help text.
-        assert [b["text"] for b in api.sent_to(LEAD_CHAT)] == [telegram_service.HELP_TEXT]
+        # A private chat never binds a team chat. D-20 (Phase 10, a deliberate change): the lead's
+        # chat is linked, so it now gets the private command list instead of the connect help.
+        assert [b["text"] for b in api.sent_to(LEAD_CHAT)] == [
+            help_text("private", "ulbi_test_bot")
+        ]
 
 
 # ── topics (A4, A24) ─────────────────────────────────────────────────────────

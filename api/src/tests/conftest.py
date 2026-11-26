@@ -258,6 +258,14 @@ async def _truncate(_init_db):
     yield
 
 
+@pytest.fixture(autouse=True)
+def _fresh_bot_query_state() -> None:
+    """Phase 10: each test starts as a fresh worker process for the bot's query answers."""
+    from src.worker import telegram_queries
+
+    telegram_queries._reset()
+
+
 @pytest.fixture
 async def file_db(tmp_path):
     """Two engines on one temp *file* DB, for real races (the shared in-memory test engine uses

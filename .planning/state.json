@@ -62,6 +62,11 @@
       "number": "8",
       "name": "Sub-lead Ticket Assignment",
       "status": "complete"
+    },
+    {
+      "number": "9",
+      "name": "Ticket Dependencies",
+      "status": "complete"
     }
   ],
   "next": {
@@ -69,5 +74,5 @@
     "label": "Start a new milestone",
     "reason": "All phases complete — start a new milestone"
   },
-  "updated_at": "2026-11-13T05:25:41.150Z"
+  "updated_at": "2026-11-14T05:23:05.015Z"
 }
