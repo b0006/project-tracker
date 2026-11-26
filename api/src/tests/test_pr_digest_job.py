@@ -518,7 +518,7 @@ async def test_each_run_logs_one_counts_only_line(
     (record,) = _digest_records(caplog)
     assert record.levelno == logging.DEBUG
     assert record.getMessage() == (
-        "pr digest: queued 0, nothing new 3, held 0, not deliverable 0, disabled 0, failed 0"
+        "pr digest: queued 0, nothing new 3, held 0, not deliverable 0, disabled 0, errors 0"
     )
 
     await store_pr(
@@ -551,7 +551,7 @@ async def test_each_run_logs_one_counts_only_line(
     assert record.levelno == logging.INFO
     assert record.name == "tracker.worker"
     assert record.getMessage() == (
-        "pr digest: queued 1, nothing new 1, held 1, not deliverable 0, disabled 0, failed 0"
+        "pr digest: queued 1, nothing new 1, held 1, not deliverable 0, disabled 0, errors 0"
     )
     # Once an earlier test has run the worker's configure_logging, its TokenRedactingFilter on the
     # root handlers folds the args into the message (args None); the exact message above pins
@@ -564,7 +564,7 @@ async def test_each_run_logs_one_counts_only_line(
     await _run(msk(11, 14, 0, 25))
     (record,) = _digest_records(caplog)
     assert record.levelno == logging.INFO
-    assert record.getMessage().endswith("disabled 1, failed 0")
+    assert record.getMessage().endswith("disabled 1, errors 0")
 
     seen += caplog.records
     runs = list(seen)  # the digest runs alone
@@ -636,7 +636,7 @@ async def test_an_unreadable_state_is_re_baselined_and_the_other_leads_still_get
     messages = [r.getMessage() for r in _digest_records(caplog)]
     assert "pr digest: subscription state unreadable, re-baselined" in messages
     assert messages[-1] == (
-        "pr digest: queued 1, nothing new 1, held 0, not deliverable 0, disabled 0, failed 0"
+        "pr digest: queued 1, nothing new 1, held 0, not deliverable 0, disabled 0, errors 0"
     )
 
     # The next hour reads the repaired state like any other.
@@ -677,7 +677,7 @@ async def test_a_subscription_that_raises_is_skipped_by_class_and_rolled_back_al
     assert "pr digest: subscription skipped: RuntimeError" in messages
     (line,) = [m for m in messages if m.startswith("pr digest: queued")]
     assert line == (
-        "pr digest: queued 1, nothing new 0, held 0, not deliverable 0, disabled 0, failed 1"
+        "pr digest: queued 1, nothing new 0, held 0, not deliverable 0, disabled 0, errors 1"
     )
     assert all(secret not in r.getMessage() for r in caplog.records)
     final = [r for r in _digest_records(caplog) if r.getMessage().startswith("pr digest: queued")]

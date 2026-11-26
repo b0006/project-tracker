@@ -35,12 +35,13 @@ The rules of one run, per subscription, in order (D-03, D-05 revised, D-06, D-17
    the PRs waiting now), so linking later replays nothing (D-16).
 4. **Only when something is new.** Nothing is queued when the selection has no trigger.
 5. **Counts only in the log.** Each run writes one line, `pr digest: queued N, nothing new N,
-   held N, not deliverable N, disabled N, failed N` (INFO when something was queued, turned off
-   or failed, else DEBUG), and never a title, login, repo, PR number, chat id or user id (D-08).
+   held N, not deliverable N, disabled N, errors N` (INFO when something was queued, turned off
+   or raised, else DEBUG), and never a title, login, repo, PR number, chat id or user id (D-08).
 
 Each subscription runs in its own savepoint (review WR-01, the `meeting_notify` pattern): one
 that raises is rolled back, logged `pr digest: subscription skipped: <Class>` (the class only,
-never the exception's text or an id) and counted `failed`, and the other leads' digests go on.
+never the exception's text or an id) and counted under `errors`, and the other leads' digests go
+on. (The word "failed" stays out of the run line: other steps' log filters look for it.)
 The state is read defensively (`_read_state`): a `state_json` of the wrong shape (a non-object,
 a non-integer `seq` or `waiting` entry, an unreadable or naive `since`, an `inflight` without a
 `dedupe_key`) is re-baselined like a new subscription, logged `pr digest: subscription state
@@ -83,9 +84,7 @@ def hour_key(now: datetime) -> str:
 
 async def _eligible_user_ids(db: AsyncSession) -> list[int]:
     rows = await db.execute(
-        select(User.id)
-        .where(User.is_active.is_(True), User.is_system.is_(False), User.role == "lead")
-        .order_by(User.id)
+        select(User.id).where(publication_service.recipients_clause(TOPIC)).order_by(User.id)
     )
     return list(rows.scalars())
 
@@ -195,7 +194,7 @@ async def run(db: AsyncSession, *, now: datetime) -> None:
     synced = await publication_service.sync_user_subscriptions(
         db, topic=TOPIC, user_ids=await _eligible_user_ids(db), baseline=baseline, now=now
     )
-    counts = dict.fromkeys(("queued", "nothing_new", "held", "not_deliverable", "failed"), 0)
+    counts = dict.fromkeys(("queued", "nothing_new", "held", "not_deliverable", "errors"), 0)
     key = hour_key(now)
     for item in synced.subscribed:
         try:
@@ -204,7 +203,7 @@ async def run(db: AsyncSession, *, now: datetime) -> None:
         except Exception as exc:
             # The class only: never the exception's text, an id, a title or a login (D-08).
             log.warning("pr digest: subscription skipped: %s", type(exc).__name__)
-            outcome = "failed"
+            outcome = "errors"
         counts[outcome] += 1
     _log_counts(counts, disabled=synced.disabled)
 
@@ -287,14 +286,14 @@ async def _run_one(
 
 def _log_counts(counts: dict[str, int], *, disabled: int) -> None:
     """The run's one log line (rule 5, D-08): counts only, never a title, login, repo, number,
-    chat id or user id. INFO when something was queued, turned off or failed, else DEBUG."""
+    chat id or user id. INFO when something was queued, turned off or raised, else DEBUG."""
     log.log(
-        logging.INFO if counts["queued"] or disabled or counts["failed"] else logging.DEBUG,
-        "pr digest: queued %d, nothing new %d, held %d, not deliverable %d, disabled %d, failed %d",
+        logging.INFO if counts["queued"] or disabled or counts["errors"] else logging.DEBUG,
+        "pr digest: queued %d, nothing new %d, held %d, not deliverable %d, disabled %d, errors %d",
         counts["queued"],
         counts["nothing_new"],
         counts["held"],
         counts["not_deliverable"],
         disabled,
-        counts["failed"],
+        counts["errors"],
     )

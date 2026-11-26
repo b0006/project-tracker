@@ -18,6 +18,7 @@ from datetime import datetime, timedelta
 import pytest
 from sqlalchemy import delete, select, update
 
+from src.core.config import settings
 from src.core.db import SessionLocal
 from src.models import OutboundTelegram, TelegramDestination, TelegramSubscription, User
 from src.services import publication_service, telegram_outbox_service
@@ -25,6 +26,7 @@ from src.services import publication_service, telegram_outbox_service
 from .pr_digest_helpers import (  # noqa: F401  (pr_digest_worker is a fixture)
     LEAD_CHAT,
     TOPIC,
+    deactivate,
     enable_telegram,
     link,
     msk,
@@ -32,6 +34,7 @@ from .pr_digest_helpers import (  # noqa: F401  (pr_digest_worker is a fixture)
     pr_digest_worker,
     seed_state,
     send_messages,
+    set_role,
     tick,
 )
 from .telegram_helpers import FakeBotApi, err
@@ -301,3 +304,65 @@ async def test_the_claim_never_writes_a_subscription(linked_lead):
     async with SessionLocal() as db:
         (after,) = (await db.execute(_subscription_rows())).all()
     assert after == before
+
+
+# ── The topic's recipient rule at claim (review WR-04) ──────────────────────────────────────
+
+
+def test_every_topic_names_who_may_receive_it():
+    assert set(publication_service.TOPIC_RECIPIENTS) == set(publication_service.TOPICS)
+
+
+async def _make_system(user: User) -> None:
+    async with SessionLocal() as db:
+        (await db.get(User, user.id)).is_system = True
+        await db.commit()
+
+
+@pytest.mark.parametrize("how", ["demoted", "deactivated", "system"])
+async def test_a_digest_queued_for_a_lead_who_stops_being_one_is_skipped_at_claim(
+    linked_lead, monkeypatch, how
+):
+    # The job is off, so its hourly sync cannot turn the subscription off first: only the
+    # claim's own check stands between the digest and a former lead.
+    monkeypatch.setattr(settings, "PR_DIGEST_ENABLED", False)
+    await _publish(linked_lead, now=T, expires_at=T + timedelta(minutes=55))
+    if how == "demoted":
+        await set_role(linked_lead, "member")
+    elif how == "deactivated":
+        await deactivate(linked_lead)
+    else:
+        await _make_system(linked_lead)
+    async with SessionLocal() as db:
+        (before,) = (await db.execute(_subscription_rows())).all()
+    api = FakeBotApi()
+
+    await tick(api, now=T + timedelta(seconds=5))
+
+    (row,) = await outbound_rows()
+    assert (row.status, row.last_error, row.body_html) == ("skipped", "unsubscribed", None)
+    assert send_messages(api, LEAD_CHAT) == []
+    async with SessionLocal() as db:
+        (after,) = (await db.execute(_subscription_rows())).all()
+    assert after == before and after.enabled is True  # the claim never writes it
+
+
+async def test_a_digest_for_a_lead_who_is_still_one_goes_out(linked_lead, monkeypatch):
+    monkeypatch.setattr(settings, "PR_DIGEST_ENABLED", False)
+    await _publish(linked_lead, now=T, expires_at=T + timedelta(minutes=55))
+    api = FakeBotApi()
+    await tick(api, now=T + timedelta(seconds=5))
+    (row,) = await outbound_rows()
+    assert row.status == "sent"
+    assert len(send_messages(api, LEAD_CHAT)) == 1
+
+
+async def test_a_waiting_row_of_a_topic_this_build_does_not_know_is_skipped(linked_lead):
+    await _publish(linked_lead, now=T, expires_at=T + timedelta(minutes=55))
+    async with SessionLocal() as db:
+        await db.execute(update(OutboundTelegram).values(topic="releases"))
+        await db.execute(update(TelegramSubscription).values(topic="releases"))
+        await db.commit()
+    await tick(FakeBotApi(), now=T + timedelta(seconds=5))
+    (row,) = await outbound_rows()
+    assert (row.status, row.last_error) == ("skipped", "unsubscribed")

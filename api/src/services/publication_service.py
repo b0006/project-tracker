@@ -16,7 +16,10 @@ never a schema change.
 
 Telegram code never writes subscriptions (D-16): unlinking, `/stop`, a 403 or DMs off keep the
 row as it is, and the topic's job moves its state on while the user cannot receive (so linking
-later replays nothing). The outbox's claim only reads them (`_stale_publications`).
+later replays nothing). The outbox's claim only reads them (`_stale_publications`), together
+with the topic's recipient rule (`TOPIC_RECIPIENTS`), so a waiting publication is skipped the
+moment its user stops being eligible, not an hour later when the job's sync turns the
+subscription off.
 """
 
 from __future__ import annotations
@@ -26,7 +29,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import select, text
+from sqlalchemy import ColumnElement, and_, select, text
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -34,6 +37,25 @@ from ..models import TelegramDestination, TelegramSubscription, User
 
 # Topic -> the destination kinds it may reach. Only `user_dm` has a sender in this phase.
 TOPICS: dict[str, frozenset[str]] = {"pr_digest": frozenset({"user_dm"})}
+
+
+def _active_leads() -> ColumnElement[bool]:
+    return and_(User.is_active.is_(True), User.is_system.is_(False), User.role == "lead")
+
+
+# Topic -> who may receive it through a `user_dm`, as a condition on `User` (review WR-04). The
+# topic's job subscribes exactly these users, and the outbox's claim checks the same condition
+# again (`telegram_outbox_service._stale_publications`), so a digest queued for a lead who is
+# demoted or deactivated before it goes out is never sent to them. `pr_digest`: an active,
+# non-system lead (D-01), never a member.
+TOPIC_RECIPIENTS: dict[str, Callable[[], ColumnElement[bool]]] = {"pr_digest": _active_leads}
+
+
+def recipients_clause(topic: str) -> ColumnElement[bool]:
+    """The users who may receive `topic` now (`TOPIC_RECIPIENTS`). KeyError for an unknown
+    topic."""
+    return TOPIC_RECIPIENTS[topic]()
+
 
 # `state_json.off`: why the sync turned a subscription off. Only a subscription with this marker
 # is turned on again by the sync; one disabled any other way stays off (D-13).

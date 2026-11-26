@@ -82,7 +82,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from typing import Protocol
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -698,10 +698,14 @@ async def _stale_meeting_dms(db: AsyncSession, *, now: datetime) -> None:
 
 async def _stale_publications(db: AsyncSession, *, now: datetime) -> None:
     """Skip the waiting publications nobody subscribes to any more (Phase 12, D-13, D-16): a
-    pending `dm` row with a `topic` whose `destination_id` is NULL (the destination is gone) or
-    whose `(destination_id, topic)` subscription is missing or disabled (e.g. a lead demoted
-    after the digest was queued) is `skipped` `unsubscribed`, body nulled, lease cleared, due or
-    still held. It reads `telegram_subscriptions` and never writes it. Only flushes."""
+    pending `dm` row with a `topic` whose `destination_id` is NULL (the destination is gone),
+    whose `(destination_id, topic)` subscription is missing or disabled, or whose user is no
+    longer one the topic may reach (`publication_service.TOPIC_RECIPIENTS`: for `pr_digest` an
+    active, non-system lead; review WR-04, so a lead demoted or deactivated after the digest was
+    queued never gets it, even before the next hourly sync turns the subscription off), or whose
+    topic this build does not know, is `skipped` `unsubscribed`, body nulled, lease cleared, due
+    or still held. It reads `telegram_subscriptions` and `users` and never writes either. Only
+    flushes."""
     del now  # every waiting row is checked, due or held
     subscribed = (
         select(TelegramSubscription.id)
@@ -713,13 +717,25 @@ async def _stale_publications(db: AsyncSession, *, now: datetime) -> None:
         .correlate(OutboundTelegram)
         .exists()
     )
+    eligible = or_(
+        *(
+            (OutboundTelegram.topic == topic)
+            & select(User.id)
+            .where(
+                User.id == OutboundTelegram.user_id, publication_service.recipients_clause(topic)
+            )
+            .correlate(OutboundTelegram)
+            .exists()
+            for topic in publication_service.TOPIC_RECIPIENTS
+        )
+    )
     await db.execute(
         update(OutboundTelegram)
         .where(
             (OutboundTelegram.kind == "dm")
             & (OutboundTelegram.status == "pending")
             & OutboundTelegram.topic.is_not(None)
-            & (OutboundTelegram.destination_id.is_(None) | ~subscribed)
+            & (OutboundTelegram.destination_id.is_(None) | ~subscribed | ~eligible)
         )
         .values(status="skipped", body_html=None, lease_until=None, last_error=UNSUBSCRIBED)
     )
