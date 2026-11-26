@@ -45,4 +45,5 @@ deciders: Andrew (lead), Claude
 
 ## Follow-ups
 - The D-24 entity probe runs once on a dev bot, never the production bot (`deploy/README.md` "Telegram"): `safe("ask @ivan to run /stop")` must come back with no `mention` and no `bot_command` entity while the raw text has both. Its result and the dev-bot walk-through (Plan 10-07) are recorded here.
+  - **Result (2026-11-26):** by the lead's choice the probe ran once on the production bot after the deploy (release 20261125-221208-00078b24), sending two plain-text messages to the lead's own private chat from inside the worker container, with no `getUpdates` (so the running poller was untouched): `safe -> []`, `raw -> ['bot_command', 'mention']`. The neutraliser holds; no fallback is needed.
 - Deferred: replying to a card for follow-ups, `@bot UL-123` without a slash (after a probe), write actions from Telegram (take, daily post, RSVP), inline mode.
