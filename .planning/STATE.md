@@ -3,14 +3,14 @@ gsd_state_version: "1.0"
 current_phase: 12
 current_phase_name: PR Digest
 status: executing
-stopped_at: Completed 12-01-PLAN.md
-last_updated: "2026-11-26T00:37:54.707Z"
-state_head: fb0b9175e297c657bd55d20307ed29826fd103db
+stopped_at: Completed 12-02-PLAN.md
+last_updated: "2026-11-26T00:56:03.409Z"
+state_head: 5b652c51a66e1121fe41b1edf4429bf4467e4016
 progress:
   total_phases: 16
   completed_phases: 14
   total_plans: 191
-  completed_plans: 184
+  completed_plans: 185
   percent: 88
 last_activity: 2026-11-10
 last_activity_desc: Phase 7 (Meeting Calendar and Time Zones) complete — deployed in release 20261110-114314-6c1afadd and verified (production public checks + signed-in walk-through on a local copy of the same commit)
@@ -202,6 +202,7 @@ Decided 2026-11-08 (lead): phases 5.1–5.4 inserted (5.1 = sign-in and registra
 | Phase 11 P07 | 60 min | 3 tasks | 13 files |
 | Phase 11 P08 | 10 min | 2 tasks | 2 files |
 | Phase 12 P01 | 8min | 2 tasks | 7 files |
+| Phase 12 P02 | 15min | 3 tasks | 14 files |
 
 ## Accumulated Context
 
@@ -439,6 +440,7 @@ Recent decisions affecting current work:
 - [Phase 11]: 11-08: the UAT stack runs with DB_SCHEMA_REPO empty; checks 4 and 5 (the worker with the default repo, the real planktonic read) run last and only with the lead's yes, since they read api.github.com and replace the fixture page
 - [Phase 12]: 12-01: telegram_destinations stores a chat id only on a channel row (ck_telegram_destinations_chat); user DM and team chat ids stay in users / telegram_state and are read at claim time
 - [Phase 12]: 12-01: a user_dm publication is a dm outbox row with destination_id and topic; kind pub is reserved for chat destinations and no code writes it yet
+- [Phase 12]: 12-02: a user_dm publication is a dm outbox row with destination_id and topic, claimed alone; subscriptions baselined at the current store
 
 ### Pending Todos
 
@@ -463,6 +465,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-26T00:37:25.910Z
-Stopped at: Completed 12-01-PLAN.md
+Last session: 2026-11-26T00:56:01.562Z
+Stopped at: Completed 12-02-PLAN.md
 Resume file: None

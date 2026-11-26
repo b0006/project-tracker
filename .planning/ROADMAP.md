@@ -765,7 +765,7 @@ Phases 1 → 5 executed in order. After Phase 5, lanes: Lane A 5.1 → 6 (its ow
 | 9. Ticket Dependencies | 8/8 | Complete    | 2026-11-13 |
 | 10. Telegram Bot Queries | 6/7 | Executed — UAT deferred (10-07 after Phase 11) | - |
 | 11. DB Schema View | 8/8 | Complete    | 2026-11-15 |
-| 12. PR Digest | 1/7 | In Progress | - |
+| 12. PR Digest | 2/7 | In Progress | - |
 
 ### Phase 9: Ticket Dependencies
 
@@ -855,11 +855,11 @@ Plans:
   3. The digest reaches only active leads with a linked Telegram and DMs on, through a generic publication path (topics → subscriptions → destinations: today a lead's DM; a future team chat or channel needs no migration) with the existing DM rules (quiet hours, rate interval, retries, expiry); people-written text is escaped/neutralised; nothing is logged but counts and codes; `PR_DIGEST_ENABLED=false` turns it off.
   4. No REST contract or MCP change unless the plan proves one is needed; the `/github` Scheduled jobs card lists the digest job; ADR, ARCHITECTURE, CLAUDE.md, deploy/README, CHANGELOG updated.
   5. Full api and ui suites green locally; the migration is deploy-safe and data-preserving; UAT on the fake transport, plus a real-Telegram check only with the lead's yes.
-**Plans:** 1/7 plans executed in 5 waves
+**Plans:** 2/7 plans executed in 5 waves
 
 Plans:
 - [x] 12-01-PLAN.md — Wave 1: migration 0024 (`github_pull_requests`, `telegram_destinations`, `telegram_subscriptions`; one `outbound_telegram` rebuild adding kind `pub`, `destination_id`, `topic`), the models, data-preserving tests both ways and against the 0023 release's rows
-- [ ] 12-02-PLAN.md — Wave 2: tracer: a webhook PR → the store (`record_pr_snapshot`) → the hourly `pr_digest` job → `publication_service` → `queue_publication` → one DM to the linked lead only (fake Bot API); `PR_DIGEST_ENABLED` and the jobs view; topic rows sent alone under the DM rules; the shared test helpers
+- [x] 12-02-PLAN.md — Wave 2: tracer: a webhook PR → the store (`record_pr_snapshot`) → the hourly `pr_digest` job → `publication_service` → `queue_publication` → one DM to the linked lead only (fake Bot API); `PR_DIGEST_ENABLED` and the jobs view; topic rows sent alone under the DM rules; the shared test helpers
 - [ ] 12-03-PLAN.md — Wave 3: the store complete: review decisions (`record_pr_review`), replay safety and `ready_at`, the reconcile and discovery feeds, the 30-day prune of closed PRs
 - [ ] 12-04-PLAN.md — Wave 3: the digest content: own PRs, bots, tags, ages, caps, the plain overflow line, the UTF-16 budget, org-only links (end to end and pure edge cases)
 - [ ] 12-05-PLAN.md — Wave 3: the delivery state machine (quiet-hours hold, one in flight, failures re-included, no backlog after relinking, demotion, stale publications, counts-only log) and the layering locks for every new module
