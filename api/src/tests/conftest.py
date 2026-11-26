@@ -206,6 +206,7 @@ async def _truncate(_init_db):
             "cycle_tickets",
             "ticket_git_links",  # Phase 4: before tickets (FK ON DELETE CASCADE)
             "github_deliveries",
+            "github_pull_requests",  # Phase 12: the org PR store (no FK)
             "github_unmapped_accounts",
             "scheduled_runs",
             "notifications",
@@ -234,6 +235,9 @@ async def _truncate(_init_db):
             "auth_links",  # Phase 5.1: sign-in links and the mail outbox, before users
             "outbound_emails",
             "outbound_telegram",  # Phase 6: the Telegram outbox, tokens and state, before users
+            # Phase 12: the subscriptions before their destinations, both before users (FKs).
+            "telegram_subscriptions",
+            "telegram_destinations",
             "telegram_link_tokens",
             "telegram_state",
             "db_schema_state",  # Phase 11: the schema refresh state (one row, no FK)

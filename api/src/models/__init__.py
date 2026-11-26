@@ -10,7 +10,7 @@ from .daily import DailyPost, DailyPostTicket
 from .db_schema import DbSchemaState
 from .doc import DocComment, DocPage, DocPageVersion, DocSection
 from .event import ActivityEvent
-from .github import GithubDelivery, GithubUnmappedAccount, TicketGitLink
+from .github import GithubDelivery, GithubPullRequest, GithubUnmappedAccount, TicketGitLink
 from .meeting import (
     CalendarFeed,
     Meeting,
@@ -29,7 +29,13 @@ from .revoked_refresh_token import RevokedRefreshToken
 from .roadmap import Phase, PhaseImport, PhaseLink, TicketImport
 from .scheduled_run import ScheduledRun
 from .team_settings import TeamSettings, TeamSettingsChange, TeamSettingsOverride
-from .telegram import OutboundTelegram, TelegramLinkToken, TelegramState
+from .telegram import (
+    OutboundTelegram,
+    TelegramDestination,
+    TelegramLinkToken,
+    TelegramState,
+    TelegramSubscription,
+)
 from .ticket import Ticket, TicketAssignee
 from .ticket_key_watermark import TicketKeyWatermark
 from .ticket_link import TicketLink
@@ -55,6 +61,7 @@ __all__ = [
     "DocPageVersion",
     "DocSection",
     "GithubDelivery",
+    "GithubPullRequest",
     "GithubUnmappedAccount",
     "Meeting",
     "MeetingAttendee",
@@ -75,8 +82,10 @@ __all__ = [
     "TeamSettings",
     "TeamSettingsChange",
     "TeamSettingsOverride",
+    "TelegramDestination",
     "TelegramLinkToken",
     "TelegramState",
+    "TelegramSubscription",
     "Ticket",
     "TicketAssignee",
     "TicketGitLink",

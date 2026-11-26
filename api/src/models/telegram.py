@@ -12,7 +12,8 @@ so it is exact), the cached bot identity and the team chat binding with its brok
 (`team_last_error`) and its generation (`team_binding_gen`). Migration 0017 seeds the row; under
 the `create_all` test schema the service creates it on first use.
 
-`OutboundTelegram`: the Telegram outbox (`dm` rows from the bell fan-out, `team_report` parts).
+`OutboundTelegram`: the Telegram outbox (`dm` rows from the bell fan-out and the `user_dm`
+publications, `team_report` parts).
 Only `telegram_outbox_service`, `telegram_service` (failing the parts of a binding that ended)
 and the worker write it. Chat ids are never stored here (they are read from the user or the
 state row at claim time) and never leave the server. A `dm` body is nulled at its final
@@ -21,8 +22,20 @@ outcome; a team part keeps its body until it is sent, so a re-post re-sends the 
 `notification_id` is a plain integer with no FK (A2: nothing references notifications).
 Migration 0020 adds `expires_at` and `quiet_bypass` for the meeting DMs (Phase 7, D-22, D-24).
 
-Every timestamp is `UTCDateTime`. Constraint and index names match migration 0017 exactly, so
-`alembic check` stays clean.
+Publications (Phase 12, D-12, D-17, migration 0024): a topic (`pr_digest` first) is published to
+a destination through a subscription. `TelegramDestination` is where a publication goes:
+`user_dm` (one per user), `team_chat` or `channel` (one per chat id). Chat ids of `user_dm` and
+`team_chat` destinations are never stored here: they are read from the user or the state row at
+claim time, as for every other row (ck_telegram_destinations_chat allows `chat_id` only on a
+`channel` row, and requires it there). `TelegramSubscription` is one destination x one topic,
+with the topic's own state (`state_json`, e.g. what the last digest covered). `topic` has no
+CHECK on purpose: a new topic is code, never a migration. A `user_dm` publication is a `dm` row
+with `destination_id` and `topic` set, claimed by the DM path with the DM rules; kind `pub` is
+reserved for chat destinations, which no code writes until a bind flow for them exists.
+`destination_id` is ON DELETE SET NULL, so an outbox row outlives its destination as history.
+
+Every timestamp is `UTCDateTime`. Constraint and index names match migrations 0017 and 0024
+exactly, so `alembic check` stays clean.
 """
 
 from __future__ import annotations
@@ -30,6 +43,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 from sqlalchemy import (
+    JSON,
     BigInteger,
     Boolean,
     CheckConstraint,
@@ -40,6 +54,8 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     false,
+    text,
+    true,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -47,7 +63,8 @@ from ..core.types import UTCDateTime
 from .base import Base
 
 TELEGRAM_LINK_PURPOSES = ("user_link", "team_chat")
-OUTBOUND_TELEGRAM_KINDS = ("dm", "team_report")
+OUTBOUND_TELEGRAM_KINDS = ("dm", "team_report", "pub")
+TELEGRAM_DESTINATION_KINDS = ("user_dm", "team_chat", "channel")
 OUTBOUND_TELEGRAM_STATUSES = ("pending", "sending", "sent", "failed", "skipped")
 
 
@@ -111,6 +128,86 @@ class TelegramState(Base):
     __table_args__ = (CheckConstraint("id = 1", name="ck_telegram_state_one_row"),)
 
 
+class TelegramDestination(Base):
+    __tablename__ = "telegram_destinations"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    # The user a `user_dm` destination belongs to (required there).
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=True
+    )
+    # A `channel`'s chat id only (required there, refused elsewhere); never returned.
+    chat_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # A forum topic of a chat destination (later).
+    thread_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    title: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    bound_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    # +1 on every bind of a chat destination, like `telegram_state.team_binding_gen`.
+    binding_gen: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    # The broken marker of a chat destination (a short code).
+    last_error: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=_utcnow)
+    bound_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('user_dm', 'team_chat', 'channel')", name="ck_telegram_destinations_kind"
+        ),
+        CheckConstraint(
+            "kind != 'user_dm' OR user_id IS NOT NULL", name="ck_telegram_destinations_user_dm"
+        ),
+        CheckConstraint(
+            "(kind = 'channel') = (chat_id IS NOT NULL)", name="ck_telegram_destinations_chat"
+        ),
+        Index(
+            "uq_telegram_destinations_user_dm",
+            "user_id",
+            unique=True,
+            sqlite_where=text("kind = 'user_dm'"),
+        ),
+        Index(
+            "uq_telegram_destinations_channel",
+            "chat_id",
+            unique=True,
+            sqlite_where=text("kind = 'channel'"),
+        ),
+        {"sqlite_autoincrement": True},
+    )
+
+
+class TelegramSubscription(Base):
+    __tablename__ = "telegram_subscriptions"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    destination_id: Mapped[int] = mapped_column(
+        ForeignKey("telegram_destinations.id", ondelete="CASCADE"), nullable=False
+    )
+    # No CHECK on purpose (D-12): a new topic is code, never a migration.
+    topic: Mapped[str] = mapped_column(String(32), nullable=False)
+    enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
+    )
+    # The topic's own state for this destination (e.g. what the last digest covered).
+    state_json: Mapped[dict] = mapped_column(
+        JSON, nullable=False, default=dict, server_default="{}"
+    )
+    last_queued_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), nullable=False, default=_utcnow, onupdate=_utcnow
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "destination_id", "topic", name="uq_telegram_subscriptions_destination_topic"
+        ),
+        {"sqlite_autoincrement": True},
+    )
+
+
 class OutboundTelegram(Base):
     __tablename__ = "outbound_telegram"
 
@@ -157,9 +254,20 @@ class OutboundTelegram(Base):
     quiet_bypass: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=false()
     )
+    # A publication (Phase 12, D-12, D-17): the destination and the topic it was queued for;
+    # NULL on a bell DM and a team-report part. Kept NULL when the destination row is deleted.
+    destination_id: Mapped[int | None] = mapped_column(
+        ForeignKey(
+            "telegram_destinations.id",
+            name="fk_outbound_telegram_destination_id_telegram_destinations",
+            ondelete="SET NULL",
+        ),
+        nullable=True,
+    )
+    topic: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
     __table_args__ = (
-        CheckConstraint("kind IN ('dm', 'team_report')", name="ck_outbound_telegram_kind"),
+        CheckConstraint("kind IN ('dm', 'team_report', 'pub')", name="ck_outbound_telegram_kind"),
         CheckConstraint(
             "status IN ('pending', 'sending', 'sent', 'failed', 'skipped')",
             name="ck_outbound_telegram_status",
