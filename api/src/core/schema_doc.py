@@ -34,7 +34,7 @@ from urllib.parse import quote
 from .doc_outline import Slugger
 from .prisma_schema import Field, Model, Schema, field_list, relation_args
 
-GENERATOR_VERSION = 2
+GENERATOR_VERSION = 3
 DIAGRAM_SOFT_MAX = 45_000
 DIAGRAM_MAX = 50_000
 
@@ -66,6 +66,8 @@ class SourceInfo:
     path: str
     commit_sha: str | None
     commit_at: datetime | None
+    # True when `path` is a folder of `.prisma` files (Prisma's multi-file schema).
+    folder: bool = False
 
 
 # --- escaping -----------------------------------------------------------------------------------
@@ -284,7 +286,8 @@ def _source_line(source: SourceInfo) -> str:
     if _links_ok(source):
         base = f"https://github.com/{source.repo}"
         quoted = "/".join(quote(part, safe="") for part in source.path.split("/"))
-        line = f"Generated from [{path}]({base}/blob/{sha}/{quoted}) "
+        kind = "tree" if source.folder else "blob"
+        line = f"Generated from [{path}]({base}/{kind}/{sha}/{quoted}) "
         line += f"at commit [{code_span(sha[:7])}]({base}/commit/{sha})"
     else:
         line = f"Generated from {path}"

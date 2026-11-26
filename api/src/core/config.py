@@ -229,8 +229,9 @@ class Settings(BaseSettings):
     DB_SCHEMA_REPO: str = "ulbi-project-group-12/planktonic"
     # The branch to read. Empty = the repository's default branch.
     DB_SCHEMA_BRANCH: str = ""
-    # The schema file's path in the repository (relative, `/`-separated).
-    DB_SCHEMA_PATH: str = "apps/api/prisma/schema.prisma"
+    # The schema's path in the repository (relative, `/`-separated): a `.prisma` file, or a folder
+    # of them (Prisma's multi-file schema; planktonic moved to `apps/api/prisma/schema/` in UL-125).
+    DB_SCHEMA_PATH: str = "apps/api/prisma/schema"
 
     # --- Team docs (Phase 5, D-02) ---
     # Root of the repo docs bundle (`docs/ARCHITECTURE.md`, `docs/pattern-library/`, `docs/adr/`,

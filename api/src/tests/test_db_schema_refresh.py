@@ -656,7 +656,7 @@ def test_good_db_schema_settings_and_the_off_switch():
         "ulbi-project-group-12/planktonic",
         "feat/x",
     )
-    assert on.DB_SCHEMA_PATH == "apps/api/prisma/schema.prisma"
+    assert on.DB_SCHEMA_PATH == "apps/api/prisma/schema"
     assert Settings(DB_SCHEMA_REPO="").DB_SCHEMA_REPO == ""
     with pytest.raises(ValidationError):
         Settings(DB_SCHEMA_REPO="o/r", DB_SCHEMA_PATH="")

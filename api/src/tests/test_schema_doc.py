@@ -376,6 +376,14 @@ def test_link_path_segments_are_url_quoted():
     assert f"https://github.com/o/r/blob/{SHA}/a%20dir/%28x%29/s.prisma)" in header
 
 
+def test_a_schema_folder_links_to_the_tree():
+    """Prisma's multi-file schema: the source line links the folder (`tree/`), not a blob."""
+    source = SourceInfo("o/r", "apps/api/prisma/schema", SHA, None, folder=True)
+    header = render(parse(""), source=source).split("\n\n")[1]
+    assert f"https://github.com/o/r/tree/{SHA}/apps/api/prisma/schema)" in header
+    assert "/blob/" not in header
+
+
 def test_page_title():
     assert page_title("ulbi-project-group-12/planktonic") == "Database schema (planktonic)"
     assert page_title(None) == "Database schema (local file)"

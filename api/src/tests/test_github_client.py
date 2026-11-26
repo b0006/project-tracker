@@ -777,6 +777,76 @@ async def test_get_file_decodes_wrapped_base64_and_checks_the_size_first():
     assert info.value.code == "schema_too_large"
 
 
+def _b64_file(path: str, text: str) -> dict:
+    import base64 as _b64
+
+    raw = text.encode("utf-8")
+    return {
+        "type": "file",
+        "encoding": "base64",
+        "size": len(raw),
+        "path": path,
+        "content": _b64.b64encode(raw).decode("ascii"),
+    }
+
+
+def _folder_transport(files: dict[str, str], extra: list | None = None):
+    """A contents API for the folder `apps/api/prisma/schema` and its files."""
+    folder = "apps/api/prisma/schema"
+    listing = [{"type": "file", "name": name, "path": f"{folder}/{name}"} for name in files] + (
+        extra or []
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.raw_path.split(b"?", 1)[0].decode()
+        base = f"/repos/{SCHEMA_REPO}/contents/{folder}"
+        if path == base:
+            return httpx.Response(200, json=listing)
+        for name, text in files.items():
+            if path == f"{base}/{name}":
+                return httpx.Response(200, json=_b64_file(f"{folder}/{name}", text))
+        return httpx.Response(404, json={"message": "Not Found"})
+
+    return handler
+
+
+async def test_get_file_reads_a_prisma_folder_in_name_order():
+    """Prisma's multi-file schema (planktonic since UL-125): the folder's `.prisma` files are
+    read at the same commit, joined in name order; other entries and steered paths are skipped."""
+    files = {"schema.prisma": "datasource db {}", "channel.prisma": "model Channel {}"}
+    extra = [
+        {"type": "file", "name": "README.md", "path": "apps/api/prisma/schema/README.md"},
+        {"type": "dir", "name": "sub", "path": "apps/api/prisma/schema/sub"},
+        {"type": "file", "name": "evil.prisma", "path": "other/evil.prisma"},
+    ]
+    gh, rec = make(_folder_transport(files, extra))
+    file = await gh.get_file(SCHEMA_REPO, "apps/api/prisma/schema", SCHEMA_SHA, max_bytes=1000)
+    assert file.folder is True and file.sha is None
+    assert file.text == "model Channel {}\n\ndatasource db {}"
+    assert file.size == len("model Channel {}") + len("datasource db {}")
+    paths = [r.url.raw_path.decode() for r in rec.requests]
+    assert paths == [
+        f"/repos/{SCHEMA_REPO}/contents/apps/api/prisma/schema?ref={SCHEMA_SHA}",
+        f"/repos/{SCHEMA_REPO}/contents/apps/api/prisma/schema/channel.prisma?ref={SCHEMA_SHA}",
+        f"/repos/{SCHEMA_REPO}/contents/apps/api/prisma/schema/schema.prisma?ref={SCHEMA_SHA}",
+    ]
+
+
+async def test_a_prisma_folder_shares_one_byte_budget_and_needs_a_prisma_file():
+    gh, _ = make(_folder_transport({"a.prisma": "x" * 6, "b.prisma": "y" * 6}))
+    with pytest.raises(FileRefused) as info:
+        await gh.get_file(SCHEMA_REPO, "apps/api/prisma/schema", SCHEMA_SHA, max_bytes=10)
+    assert info.value.code == "schema_too_large"
+    gh, _ = make(
+        _folder_transport(
+            {}, [{"type": "file", "name": "x.md", "path": "apps/api/prisma/schema/x.md"}]
+        )
+    )
+    with pytest.raises(FileRefused) as info:
+        await gh.get_file(SCHEMA_REPO, "apps/api/prisma/schema", SCHEMA_SHA, max_bytes=10)
+    assert info.value.code == "schema_not_text"
+
+
 async def test_get_file_ref_must_be_a_sha():
     gh, rec = make(_json({}))
     with pytest.raises(InvalidRepoError):

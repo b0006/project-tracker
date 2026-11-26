@@ -66,7 +66,7 @@ deciders: Andrew (lead), Claude
   - Bump `GENERATOR_VERSION` (2 since the review fixes: a type named pk, fk or uk gets the same `_` suffix as such a field name, and a doc comment starting `1.` or `1)` no longer starts a list) whenever the output changes, and the next check regenerates the page.
   - Caps: the file is refused above 512 KB before it is decoded. A diagram over 45,000 characters drops its field lists (entities and relations only) and says so. Over 50,000 the diagram is left out with a note pointing at the tables.
 - **Fetch and triggers (D-02, D-14, D-15):**
-  - The env keys are `DB_SCHEMA_REPO` (default `ulbi-project-group-12/planktonic`; empty turns the page off), `DB_SCHEMA_BRANCH` (empty means the repository's default branch) and `DB_SCHEMA_PATH` (default `apps/api/prisma/schema.prisma`). They are validated at start.
+  - The env keys are `DB_SCHEMA_REPO` (default `ulbi-project-group-12/planktonic`; empty turns the page off), `DB_SCHEMA_BRANCH` (empty means the repository's default branch) and `DB_SCHEMA_PATH` (default `apps/api/prisma/schema.prisma`, since 2026-11-25 `apps/api/prisma/schema`, see Follow-ups). They are validated at start.
   - `GitHubClient` gains a token-optional mode. Without `GITHUB_TOKEN` it reads the public repository anonymously; with a token it sends it.
   - The worker's network job `db_schema_refresh` is claimed in `scheduled_runs` with its `running` claim committed first. Its periods are `n:<TEAM_TZ date>` from 03:00 (nightly, and on the first tick after a deploy) plus `r:<request_seq>` while a request is pending. It runs whenever `DB_SCHEMA_REPO` is set, with or without a token.
   - A run reads the state in one short session. With no session open it asks GitHub for the newest commit of the path (commits by path, `per_page=1`). It fetches the contents at that commit only when the commit, `GENERATOR_VERSION`, the repo, branch and path, or the page's presence changed. It then parses and renders, and writes the page and the state in one short session. An unchanged schema writes only the check time.
@@ -103,4 +103,6 @@ deciders: Andrew (lead), Claude
   - per-model pages
   - schema-change notices
   - other repositories' schemas
-  - multi-file Prisma schemas
+  - multi-file Prisma schemas (done 2026-11-25, see Follow-ups)
+
+- **2026-11-25, multi-file schema:** planktonic moved its schema to the folder `apps/api/prisma/schema/` (Prisma's multi-file schema), so production recorded `schema_not_found`. `DB_SCHEMA_PATH` now defaults to that folder; when the contents API answers a directory listing, the client reads every `.prisma` file directly in it at the same commit, in name order, joined as one schema (at most 50 files, sharing the one 512 KB cap; no `.prisma` file is `schema_not_text`). The source line links `tree/` for a folder. `GENERATOR_VERSION` 3.

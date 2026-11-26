@@ -296,7 +296,7 @@ The worker keeps the read-only Docs page **`generated/db-schema`** ("Database sc
 |---|---|---|
 | `DB_SCHEMA_REPO` | `ulbi-project-group-12/planktonic` | The repository (`owner/name`). **Empty turns the page off:** no job runs, Resync answers 409 `db_schema_off`, and the last page stays as it is. |
 | `DB_SCHEMA_BRANCH` | empty | The branch to read. Empty means the repository's default branch. |
-| `DB_SCHEMA_PATH` | `apps/api/prisma/schema.prisma` | The schema file, a relative path. A Prisma schema split over a `prisma/schema/` folder is not supported. |
+| `DB_SCHEMA_PATH` | `apps/api/prisma/schema` | The schema, a relative path: a `.prisma` file, or a folder of them (Prisma's multi-file schema: the `.prisma` files directly in it, in name order, at most 50). |
 
 The stack checks them at start: a malformed repo, branch or path stops it with the setting's name. A changed key needs the new env in the worker (the env-edit line in "Worker and migrations"), and the next check then refetches.
 

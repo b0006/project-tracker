@@ -1,5 +1,9 @@
 # SkuTickr Changelog
 
+## Unreleased — DB schema page: multi-file Prisma schemas
+
+- **The DB schema page reads a schema folder:** planktonic moved its Prisma schema to `apps/api/prisma/schema/`, so the page stopped updating (`schema_not_found`). `DB_SCHEMA_PATH` now defaults to that folder; the worker reads every `.prisma` file directly in it at the same commit, in name order, as one schema (at most 50 files under the one 512 KB cap), and the page's source line links the folder. A file path still works. No migration, REST, OpenAPI or MCP change.
+
 ## Unreleased — Phase 12: PR Digest (migration 0024; MCP 37 of 37)
 
 - **An hourly PR digest for leads:** every active lead with a linked Telegram and DMs on gets a private DM from the bot, `PR digest · N new · M waiting for review`, with **New** (PRs opened since the last digest, in any state, tagged `draft`, `merged`, `closed` or `waiting for review`) and **Waiting for review** (open, ready PRs nobody approved or asked changes on, oldest first; only PRs the store saw from their start, and none GitHub has not touched for 30 days). Each row is `repo#n title — author (age)` with a link to the PR on github.com. The lead's own PRs and bot PRs are left out, each section shows at most 10 rows and then `…and N more`, and the digest is always one message. Members get nothing.

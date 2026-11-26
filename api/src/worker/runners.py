@@ -820,7 +820,9 @@ async def _check_db_schema(
             stop,
         )
         blob = file.sha
-        source = schema_doc.SourceInfo(plan.repo, plan.path, commit.sha, commit.committed_at)
+        source = schema_doc.SourceInfo(
+            plan.repo, plan.path, commit.sha, commit.committed_at, folder=file.folder
+        )
         body = schema_doc.render(prisma_schema.parse(file.text), source=source)
     _check_stop(stop)
     async with session_factory() as db:

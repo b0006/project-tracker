@@ -214,11 +214,17 @@ class CommitRef:
 @dataclass(frozen=True)
 class FileContent:
     """One file read through the contents API: the blob sha, GitHub's `size` in bytes and the
-    decoded UTF-8 text."""
+    decoded UTF-8 text. For a folder of `.prisma` files (Prisma's multi-file schema) `folder` is
+    True, `sha` is None, `size` is the sum and `text` the files joined in name order."""
 
     sha: str | None
     size: int
     text: str
+    folder: bool = False
+
+
+# Prisma's multi-file schema: at most this many `.prisma` files are read from one folder.
+SCHEMA_FOLDER_MAX_FILES = 50
 
 
 class FileRefused(ValueError):  # noqa: N818 (names fixed by the phase plan)
@@ -616,44 +622,84 @@ class GitHubClient:
         return CommitRef(sha=sha.lower(), committed_at=when)
 
     async def get_file(self, repo: str, path: str, ref: str, *, max_bytes: int) -> FileContent:
-        """`GET /repos/{repo}/contents/{path}?ref=<sha>`: one file as UTF-8 text. The answer must
-        be a `file` with `base64` encoding and an int `size`; `size` over `max_bytes` (or a
-        `content` string longer than twice that) is refused before decoding
-        (`schema_too_large`); bad base64 or bytes that are not UTF-8 are `schema_not_text`; a
-        directory or another type is `schema_not_text`. A 404 raises `GitHubNotFound`."""
+        """`GET /repos/{repo}/contents/{path}?ref=<sha>`: one file as UTF-8 text, or (Prisma's
+        multi-file schema) a folder's `.prisma` files joined in name order. A file must be a
+        `file` with `base64` encoding and an int `size`; `size` over `max_bytes` (or a `content`
+        string longer than twice that) is refused before decoding (`schema_too_large`); bad
+        base64 or bytes that are not UTF-8 are `schema_not_text`. A folder is read file by file
+        (each `GET` at the same commit, at most `SCHEMA_FOLDER_MAX_FILES`), with `max_bytes` as
+        the budget of all the files together; a folder with no `.prisma` file, or any other type,
+        is `schema_not_text`. A 404 raises `GitHubNotFound`."""
         target = f"/repos/{_check_repo(repo)}/contents/{_quote_path(path)}"
         data = await self._get_json(target, params={"ref": _check_sha(ref)})
-        if isinstance(data, list):  # a directory listing
+        if isinstance(data, list):  # a directory listing: Prisma's multi-file schema
+            return await self._get_schema_folder(repo, path, ref, data, max_bytes=max_bytes)
+        return _decode_file(data, max_bytes=max_bytes)
+
+    async def _get_schema_folder(
+        self, repo: str, path: str, ref: str, listing: list[Any], *, max_bytes: int
+    ) -> FileContent:
+        prefix = path.rstrip("/") + "/"
+        names: list[str] = []
+        for entry in listing:
+            if not isinstance(entry, dict) or entry.get("type") != "file":
+                continue
+            name, entry_path = entry.get("name"), entry.get("path")
+            if not isinstance(name, str) or not name.endswith(".prisma"):
+                continue
+            # Only the folder's own files, named as listed; never a path the answer could steer.
+            if entry_path != prefix + name or "/" in name:
+                continue
+            names.append(name)
+        names.sort()
+        if not names:
             raise FileRefused("schema_not_text")
-        if not isinstance(data, dict):
-            raise GitHubUnavailable(status=200)
-        if data.get("type") != "file":
-            raise FileRefused("schema_not_text")
-        size = data.get("size")
-        if type(size) is not int or size < 0:
-            raise GitHubUnavailable(status=200)
-        if size > max_bytes:
+        if len(names) > SCHEMA_FOLDER_MAX_FILES:
             raise FileRefused("schema_too_large")
-        if data.get("encoding") != "base64":
-            raise FileRefused("schema_not_text")
-        content = data.get("content")
-        if not isinstance(content, str):
-            raise GitHubUnavailable(status=200)
-        if len(content) > 2 * max_bytes:
-            raise FileRefused("schema_too_large")
-        try:
-            raw = base64.b64decode("".join(content.split()), validate=True)
-        except (binascii.Error, ValueError):
-            raise FileRefused("schema_not_text") from None
-        if len(raw) > max_bytes:
-            raise FileRefused("schema_too_large")
-        try:
-            text = raw.decode("utf-8")
-        except UnicodeDecodeError:
-            raise FileRefused("schema_not_text") from None
-        blob = data.get("sha")
-        return FileContent(
-            sha=blob if isinstance(blob, str) and _SHA_RE.fullmatch(blob) else None,
-            size=size,
-            text=text,
-        )
+        parts: list[str] = []
+        total = 0
+        for name in names:
+            target = f"/repos/{_check_repo(repo)}/contents/{_quote_path(prefix + name)}"
+            data = await self._get_json(target, params={"ref": _check_sha(ref)})
+            if isinstance(data, list):
+                raise FileRefused("schema_not_text")
+            file = _decode_file(data, max_bytes=max_bytes - total)
+            total += file.size
+            parts.append(file.text)
+        return FileContent(sha=None, size=total, text="\n\n".join(parts), folder=True)
+
+
+def _decode_file(data: Any, *, max_bytes: int) -> FileContent:
+    """One contents-API file answer decoded to UTF-8 text under `max_bytes` (see `get_file`)."""
+    if not isinstance(data, dict):
+        raise GitHubUnavailable(status=200)
+    if data.get("type") != "file":
+        raise FileRefused("schema_not_text")
+    size = data.get("size")
+    if type(size) is not int or size < 0:
+        raise GitHubUnavailable(status=200)
+    if size > max_bytes:
+        raise FileRefused("schema_too_large")
+    if data.get("encoding") != "base64":
+        raise FileRefused("schema_not_text")
+    content = data.get("content")
+    if not isinstance(content, str):
+        raise GitHubUnavailable(status=200)
+    if len(content) > 2 * max_bytes:
+        raise FileRefused("schema_too_large")
+    try:
+        raw = base64.b64decode("".join(content.split()), validate=True)
+    except (binascii.Error, ValueError):
+        raise FileRefused("schema_not_text") from None
+    if len(raw) > max_bytes:
+        raise FileRefused("schema_too_large")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raise FileRefused("schema_not_text") from None
+    blob = data.get("sha")
+    return FileContent(
+        sha=blob if isinstance(blob, str) and _SHA_RE.fullmatch(blob) else None,
+        size=size,
+        text=text,
+    )
