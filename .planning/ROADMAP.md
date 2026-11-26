@@ -855,7 +855,7 @@ Plans:
   3. The digest reaches only active leads with a linked Telegram and DMs on, through a generic publication path (topics → subscriptions → destinations: today a lead's DM; a future team chat or channel needs no migration) with the existing DM rules (quiet hours, rate interval, retries, expiry); people-written text is escaped/neutralised; nothing is logged but counts and codes; `PR_DIGEST_ENABLED=false` turns it off.
   4. No REST contract or MCP change unless the plan proves one is needed; the `/github` Scheduled jobs card lists the digest job; ADR, ARCHITECTURE, CLAUDE.md, deploy/README, CHANGELOG updated.
   5. Full api and ui suites green locally; the migration is deploy-safe and data-preserving; UAT on the fake transport, plus a real-Telegram check only with the lead's yes.
-**Plans:** 5/7 plans executed in 5 waves
+**Plans:** 7/7 plans executed in 5 waves (12-07's real dev-bot DM check waits for the lead's yes)
 
 Plans:
 - [x] 12-01-PLAN.md — Wave 1: migration 0024 (`github_pull_requests`, `telegram_destinations`, `telegram_subscriptions`; one `outbound_telegram` rebuild adding kind `pub`, `destination_id`, `topic`), the models, data-preserving tests both ways and against the 0023 release's rows
