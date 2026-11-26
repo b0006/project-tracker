@@ -687,3 +687,33 @@ async def test_a_subscription_that_raises_is_skipped_by_class_and_rolled_back_al
     monkeypatch.setattr(pr_digest_service.telegram_outbox_service, "queue_publication", real)
     await _run(msk(11, 14, 0, 30))
     assert (await subscription_of(lead)).state_json["inflight"]["seq"] == pr
+
+
+# ── PRs whose reviews the store never saw (review WR-02) ────────────────────────────────────
+
+
+async def test_a_pr_opened_before_the_deploy_never_triggers_or_shows_as_waiting(
+    lead, member, monkeypatch
+):
+    await _setup(lead, member, monkeypatch)
+    await _run(msk(11, 12, 0, 30))  # the deploy's first run: an empty store
+    # 12:10: a `synchronize` delivery of a PR opened (and maybe approved) two days ago.
+    old = await store_pr(
+        101,
+        title="Approved long ago",
+        author_login="octo-dev",
+        author_github_id=90_001,
+        created_at=msk(9, 10, 0),
+        updated_at=msk(11, 12, 10),
+    )
+    await _run(msk(11, 13, 0, 30))
+    assert await _topic_rows() == []
+
+    # A PR opened after the deploy still goes out, and the old one is not in its Waiting list.
+    fresh = await _pr(102, at=msk(11, 13, 10))
+    await _run(msk(11, 14, 0, 30))
+    (row,) = await _topic_rows()
+    inflight = (await subscription_of(lead)).state_json["inflight"]
+    assert inflight["waiting"] == [fresh]
+    assert old not in inflight["waiting"]
+    assert "Approved long ago" not in row.body_html

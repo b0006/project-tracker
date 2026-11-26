@@ -67,7 +67,9 @@ wins a tie), so a review of a PR that names no ticket still decides its `review_
 nightly reconcile feeds it through the same writer (`apply_reconciled` through
 `apply_pr_snapshot` and `apply_review_fact`, `apply_discovered` also for a PR that names no
 ticket, source `reconcile`). `link_pr` leaves it alone: it runs in the api process, and the next
-delivery or reconcile fills the row. The hourly PR digest reads it through `digest_prs` only.
+delivery or reconcile fills the row. The hourly PR digest reads it through `digest_prs` only; a
+PR the store first saw more than `REVIEW_KNOWN_WINDOW` after it opened is never "waiting" there,
+since its earlier reviews may never have reached the store (discovery fetches no reviews).
 
 No network code here, ever: anything that talks to api.github.com lives in the worker runners,
 which fetch first and then call this module in short transactions.
@@ -687,6 +689,13 @@ async def record_pr_snapshot(
 # Closed and merged PRs leave the store a month after GitHub last touched them; open ones stay.
 PR_RETENTION = timedelta(days=30)
 
+# A PR the store first saw within this long of GitHub's `created_at` has had every review
+# delivered since (review WR-02): its review state is known. One first seen later (opened before
+# the deploy, found by the nightly discovery, back after a lost delivery) may carry reviews the
+# store never got, so the digest never lists it as waiting. Generous enough for a worker outage
+# of a few hours; small enough that only PRs opened just before the deploy can slip through.
+REVIEW_KNOWN_WINDOW = timedelta(hours=6)
+
 
 async def prune_pull_requests(db: AsyncSession, *, now: datetime) -> int:
     """Delete the stored PRs that are closed or merged and whose `gh_updated_at` is more than
@@ -705,7 +714,8 @@ async def prune_pull_requests(db: AsyncSession, *, now: datetime) -> int:
 
 async def digest_prs(db: AsyncSession, *, since_id: int) -> list[pr_digest.PrRow]:
     """What the PR digest reads (Phase 12): every open PR plus every PR stored with an id above
-    `since_id`, in id order, as plain rows. One query."""
+    `since_id`, in id order, as plain rows. One query. `review_known` is true when the store
+    first saw the PR within `REVIEW_KNOWN_WINDOW` of GitHub's `created_at` (review WR-02)."""
     rows = await db.execute(
         select(GithubPullRequest)
         .where(or_(GithubPullRequest.state == "open", GithubPullRequest.id > since_id))
@@ -725,6 +735,7 @@ async def digest_prs(db: AsyncSession, *, since_id: int) -> list[pr_digest.PrRow
             review_state=pr.review_state,
             gh_created_at=pr.gh_created_at,
             ready_at=pr.ready_at,
+            review_known=pr.first_seen_at - pr.gh_created_at <= REVIEW_KNOWN_WINDOW,
         )
         for pr in rows.scalars()
     ]

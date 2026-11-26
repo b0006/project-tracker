@@ -21,6 +21,7 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy import func, select
 
+from src.core import pr_digest
 from src.core.db import SessionLocal
 from src.models import (
     GithubPullRequest,
@@ -598,6 +599,54 @@ async def test_discovery_stores_a_pr_that_names_no_ticket():
     assert (row.source, row.state, row.review_state) == ("reconcile", "open", "review_required")
     assert row.ready_at == msk(11, 9, 0)
     assert await _git_links() == []
+
+
+async def _digest_row(number: int):
+    async with SessionLocal() as db:
+        rows = await github_service.digest_prs(db, since_id=0)
+    (row,) = [r for r in rows if r.number == number]
+    return row
+
+
+async def test_a_pr_first_seen_long_after_it_opened_has_unknown_reviews():
+    # Review WR-02: discovery fetches no reviews, so a PR it first finds hours after GitHub
+    # opened it may have been approved where the store never heard of it.
+    snap = _snap(
+        65,
+        title="Approved before the deploy",
+        created_at=msk(10, 9, 0),
+        updated_at=msk(10, 15, 0),
+    )
+    async with SessionLocal() as db:
+        await github_service.apply_discovered(db, snap=snap, now=msk(11, 3, 0))
+        await db.commit()
+    row = await _digest_row(65)
+    assert row.review_state == "review_required"
+    assert row.review_known is False
+    assert pr_digest.is_waiting(row) is False
+
+
+async def test_a_pr_first_seen_within_the_window_has_known_reviews(client: AsyncClient):
+    window = github_service.REVIEW_KNOWN_WINDOW
+    assert window == timedelta(hours=6)
+    created = msk(11, 9, 0)
+    await deliver(
+        client,
+        org_pr_fixture(66, title="Opened while the worker was down", created_at=created),
+        None,
+        at=created + window,
+    )
+    row = await _digest_row(66)
+    assert row.review_known is True
+    assert pr_digest.is_waiting(row) is True
+
+    snap = _snap(67, title="One second too late", created_at=created, updated_at=created)
+    async with SessionLocal() as db:
+        await github_service.record_pr_snapshot(
+            db, snap, now=created + window + timedelta(seconds=1)
+        )
+        await db.commit()
+    assert (await _digest_row(67)).review_known is False
 
 
 async def test_link_pr_leaves_the_store_alone(lead: User):

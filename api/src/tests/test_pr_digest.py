@@ -64,6 +64,19 @@ def test_the_same_waiting_set_does_not_trigger():
     assert s.waiting_ids == (1, 2)
 
 
+def test_a_pr_whose_reviews_the_store_cannot_vouch_for_never_waits():
+    # Review WR-02: first seen long after it opened, so it may already be approved.
+    unknown = pr(1, review_known=False)
+    assert pr_digest.is_waiting(unknown) is False
+    s = run([unknown], seq=1, waiting=())
+    assert (s.waiting, s.waiting_ids, s.trigger) == ((), (), False)
+    # It can still be New (its id is above the committed seq and it opened after `since`),
+    # untagged.
+    s = run([unknown])
+    assert [p.id for p in s.new] == [1]
+    assert tags_of(unknown) == ()
+
+
 def test_a_pr_leaving_waiting_alone_does_not_trigger():
     s = run([pr(1), pr(2, review_state="approved")], seq=2, waiting=(1, 2))
     assert s.trigger is False
