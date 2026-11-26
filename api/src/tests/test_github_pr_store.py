@@ -4,7 +4,8 @@ org PR, linked to a ticket or not, written only by `github_service`.
 Reviews decide the stored `review_state` (`record_pr_review`: the newest review per reviewer, a
 dismissal winning a tie). Replays in any order end in the same row (the `gh_updated_at` guard,
 equal seconds applying); `ready_at` is since when the PR has been open and ready; the nightly
-reconcile and discovery feed the same writer, `link_pr` does not. Every delivery is a signed fixture posted to the real receiver and
+reconcile and discovery feed the same writer, `link_pr` does not; the daily prune drops closed and
+merged PRs a month after GitHub last touched them and keeps every open one. Every delivery is a signed fixture posted to the real receiver and
 drained by a worker tick (`pr_digest_helpers`); Telegram stays off and no test reaches GitHub.
 Time is passed explicitly.
 """
@@ -13,7 +14,7 @@ from __future__ import annotations
 
 import copy
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -21,9 +22,18 @@ from httpx import AsyncClient
 from sqlalchemy import func, select
 
 from src.core.db import SessionLocal
-from src.models import GithubPullRequest, Ticket, TicketGitLink, User
-from src.services import github_service, ticket_service
+from src.models import (
+    GithubPullRequest,
+    OutboundTelegram,
+    TelegramDestination,
+    TelegramSubscription,
+    Ticket,
+    TicketGitLink,
+    User,
+)
+from src.services import github_service, publication_service, ticket_service
 from src.services.github_parser import ActorRef, PrSnapshot, ReviewFact
+from src.worker import jobs
 
 from .github_helpers import load_fixture
 from .pr_digest_helpers import (  # noqa: F401  (pr_digest_worker is a fixture)
@@ -33,6 +43,7 @@ from .pr_digest_helpers import (  # noqa: F401  (pr_digest_worker is a fixture)
     msk,
     org_pr_fixture,
     pr_digest_worker,
+    store_pr,
     stored_prs,
 )
 
@@ -609,3 +620,92 @@ async def test_link_pr_leaves_the_store_alone(lead: User):
     (link,) = await _git_links()
     assert (link.ticket_id, link.pr_number, link.source) == (t, 64, "manual")
     assert await stored_prs() == []
+
+
+# ── The daily prune (Task 3) ─────────────────────────────────────────────────────────────────
+
+PRUNE_NOW = datetime(2026, 11, 13, 9, tzinfo=UTC)
+
+
+async def _aged(number: int, *, state: str, days: int) -> int:
+    at = PRUNE_NOW - timedelta(days=days)
+    return await store_pr(
+        number,
+        title=f"PR {number}",
+        author_login="octo-dev",
+        author_github_id=90_001,
+        state=state,
+        created_at=at - timedelta(days=1),
+        updated_at=at,
+    )
+
+
+async def _prune() -> None:
+    async with SessionLocal() as db:
+        await jobs.prune(db, now=PRUNE_NOW)
+        await db.commit()
+
+
+async def test_the_prune_drops_month_old_closed_prs_and_keeps_every_open_one():
+    open_old = await _aged(71, state="open", days=90)
+    await _aged(72, state="closed", days=31)
+    await _aged(73, state="merged", days=31)
+    closed_young = await _aged(74, state="closed", days=29)
+    retention = github_service.PR_RETENTION
+    assert retention == timedelta(days=30)
+
+    await _prune()
+
+    assert [(r.id, r.pr_number, r.state) for r in await stored_prs()] == [
+        (open_old, 71, "open"),
+        (closed_young, 74, "closed"),
+    ]
+
+
+async def test_a_pruned_top_id_is_never_reused():
+    await _aged(75, state="open", days=1)
+    top = await _aged(76, state="merged", days=40)
+    await _prune()
+    assert [r.pr_number for r in await stored_prs()] == [75]
+
+    fresh = await _aged(77, state="open", days=0)
+    assert fresh > top
+
+
+async def test_the_prune_leaves_subscriptions_destinations_and_pending_rows_alone(lead: User):
+    old = PRUNE_NOW - timedelta(days=60)
+    await _aged(78, state="closed", days=31)
+    async with SessionLocal() as db:
+        dest = await publication_service.ensure_user_dm(db, user_id=lead.id, now=old)
+        db.add(
+            TelegramSubscription(
+                destination_id=dest.id,
+                topic="pr_digest",
+                enabled=True,
+                state_json={},
+                created_at=old,
+                updated_at=old,
+            )
+        )
+        db.add(
+            OutboundTelegram(
+                kind="dm",
+                user_id=lead.id,
+                destination_id=dest.id,
+                topic="pr_digest",
+                dedupe_key="p:prune:h:old",
+                status="pending",
+                created_at=old,
+                not_before=old,
+            )
+        )
+        await db.commit()
+
+    await _prune()
+
+    assert await stored_prs() == []
+    async with SessionLocal() as db:
+        assert len((await db.execute(select(TelegramDestination))).scalars().all()) == 1
+        assert len((await db.execute(select(TelegramSubscription))).scalars().all()) == 1
+        (row,) = (await db.execute(select(OutboundTelegram))).scalars().all()
+        assert (row.dedupe_key, row.status) == ("p:prune:h:old", "pending")
