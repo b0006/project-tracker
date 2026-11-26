@@ -37,7 +37,9 @@ bundle fails the run before any write and archives nothing). The run also rebuil
 pages' sections from their current versions, so an outline change reaches them too) and
 `db_schema_refresh` (Phase 11, a network job: period `n:<TEAM_TZ date>` from 03:00, so also on the
 first tick after a deploy, plus `r:<request_seq>` while a refresh request is pending; runs
-whenever `DB_SCHEMA_REPO` is set, with or without a token).
+whenever `DB_SCHEMA_REPO` is set, with or without a token) and `pr_digest` (Phase 12, a DB job:
+period = the `TEAM_TZ` hour like `h:2026-11-11T12`, the current hour only; the leads' PR digests
+through `pr_digest_service`).
 
 Catch-up: `friday_drafts` is due for the active cycle from its Friday 15:00 `TEAM_TZ` and for
 the previous week's cycle (an existing row, never created), so a worker that was down on Friday
@@ -63,7 +65,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from ..core.config import docs_source_dir, settings
 from ..core.cycle_calendar import first_last_day, parse_cycle_key, prev_week
 from ..models import Cycle, ScheduledRun
-from ..services import cycle_service, db_schema_service, docs_service
+from ..services import cycle_service, db_schema_service, docs_service, pr_digest_service
 from . import jobs
 from .errors import Interrupted, describe_error
 
@@ -117,6 +119,7 @@ class Job:
             "daily_reminder_enabled",
             "meeting_notify_enabled",
             "db_schema_enabled",
+            "pr_digest_enabled",
         ]
         | None
     ) = None
@@ -219,6 +222,23 @@ async def _run_meeting_notify(db: AsyncSession, *, period_key: str, now: datetim
     if period_key != minute_key(now):
         return
     await jobs.meeting_notify(db, now=now)
+
+
+async def _hour_keys(_db: AsyncSession, now: datetime) -> list[str]:
+    return [pr_digest_service.hour_key(now)]
+
+
+async def _run_pr_digest(db: AsyncSession, *, period_key: str, now: datetime) -> None:
+    # Only the current hour: a stale period (a failed row retried after the hour turned) does
+    # nothing; the current hour's own run picks the work up.
+    if period_key != pr_digest_service.hour_key(now):
+        return
+    await jobs.pr_digest(db, now=now)
+
+
+def _pr_digest_on(_client: Any) -> bool:
+    """The one runtime check of `PR_DIGEST_ENABLED` (`run_due` skips the job when it is off)."""
+    return settings.PR_DIGEST_ENABLED
 
 
 def _has_client(client: Any) -> bool:
@@ -356,6 +376,16 @@ JOBS: dict[str, Job] = {
         periods=_db_schema_keys,
         enabled=_db_schema_on,
         needs="db_schema_enabled",
+    ),
+    # Phase 12, hourly, listed last.
+    "pr_digest": Job(
+        name="pr_digest",
+        kind="db",
+        run=_run_pr_digest,
+        periods=_hour_keys,
+        enabled=_pr_digest_on,
+        needs="pr_digest_enabled",
+        quiet=True,
     ),
 }
 

@@ -18,6 +18,13 @@
   library, `core.schema_doc` only the standard library, the parser and `core.doc_outline`;
   `services.db_schema_service` imports no HTTP client, no GitHub client and no worker module, and
   only `services.docs_service` builds `DocPage` / `DocPageVersion` rows.
+- the PR store and the publications (Phase 12, D-12, D-16, D-17): only `github_service` writes
+  `github_pull_requests`; only `publication_service` writes `telegram_destinations` and
+  `telegram_subscriptions` (so no Telegram code does); no app module builds a destination of a
+  kind other than `user_dm` or an outbound row of kind `pub`; `core.pr_digest` and
+  `integrations.pr_digest_format` keep their import allow-lists; `services.pr_digest_service`
+  imports no Telegram client, no bell or ticket writer and no worker module, and
+  `services.publication_service` no Telegram client, no outbox and no worker module.
 """
 
 from __future__ import annotations
@@ -657,3 +664,352 @@ def test_only_docs_service_builds_doc_pages_and_versions(path: Path):
 def test_the_doc_page_rule_sees_the_writer():
     tree = ast.parse(DOCS_WRITER.read_text(encoding="utf-8"))
     assert _constructs(tree, {"DocPage"}) and _constructs(tree, {"DocPageVersion"})
+
+
+# ── PR store and publications (Phase 12) ──────────────────────────────────────────────────────
+# The one-writer rules use `_link_writes`. The names cannot be confused with their neighbours:
+# no other model or table contains `GithubPullRequest`, `github_pull_requests`,
+# `TelegramDestination`, `telegram_destinations`, `TelegramSubscription` or
+# `telegram_subscriptions`, and an outbox row's `destination_id` names neither.
+
+PR_STORE_WRITER = SRC / "services" / "github_service.py"
+PUBLICATION_WRITER = SRC / "services" / "publication_service.py"
+_ONE_WRITER = {
+    "pr-store": (("GithubPullRequest", "github_pull_requests"), PR_STORE_WRITER),
+    "destinations": (("TelegramDestination", "telegram_destinations"), PUBLICATION_WRITER),
+    "subscriptions": (("TelegramSubscription", "telegram_subscriptions"), PUBLICATION_WRITER),
+}
+
+
+def _write_forms(model: str, table: str) -> dict[str, str]:
+    """Each form of a write the codebase uses elsewhere, for `model` / `table`."""
+    return {
+        "row": f"db.add({model}(id=1))",
+        "insert": f"await db.execute(insert({model}).values(id=1))",
+        "aliased-insert": (
+            "from sqlalchemy.dialects.sqlite import insert as sqlite_insert\n"
+            f"await db.execute(sqlite_insert({model}).values(id=1))"
+        ),
+        "update": f"await db.execute(sa.update({model}).values(id=3))",
+        "delete": f"await db.execute(delete({model}).where({model}.id == 1))",
+        "table-insert": f"await db.execute({model}.__table__.insert().values(id=1))",
+        "table-delete": f"await db.execute({model}.__table__.delete())",
+        "bulk": f"db.bulk_insert_mappings({model}, [{{'id': 1}}])",
+        "session-delete": (
+            f"from ..models import {model}\nrow = await db.get({model}, 1)\nawait db.delete(row)"
+        ),
+        "sql": f"await db.execute(text('DELETE FROM {table} WHERE id = 1'))",
+        "sql-insert": f"await db.execute(text('INSERT OR IGNORE INTO {table} VALUES (1)'))",
+        "sql-update": f"await db.execute(text('UPDATE {table} SET id = 2'))",
+    }
+
+
+_ONE_WRITER_FORMS = [
+    pytest.param(names, source, id=f"{rule}-{form}")
+    for rule, (names, _writer) in _ONE_WRITER.items()
+    for form, source in _write_forms(*names).items()
+]
+
+
+@pytest.mark.parametrize(("names", "source"), _ONE_WRITER_FORMS)
+def test_the_publication_and_pr_store_rules_catch_every_write_form(
+    names: tuple[str, str], source: str
+):
+    assert _link_writes(ast.parse(source), *names), source
+
+
+_ONE_WRITER_PASSES = {
+    "pr-store": [
+        "await db.execute(select(GithubPullRequest).where(GithubPullRequest.state == 'open'))",
+        "await db.execute(select(Ticket).join(GithubPullRequest, GithubPullRequest.id == 1))",
+        "await github_service.record_pr_snapshot(db, snap, now=now, source='webhook')",
+        "await github_service.digest_prs(db, since_id=0, now=now)",
+        "await github_service.prune_pull_requests(db, now=now)",
+        "await db.delete(ticket)",  # a module that never names the model
+    ],
+    "destinations": [
+        "await db.execute(select(TelegramDestination).where(TelegramDestination.user_id == 1))",
+        "await db.execute(update(OutboundTelegram).values(destination_id=None))",
+        "await publication_service.ensure_user_dm(db, user_id=1, now=now)",
+        "await db.delete(ticket)",
+    ],
+    "subscriptions": [
+        "await db.execute(select(TelegramSubscription.id).where(TelegramSubscription.enabled))",
+        "await db.execute(select(OutboundTelegram).join(TelegramSubscription, x == y))",
+        "await publication_service.sync_user_subscriptions(db, topic=t, user_ids=[], now=now)",
+        "await publication_service.record_state(db, sub, state, now=now, queued=False)",
+        "await db.delete(ticket)",
+    ],
+}
+
+
+@pytest.mark.parametrize(
+    ("names", "source"),
+    [
+        pytest.param(_ONE_WRITER[rule][0], source, id=f"{rule}-{i}")
+        for rule, sources in _ONE_WRITER_PASSES.items()
+        for i, source in enumerate(sources)
+    ],
+)
+def test_the_publication_and_pr_store_rules_let_reads_and_calls_pass(
+    names: tuple[str, str], source: str
+):
+    assert not _link_writes(ast.parse(source), *names), source
+
+
+@pytest.mark.parametrize("path", APP_FILES, ids=_rel)
+def test_only_github_service_writes_the_pr_store(path: Path):
+    """D-12: `github_pull_requests` is written only by `github_service` (the snapshot writer and
+    the prune), so the webhook, the reconcile and the digest all see one store."""
+    if path == PR_STORE_WRITER:
+        return
+    bad = _link_writes(ast.parse(path.read_text(encoding="utf-8")), *_ONE_WRITER["pr-store"][0])
+    assert not bad, f"{_rel(path)} writes github_pull_requests at lines {bad}"
+
+
+@pytest.mark.parametrize("path", APP_FILES, ids=_rel)
+def test_only_publication_service_writes_destinations_and_subscriptions(path: Path):
+    """D-16, D-17: destinations and subscriptions have one writer; Telegram code (the bot's
+    commands, the outbox, the worker's Telegram step) only reads them."""
+    if path == PUBLICATION_WRITER:
+        return
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    for rule in ("destinations", "subscriptions"):
+        bad = _link_writes(tree, *_ONE_WRITER[rule][0])
+        assert not bad, f"{_rel(path)} writes {_ONE_WRITER[rule][0][1]} at lines {bad}"
+
+
+@pytest.mark.parametrize("rule", list(_ONE_WRITER))
+def test_the_publication_and_pr_store_rules_see_the_writer(rule: str):
+    names, writer = _ONE_WRITER[rule]
+    assert writer in APP_FILES
+    lines = _link_writes(ast.parse(writer.read_text(encoding="utf-8")), *names)
+    assert lines, f"{_rel(writer)} no longer writes {names[1]}"
+
+
+def _kind(call: ast.Call) -> ast.expr | None:
+    return next((k.value for k in call.keywords if k.arg == "kind"), None)
+
+
+def _is_constant(node: ast.expr | None, value: str) -> bool:
+    return isinstance(node, ast.Constant) and node.value == value
+
+
+def _chat_publications(tree: ast.AST) -> list[int]:
+    """Line numbers that could queue a publication to a chat (D-12, D-17: only `user_dm` has a
+    sender and a bind flow):
+    - a `TelegramDestination(...)` row, or a `.values(...)` on a statement over
+      `TelegramDestination`, whose `kind` is anything but the constant `user_dm` (a chat kind,
+      a variable, or no kind at all);
+    - an `OutboundTelegram(...)` row or any `.values(...)` whose `kind` is the constant `pub`."""
+    lines: list[int] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        f = node.func
+        name = f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else None
+        kind = _kind(node)
+        receiver = f.value if isinstance(f, ast.Attribute) else None
+        destination = name == "TelegramDestination" or (
+            name == "values"
+            and receiver is not None
+            and _mentions(receiver, ("TelegramDestination", "telegram_destinations"))
+        )
+        if destination and not _is_constant(kind, "user_dm"):
+            lines.append(node.lineno)
+        if name in ("OutboundTelegram", "values") and _is_constant(kind, "pub"):
+            lines.append(node.lineno)
+    return sorted(set(lines))
+
+
+_CHAT_PUBLICATION_FORMS = {
+    "channel": "db.add(TelegramDestination(kind='channel', chat_id=-100123))",
+    "team-chat": "db.add(models.TelegramDestination(kind='team_chat', chat_id=-100124))",
+    "variable-kind": "db.add(TelegramDestination(kind=kind, chat_id=chat))",
+    "no-kind": "db.add(TelegramDestination(chat_id=chat))",
+    "insert-channel": "await db.execute(insert(TelegramDestination).values(kind='channel'))",
+    "pub-row": "db.add(OutboundTelegram(kind='pub', destination_id=3, topic='pr_digest'))",
+    "pub-values": "await db.execute(sqlite_insert(OutboundTelegram).values(kind='pub'))",
+}
+
+
+@pytest.mark.parametrize("source", _CHAT_PUBLICATION_FORMS.values(), ids=_CHAT_PUBLICATION_FORMS)
+def test_the_no_chat_publication_rule_catches_every_form(source: str):
+    assert _chat_publications(ast.parse(source)), source
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "db.add(TelegramDestination(kind='user_dm', user_id=1))",
+        "sqlite_insert(TelegramDestination).values(kind='user_dm', user_id=1, binding_gen=0)",
+        "db.add(OutboundTelegram(kind='dm', user_id=1))",
+        "await db.execute(sqlite_insert(OutboundTelegram).values(kind='dm', topic='pr_digest'))",
+        "await db.execute(select(TelegramDestination).where(TelegramDestination.kind == 'channel'))",
+    ],
+    ids=["user-dm-row", "user-dm-insert", "dm-row", "dm-values", "read"],
+)
+def test_the_no_chat_publication_rule_lets_dms_and_reads_pass(source: str):
+    assert not _chat_publications(ast.parse(source)), source
+
+
+@pytest.mark.parametrize("path", APP_FILES, ids=_rel)
+def test_no_app_module_queues_a_publication_to_a_chat(path: Path):
+    """D-12, D-17 (T-12-21): a chat destination has no bind flow yet, so no code may build one
+    or queue a `pub` row; `queue_publication` refuses them at runtime too."""
+    bad = _chat_publications(ast.parse(path.read_text(encoding="utf-8")))
+    assert not bad, f"{_rel(path)} builds a chat destination or a pub row at lines {bad}"
+
+
+def test_the_no_chat_publication_rule_sees_the_user_dm_writer():
+    """The rule really looks at the one destination writer: its `user_dm` insert is the form the
+    rule inspects, and a `kind` changed there would be caught."""
+    source = PUBLICATION_WRITER.read_text(encoding="utf-8")
+    assert 'kind="user_dm"' in source
+    assert _chat_publications(ast.parse(source.replace('kind="user_dm"', 'kind="channel"')))
+
+
+# Rule 38 (security audit flag 1): only `telegram_outbox_service.queue_publication` queues a
+# publication, so its topic, kind and destination checks can never be bypassed. A publication row
+# is an outbox row that carries a `topic` or a `destination_id` (anything but the constant None).
+
+PUBLICATION_QUEUE = SRC / "services" / "telegram_outbox_service.py"
+_OUTBOX_NAMES = ("OutboundTelegram", "outbound_telegram")
+
+
+def _publication_rows(tree: ast.AST) -> list[int]:
+    lines: list[int] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        f = node.func
+        name = f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else None
+        receiver = f.value if isinstance(f, ast.Attribute) else None
+        outbox = name == "OutboundTelegram" or (
+            name == "values" and receiver is not None and _mentions(receiver, _OUTBOX_NAMES)
+        )
+        if not outbox:
+            continue
+        for k in node.keywords:
+            if k.arg in ("topic", "destination_id") and not _is_constant_none(k.value):
+                lines.append(node.lineno)
+    return sorted(set(lines))
+
+
+def _is_constant_none(node: ast.expr) -> bool:
+    return isinstance(node, ast.Constant) and node.value is None
+
+
+_PUBLICATION_ROW_FORMS = {
+    "row": "db.add(OutboundTelegram(kind='dm', user_id=1, topic='pr_digest'))",
+    "row-destination": "db.add(models.OutboundTelegram(kind='dm', destination_id=d))",
+    "insert": "await db.execute(sqlite_insert(OutboundTelegram).values(kind='dm', topic=t))",
+    "update": "await db.execute(update(OutboundTelegram).values(destination_id=3))",
+}
+
+
+@pytest.mark.parametrize("source", _PUBLICATION_ROW_FORMS.values(), ids=_PUBLICATION_ROW_FORMS)
+def test_the_publication_queue_rule_catches_every_form(source: str):
+    assert _publication_rows(ast.parse(source)), source
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "db.add(OutboundTelegram(kind='dm', user_id=1))",
+        "await db.execute(update(OutboundTelegram).values(destination_id=None))",
+        "await db.execute(select(OutboundTelegram).where(OutboundTelegram.topic == 'pr_digest'))",
+        "await db.execute(sqlite_insert(TelegramSubscription).values(topic=t, destination_id=d))",
+        "await telegram_outbox_service.queue_publication(db, subscription=s, body=b, now=now)",
+    ],
+    ids=["dm-row", "set-null", "read", "subscription", "call"],
+)
+def test_the_publication_queue_rule_lets_dms_reads_and_calls_pass(source: str):
+    assert not _publication_rows(ast.parse(source)), source
+
+
+@pytest.mark.parametrize("path", APP_FILES, ids=_rel)
+def test_only_the_outbox_service_queues_a_publication(path: Path):
+    """CLAUDE.md rule 38: a publication (an outbox row with a topic or a destination) is queued
+    only by `telegram_outbox_service.queue_publication`."""
+    if path == PUBLICATION_QUEUE:
+        return
+    bad = _publication_rows(ast.parse(path.read_text(encoding="utf-8")))
+    assert not bad, f"{_rel(path)} writes an outbox row with a topic or destination at {bad}"
+
+
+def test_the_publication_queue_rule_sees_the_writer():
+    tree = ast.parse(PUBLICATION_QUEUE.read_text(encoding="utf-8"))
+    assert _publication_rows(tree), "queue_publication no longer writes a topic row"
+
+
+def _named_app_modules(name: str) -> set[tuple[str, ...]]:
+    """`_app_and_stdlib`'s app modules without the bare package of a `from ..pkg import x`
+    (its `x` is listed on its own)."""
+    app, _ext = _app_and_stdlib(name)
+    return {mod for mod in app if len(mod) == 2}
+
+
+def test_pr_digest_is_pure():
+    """D-02, D-07: the selection rules import only the standard library: no settings, no
+    database, no network, no clock (`now` and `since` are inputs)."""
+    app, ext = _app_and_stdlib("core/pr_digest.py")
+    assert not app, app
+    assert ext <= {"__future__", "dataclasses", "datetime", "re", "typing"}, ext
+
+
+def test_pr_digest_format_is_pure():
+    """D-04, D-07: the digest's text is built from the selection with the shared escaping and
+    budget helpers only."""
+    app = _named_app_modules("integrations/pr_digest_format.py")
+    _, ext = _app_and_stdlib("integrations/pr_digest_format.py")
+    assert app, "pr_digest_format imports no app module: the rule checks nothing"
+    assert app <= {
+        ("integrations", "telegram_format"),
+        ("integrations", "telegram_cards"),
+        ("core", "pr_digest"),
+    }, app
+    assert ext <= {"__future__", "dataclasses", "datetime", "typing"}, ext
+
+
+PR_DIGEST_SERVICE = SRC / "services" / "pr_digest_service.py"
+PR_DIGEST_FORBIDDEN = [
+    TELEGRAM_CLIENT,
+    ["services", "notification_service"],
+    ["services", "event_logger"],
+    ["services", "ticket_service"],
+]
+PUBLICATION_FORBIDDEN = [TELEGRAM_CLIENT, ["services", "telegram_outbox_service"]]
+
+
+def _forbidden_imports(path: Path, forbidden: list[list[str]]) -> list[tuple[int, str]]:
+    mods = _imported_modules(ast.parse(path.read_text(encoding="utf-8")), path)
+    return [
+        (line, ".".join(mod))
+        for line, mod in mods
+        if mod[:1] == ["worker"] or any(mod[: len(f)] == f for f in forbidden)
+    ]
+
+
+def test_the_pr_digest_service_imports_no_client_no_bell_writer_and_no_worker():
+    """D-08, D-16: the digest job queues through the outbox and the publication service only;
+    it never calls Telegram, never writes a bell notice, an event or a ticket."""
+    mods = _imported_modules(
+        ast.parse(PR_DIGEST_SERVICE.read_text(encoding="utf-8")), PR_DIGEST_SERVICE
+    )
+    assert any(mod[:2] == ["services", "publication_service"] for _, mod in mods), (
+        "pr_digest_service no longer goes through publication_service"
+    )
+    bad = _forbidden_imports(PR_DIGEST_SERVICE, PR_DIGEST_FORBIDDEN)
+    assert not bad, f"pr_digest_service imports a client, a bell writer or the worker: {bad}"
+
+
+def test_the_publication_service_imports_no_client_no_outbox_and_no_worker():
+    """D-12, D-16: the one writer of destinations and subscriptions makes no Telegram call and
+    queues nothing itself (the outbox imports it, never the other way round)."""
+    mods = _imported_modules(
+        ast.parse(PUBLICATION_WRITER.read_text(encoding="utf-8")), PUBLICATION_WRITER
+    )
+    assert any(mod[:1] == ["models"] for _, mod in mods), "checks nothing"
+    bad = _forbidden_imports(PUBLICATION_WRITER, PUBLICATION_FORBIDDEN)
+    assert not bad, f"publication_service imports a client, the outbox or the worker: {bad}"

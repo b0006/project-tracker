@@ -12,9 +12,19 @@
   (`on_conflict_do_update(index_elements=…, index_where=…)`). Deleting a ticket cascades.
 - `GithubUnmappedAccount` (D-21): GitHub accounts seen in deliveries that map to no member, keyed
   by the numeric GitHub id. `avatar_url` is stored, never rendered (CSP).
+- `GithubPullRequest` (Phase 12, D-04, D-08, D-17, migration 0024): one row per org PR, whether or
+  not it names a ticket, keyed by (repo, number) (uq_github_pull_requests_repo_number). Written
+  only by `github_service`; GitHub's `updated_at` (`gh_updated_at`) is the stale guard, so an
+  older snapshot never overwrites a newer one. The AUTOINCREMENT id is the digest's watermark
+  ("new since the last digest" is an id above it), so a pruned id never comes back.
+  `first_seen_at` is the tracker's clock at the first sighting: the digest reads it only to tell
+  whether the store has seen every review of the PR (first seen soon after GitHub opened it).
+  Closed and merged PRs are pruned 30 days after their last GitHub update; open ones are kept
+  (one untouched for 30 days is stale and never listed as waiting). No body is stored (size and
+  privacy).
 
-Every timestamp is `UTCDateTime`. Constraint and index names match migration 0012 exactly, so
-`alembic check` stays clean.
+Every timestamp is `UTCDateTime`. Constraint and index names match migrations 0012 and 0024
+exactly, so `alembic check` stays clean.
 """
 
 from __future__ import annotations
@@ -173,3 +183,62 @@ class GithubUnmappedAccount(Base):
     dismissed_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
 
     __table_args__ = (UniqueConstraint("github_user_id", name="uq_github_unmapped_user_id"),)
+
+
+class GithubPullRequest(Base):
+    __tablename__ = "github_pull_requests"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    # Exactly as GitHub sends it (the other GitHub tables compare it exactly).
+    repo_full_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    pr_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    state: Mapped[str] = mapped_column(String(16), nullable=False)
+    draft: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    author_login: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    author_github_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    author_is_bot: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    requested_reviewers_json: Mapped[list] = mapped_column(
+        JSON, nullable=False, default=list, server_default="[]"
+    )
+    reviews_json: Mapped[dict] = mapped_column(
+        JSON, nullable=False, default=dict, server_default="{}"
+    )
+    review_state: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="none", server_default="none"
+    )
+    source: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="webhook", server_default="webhook"
+    )
+    # GitHub's own times; `gh_updated_at` is the stale guard.
+    gh_created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
+    gh_updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
+    # Since when the PR has been open and ready: opened ready, or last marked ready (D-02).
+    ready_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    merged_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    # The tracker's clock: when the store first saw this PR.
+    first_seen_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), nullable=False, default=_utcnow, onupdate=_utcnow
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "state IN ('open', 'closed', 'merged')", name="ck_github_pull_requests_state"
+        ),
+        CheckConstraint(
+            "review_state IN ('none', 'review_required', 'approved', 'changes_requested')",
+            name="ck_github_pull_requests_review_state",
+        ),
+        CheckConstraint(
+            "source IN ('webhook', 'reconcile', 'manual')", name="ck_github_pull_requests_source"
+        ),
+        UniqueConstraint("repo_full_name", "pr_number", name="uq_github_pull_requests_repo_number"),
+        Index("ix_github_pull_requests_state", "state"),
+        {"sqlite_autoincrement": True},
+    )

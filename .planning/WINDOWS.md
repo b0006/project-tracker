@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 9
+open_count: 10
 waived_count: 0
 fixed_count: 11
-total_count: 20
-last_updated: 2026-11-14T21:18:18.622Z
+total_count: 21
+last_updated: 2026-11-26T03:20:20.374Z
 ---
 
 # Broken Windows Ledger
@@ -35,6 +35,7 @@ last_updated: 2026-11-14T21:18:18.622Z
 | 18 | 5.2 | unrun-verify | ui/src/features/ImportRoadmap/ImportRoadmapModal.tsx |  | 05.2-09 backstop: real import on a dev DB: preview of slack-analog-roadmap.json reads 15 phases, 13 backlog items, 23 dependencies, 118 tickets (44 TODO, 74 BACKLOG); apply shows the UL key range links; a re-preview shows the Nothing new Alert; needs a hand check before UAT sign-off | open |  | 2026-11-09T00:19:56.415Z |  |
 | 19 | 5.2 | unrun-verify | ui/src/features/ImportRoadmap/ImportPreview.tsx |  | 05.2-09 backstop: at 320px the Import roadmap Modal fits the viewport, summary lines wrap and the problems list scrolls inside its 240px box with no horizontal page scroll; needs a visual check | open |  | 2026-11-09T00:19:56.522Z |  |
 | 20 | 11 | unrun-verify | ui/src/shared/ui/Markdown/MermaidBlock.tsx |  | 11-01 browser human-check (320 px, light/dark, no elk request, no CSP violation) not run; due in UAT 11-08 | open |  | 2026-11-14T21:18:18.622Z |  |
+| 21 | 12 | unrun-verify | .planning/phases/12-pr-digest/12-07-PLAN.md |  | 12-07 Task 3: the real dev-bot PR digest DM check is pending the lead's yes (batched with 10-07) | open |  | 2026-11-26T03:20:20.374Z |  |
 
 ````json
 [
@@ -285,6 +286,19 @@ last_updated: 2026-11-14T21:18:18.622Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-11-14T21:18:18.622Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 21,
+    "kind": "unrun-verify",
+    "phase": "12",
+    "file": ".planning/phases/12-pr-digest/12-07-PLAN.md",
+    "line": null,
+    "description": "12-07 Task 3: the real dev-bot PR digest DM check is pending the lead's yes (batched with 10-07)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-11-26T03:20:20.374Z",
     "resolved_at": null,
     "milestone": null
   }

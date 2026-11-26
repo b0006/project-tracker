@@ -207,6 +207,14 @@ Cross-cutting rule for every requirement:
 - [x] **DBV-05**: The draft review lives as the lead-pasted team page `product/db-schema`; its mermaid renders (A), and comments work as on any team page.
 - [x] **DBV-06**: ADR, `docs/ARCHITECTURE.md`, `CLAUDE.md`, `deploy/README.md`, `CHANGELOG.md` describe the feature; OpenAPI + codegen committed if a route changed; full api and ui suites green locally; UAT at 320 px.
 
+### PR digest (Phase 12)
+
+- [x] **PRD-01**: Every org pull request the webhook (or the nightly reconcile) delivers is stored as one snapshot row, linked to a ticket or not; idempotent and never moved backwards by a stale or repeated delivery; a deploy-safe, data-preserving migration.
+- [x] **PRD-02**: An hourly worker job builds the lead's digest of "New" (opened since the last digest, not by the recipient) and "Waiting for review" (open, not draft, no approval, no changes requested) PRs, and sends it only when something is new since the last digest.
+- [x] **PRD-03**: Delivery only to active leads with linked Telegram and DMs on, through the generic publication path (topic → subscription → destination) with the existing DM rules (quiet hours, interval, retries, expiry, unlink on 403); the schema already allows a future channel destination with no migration; people-written text neutralised; logs carry counts and codes only; `PR_DIGEST_ENABLED=false` turns it off.
+- [x] **PRD-04**: `/github` Scheduled jobs lists the digest job; no REST or MCP change unless proven necessary (then OpenAPI + codegen committed); ADR, ARCHITECTURE, CLAUDE.md, deploy/README, CHANGELOG describe it.
+- [ ] **PRD-05**: Full api and ui suites green locally; UAT on the fake transport; a real-Telegram check only with the lead's yes.
+
 ### MCP & API
 
 - [x] **MCP-01**: Every v1 feature is available as REST endpoints and as flat, verb-named MCP tools (about 20–25 in total). Tools take human keys: `UL-42`, usernames, `2026-W46`, `spec:auth`. (Phase 5: 29 tools; ADR 0019 raised the cap to 30. Phase 5.2: 32 tools; ADR 0022 raised the cap to 36. Phase 6: 33 tools (`post_team_report`, ADR 0023). Phase 5.3: 34 tools (under ADR 0022's cap of 36).)
@@ -390,6 +398,11 @@ Which phases cover which requirements. Updated during roadmap creation.
 | DBV-04 | Phase 11 | Complete |
 | DBV-05 | Phase 11 | Complete |
 | DBV-06 | Phase 11 | Complete |
+| PRD-01 | Phase 12 | Complete |
+| PRD-02 | Phase 12 | Complete |
+| PRD-03 | Phase 12 | Complete |
+| PRD-04 | Phase 12 | Complete |
+| PRD-05 | Phase 12 | Pending |
 | PLAT-01 | Phase 1 | Complete |
 | PLAT-02 | Phase 1 | Complete |
 | PLAT-03 | Phase 1 | Complete |

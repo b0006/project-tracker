@@ -1,6 +1,6 @@
 """The scheduled jobs' bodies (D-05, D-06, D-09, D-22, D-23).
 
-DB jobs (`friday_drafts`, `daily_reminder`, `meeting_notify`, `prune`) run inside the scheduler's claim transaction and only flush;
+DB jobs (`friday_drafts`, `daily_reminder`, `meeting_notify`, `prune`, `pr_digest`) run inside the scheduler's claim transaction and only flush;
 `scheduler.run_due` commits the claim and the work together, or rolls both back.
 
 Network jobs (`github_reconcile`, `github_delivery_sweep`, `db_schema_refresh`) get the session
@@ -32,7 +32,13 @@ from ..models import (
     TelegramLinkToken,
     WeeklyReportSubmission,
 )
-from ..services import meeting_notify_service, notification_service, report_service
+from ..services import (
+    github_service,
+    meeting_notify_service,
+    notification_service,
+    pr_digest_service,
+    report_service,
+)
 from ..services.authz import SYSTEM
 from ..services.notification_service import DAILY_REMINDER, REPORT_REMINDER
 from . import runners
@@ -109,6 +115,12 @@ async def meeting_notify(db: AsyncSession, *, now: datetime) -> None:
     await meeting_notify_service.run(db, now=now)
 
 
+async def pr_digest(db: AsyncSession, *, now: datetime) -> None:
+    """Every `TEAM_TZ` hour (Phase 12, D-03): the leads' PR digests (`pr_digest_service.run`).
+    Flush only: the claim, the subscriptions and the queued rows commit together."""
+    await pr_digest_service.run(db, now=now)
+
+
 async def prune(db: AsyncSession, *, now: datetime) -> None:
     """Once per `TEAM_TZ` day (D-09): delete `done` and `ignored` deliveries received more than
     30 days ago and scheduled runs started more than 180 days ago. `pending` and `failed`
@@ -125,7 +137,12 @@ async def prune(db: AsyncSession, *, now: datetime) -> None:
 
     Phase 7 (D-20, A18): also `meeting_notify` runs started more than 2 days ago (every other
     job keeps the 180-day rule) and `meeting_notices` ledger rows created more than 30 days ago
-    whose occurrence date is more than 30 days past (R1 IN-02)."""
+    whose occurrence date is more than 30 days past (R1 IN-02).
+
+    Phase 12 (D-04, D-17): also stored PRs that are closed or merged and that GitHub last
+    touched more than 30 days ago (`github_service.prune_pull_requests`, so this module never
+    names the model). Open PRs are kept whatever their age; Telegram destinations and
+    subscriptions are never touched here."""
     await db.execute(
         delete(GithubDelivery).where(
             GithubDelivery.status.in_(("done", "ignored")),
@@ -163,6 +180,7 @@ async def prune(db: AsyncSession, *, now: datetime) -> None:
             OutboundTelegram.created_at < now - OUTBOX_RETENTION,
         )
     )
+    await github_service.prune_pull_requests(db, now=now)
     await db.flush()
 
 

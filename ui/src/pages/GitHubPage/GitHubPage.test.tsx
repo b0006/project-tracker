@@ -907,6 +907,62 @@ describe('GitHubPage: Scheduled jobs card', () => {
     expect(within(row).getByText('Turned off in the server settings.')).toBeInTheDocument()
   })
 
+  it('shows PR digest right after Meeting notices with its schedule and last run (Phase 12)', async () => {
+    serve((path) =>
+      path === '/system/jobs'
+        ? json(200, [
+            ...jobs(),
+            {
+              job: 'pr_digest',
+              enabled: true,
+              off_reason: null,
+              last_run: run({ period_key: 'h:2026-11-25T10' }),
+            },
+            { job: 'meeting_notify', enabled: true, off_reason: null, last_run: null },
+          ])
+        : undefined,
+    )
+    renderPage()
+    await screen.findByText('PR digest')
+    const names = within(card('Scheduled jobs')).getAllByText(
+      /^(Friday drafts|Meeting notices|PR digest|Nightly GitHub resync|Missed delivery sweep)$/,
+    )
+    expect(names.map((r) => r.textContent)).toEqual([
+      'Friday drafts',
+      'Meeting notices',
+      'PR digest',
+      'Nightly GitHub resync',
+      'Missed delivery sweep',
+    ])
+    const row = jobRow('PR digest')
+    expect(
+      within(row).getByText(
+        'hourly outside the quiet hours: new PRs and PRs waiting for review, to leads on Telegram',
+      ),
+    ).toBeInTheDocument()
+    expect(within(row).getByText('Done')).toBeInTheDocument()
+    expect(
+      within(row).getByText(`h:2026-11-25T10 · ${formatTimestamp(FINISHED_AT)}`),
+    ).toBeInTheDocument()
+  })
+
+  it('shows PR digest as Off when PR_DIGEST_ENABLED turned it off (Phase 12)', async () => {
+    serve((path) =>
+      path === '/system/jobs'
+        ? json(200, [
+            ...jobs(),
+            { job: 'pr_digest', enabled: false, off_reason: 'turned_off', last_run: null },
+          ])
+        : undefined,
+    )
+    renderPage()
+    await screen.findByText('PR digest')
+    const row = jobRow('PR digest')
+    expect(within(row).getByText('Off')).toBeInTheDocument()
+    expect(within(row).getByText('Turned off in the server settings.')).toBeInTheDocument()
+    expect(card('Scheduled jobs').querySelectorAll('[data-job]')).toHaveLength(4)
+  })
+
   it('shows Docs sync after Friday drafts when the server lists docs_sync, with its bundle key', async () => {
     serve((path) =>
       path === '/system/jobs'

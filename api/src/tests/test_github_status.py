@@ -558,6 +558,7 @@ async def test_every_registered_job_is_listed_and_the_github_ones_are_off_withou
         "github_delivery_sweep",
         "docs_sync",
         "db_schema_refresh",
+        "pr_digest",  # Phase 12, hourly, listed last
     ]
     assert (jobs["friday_drafts"]["enabled"], jobs["friday_drafts"]["off_reason"]) == (True, None)
     assert (jobs["daily_reminder"]["enabled"], jobs["daily_reminder"]["off_reason"]) == (True, None)
@@ -578,6 +579,18 @@ async def test_the_daily_reminder_shows_as_turned_off_by_its_setting(
     reminder = jobs["daily_reminder"]
     assert (reminder["enabled"], reminder["off_reason"]) == (False, "turned_off")
     assert (jobs["friday_drafts"]["enabled"], jobs["friday_drafts"]["off_reason"]) == (True, None)
+
+
+async def test_the_pr_digest_shows_as_turned_off_by_its_setting(
+    client: AsyncClient, lead_auth, monkeypatch
+):
+    """Phase 12 (D-07, D-09): `PR_DIGEST_ENABLED` is the one switch, shown on the jobs view."""
+    monkeypatch.setattr(settings, "PR_DIGEST_ENABLED", True)
+    digest = _by_job((await client.get(JOBS_URL, headers=lead_auth)).json())["pr_digest"]
+    assert (digest["enabled"], digest["off_reason"]) == (True, None)
+    monkeypatch.setattr(settings, "PR_DIGEST_ENABLED", False)
+    digest = _by_job((await client.get(JOBS_URL, headers=lead_auth)).json())["pr_digest"]
+    assert (digest["enabled"], digest["off_reason"]) == (False, "turned_off")
 
 
 async def test_the_db_schema_refresh_is_turned_off_by_an_empty_repo(client: AsyncClient, lead_auth):

@@ -52,6 +52,26 @@ page) read stored snapshots only. The team read model (D-26) takes its PR rows f
 `ticket_git_links` query per request, a PR once per list with all its ticket keys; and
 `review_requests_for` (My work: open PRs where the caller's handle is a requested reviewer).
 
+The PR store (Phase 12, D-04, D-17): `record_pr_snapshot` keeps one `github_pull_requests` row
+per org PR, whether or not it names a ticket; it, `record_pr_review` and `prune_pull_requests`
+(the daily prune: closed and merged PRs after `PR_RETENTION`, open ones never) are the table's only
+writers, and this module the only one that touches it. It is the first statement of
+`apply_pr_snapshot`, before the ticket links' own stale return, so every snapshot the webhook or
+the reconcile hands over reaches it in the same inbox transaction (a failing delivery rolls both
+back). Its stale guard is its own: a snapshot older than the stored `gh_updated_at` changes
+nothing (equal seconds apply). `review_state` is `review_state_for` over the stored reviews, and
+`ready_at` is since when the PR has been open and ready (opened ready, or last marked ready). The
+body is never stored. Reviews reach it through `record_pr_review`, called by `apply_review_fact`
+before the ticket links: the newest review per reviewer is kept in `reviews_json` (a dismissal
+wins a tie), so a review of a PR that names no ticket still decides its `review_state`. The
+nightly reconcile feeds it through the same writer (`apply_reconciled` through
+`apply_pr_snapshot` and `apply_review_fact`, `apply_discovered` also for a PR that names no
+ticket, source `reconcile`). `link_pr` leaves it alone: it runs in the api process, and the next
+delivery or reconcile fills the row. The hourly PR digest reads it through `digest_prs` only; a
+PR the store first saw more than `REVIEW_KNOWN_WINDOW` after it opened is never "waiting" there,
+since its earlier reviews may never have reached the store (discovery fetches no reviews), and
+neither is an open PR GitHub has not touched for `PR_STALE_AFTER` (a close the store missed).
+
 No network code here, ever: anything that talks to api.github.com lives in the worker runners,
 which fetch first and then call this module in short transactions.
 """
@@ -71,12 +91,13 @@ from sqlalchemy import delete, func, or_, select, text, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..core import github_keys
+from ..core import github_keys, pr_digest
 from ..core.config import settings
 from ..core.errors import BadRequestError, ConflictError, NotFoundError
 from ..core.ticket_keys import format_ticket_key
 from ..models import (
     GithubDelivery,
+    GithubPullRequest,
     GithubUnmappedAccount,
     ScheduledRun,
     Ticket,
@@ -589,6 +610,149 @@ async def _driving_branch_tickets(db: AsyncSession, repo: str, ref: str) -> set[
     return set(rows.scalars())
 
 
+def _reviewer_refs(refs: Iterable[ActorRef]) -> list[dict[str, Any]]:
+    return [{"login": r.login, "id": r.github_id} for r in refs]
+
+
+async def record_pr_snapshot(
+    db: AsyncSession, snap: PrSnapshot, *, now: datetime, source: str = "webhook"
+) -> None:
+    """Upsert the store's row of this PR (Phase 12, D-04, D-17), the one writer of
+    `github_pull_requests`. A snapshot older than the stored `gh_updated_at` changes nothing
+    (equal seconds apply, GitHub timestamps have 1 s granularity). `ready_at`: a new ready row
+    takes GitHub's `created_at`; a stored draft or closed row that is ready now takes the
+    snapshot's `updated_at` (it was just marked ready or reopened); otherwise it is kept.
+    `review_state` is recomputed from the stored reviews. A snapshot that changes no field (a
+    redelivery) leaves the row alone, `updated_at` included. Only flushes."""
+    stored = (
+        await db.execute(
+            select(GithubPullRequest).where(
+                GithubPullRequest.repo_full_name == snap.repo,
+                GithubPullRequest.pr_number == snap.number,
+            )
+        )
+    ).scalar_one_or_none()
+    ready = snap.state == "open" and not snap.draft
+    if stored is None:
+        db.add(
+            GithubPullRequest(
+                repo_full_name=snap.repo,
+                pr_number=snap.number,
+                title=snap.title,
+                url=snap.url,
+                state=snap.state,
+                draft=snap.draft,
+                author_login=snap.author.login,
+                author_github_id=snap.author.github_id,
+                author_is_bot=snap.author.is_bot,
+                requested_reviewers_json=_reviewer_refs(snap.requested_reviewers),
+                reviews_json={},
+                review_state=review_state_for(snap.state, snap.draft, {}),
+                source=source,
+                gh_created_at=snap.created_at,
+                gh_updated_at=snap.updated_at,
+                ready_at=snap.created_at if ready else None,
+                merged_at=snap.merged_at,
+                first_seen_at=now,
+                updated_at=now,
+            )
+        )
+        await db.flush()
+        return
+    if snap.updated_at < stored.gh_updated_at:
+        return  # strictly older than what the store holds: ignored (equal seconds apply)
+    was_ready = stored.state == "open" and not stored.draft
+    values: dict[str, Any] = {
+        "title": snap.title,
+        "url": snap.url,
+        "state": snap.state,
+        "draft": snap.draft,
+        "author_login": snap.author.login,
+        "author_github_id": snap.author.github_id,
+        "author_is_bot": snap.author.is_bot,
+        "requested_reviewers_json": _reviewer_refs(snap.requested_reviewers),
+        "review_state": review_state_for(snap.state, snap.draft, dict(stored.reviews_json or {})),
+        "gh_created_at": snap.created_at,
+        "gh_updated_at": snap.updated_at,
+        "merged_at": snap.merged_at,
+    }
+    if ready and not was_ready:
+        values["ready_at"] = snap.updated_at
+    changed = {k: v for k, v in values.items() if getattr(stored, k) != v}
+    if not changed:
+        return  # a redelivery: the row, `updated_at` included, stays as it is
+    for name, value in changed.items():
+        setattr(stored, name, value)
+    stored.updated_at = now
+    await db.flush()
+
+
+# Closed and merged PRs leave the store a month after GitHub last touched them; open ones stay.
+PR_RETENTION = timedelta(days=30)
+
+# A PR the store first saw within this long of GitHub's `created_at` has had every review
+# delivered since (review WR-02): its review state is known. One first seen later (opened before
+# the deploy, found by the nightly discovery, back after a lost delivery) may carry reviews the
+# store never got, so the digest never lists it as waiting. Generous enough for a worker outage
+# of a few hours; small enough that only PRs opened just before the deploy can slip through.
+REVIEW_KNOWN_WINDOW = timedelta(hours=6)
+
+# An open PR GitHub has not touched for this long is stale (review WR-03): its `closed` delivery
+# was most likely lost, or its repo was renamed, transferred or deleted (discovery lists open
+# PRs only, so it can never close the row). The digest never lists it as waiting. The row is
+# kept, not pruned: if the PR is alive, its next delivery updates the same row (same id, its
+# reviews kept) and it is back, never announced as New again.
+PR_STALE_AFTER = timedelta(days=30)
+
+
+async def prune_pull_requests(db: AsyncSession, *, now: datetime) -> int:
+    """Delete the stored PRs that are closed or merged and whose `gh_updated_at` is more than
+    `PR_RETENTION` old (Phase 12, D-04, D-17), for the worker's daily `prune`. Open PRs are kept
+    whatever their age; the id is AUTOINCREMENT, so a deleted id never comes back. Only
+    flushes. Returns how many rows went."""
+    result = await db.execute(
+        delete(GithubPullRequest).where(
+            GithubPullRequest.state.in_(("closed", "merged")),
+            GithubPullRequest.gh_updated_at < now - PR_RETENTION,
+        )
+    )
+    await db.flush()
+    return result.rowcount or 0
+
+
+async def digest_prs(db: AsyncSession, *, since_id: int, now: datetime) -> list[pr_digest.PrRow]:
+    """What the PR digest reads (Phase 12): every open PR plus every PR stored with an id above
+    `since_id`, in id order, as plain rows. One query. `review_known` is true when the store
+    first saw the PR within `REVIEW_KNOWN_WINDOW` of GitHub's `created_at` (review WR-02);
+    `stale` when it is open and GitHub last touched it more than `PR_STALE_AFTER` before `now`
+    (review WR-03)."""
+    stale_before = now - PR_STALE_AFTER
+    rows = await db.execute(
+        select(GithubPullRequest)
+        .where(or_(GithubPullRequest.state == "open", GithubPullRequest.id > since_id))
+        .order_by(GithubPullRequest.id)
+    )
+    return [
+        pr_digest.PrRow(
+            id=pr.id,
+            repo=pr.repo_full_name,
+            number=pr.pr_number,
+            title=pr.title,
+            author_login=pr.author_login,
+            author_github_id=pr.author_github_id,
+            author_is_bot=pr.author_is_bot,
+            state=pr.state,
+            draft=pr.draft,
+            review_state=pr.review_state,
+            gh_created_at=pr.gh_created_at,
+            ready_at=pr.ready_at,
+            review_known=pr.first_seen_at - pr.gh_created_at <= REVIEW_KNOWN_WINDOW,
+            stale=pr.state == "open" and pr.gh_updated_at < stale_before,
+        )
+        for pr in rows.scalars()
+    ]
+
+
 async def apply_pr_snapshot(
     db: AsyncSession,
     snap: PrSnapshot,
@@ -618,7 +782,12 @@ async def apply_pr_snapshot(
     stale snapshot returns `{}`). `closed_unmerged_now` is true only when this very snapshot
     moved the ticket's driving link from `open` to `closed` (unmerged), the one case that may
     move a ticket backwards (D-16 as amended).
+
+    The PR store's row is written first (`record_pr_snapshot`, Phase 12), before the ticket
+    links' stale return, so a PR that names no ticket is stored too.
     """
+    now = datetime.now(UTC)
+    await record_pr_snapshot(db, snap, now=now, source=source)
     drive, link = github_keys.pr_keys(snap.head_ref, snap.title, snap.body)
     revert = github_keys.is_revert(snap.head_ref, snap.title)
     if revert or snap.is_fork or snap.author.is_bot:  # D-12, D-13: these only link
@@ -668,7 +837,6 @@ async def apply_pr_snapshot(
     # A Bot editing a person's PR refreshes the snapshot but never adds a driving link (D-13).
     bot_sender = snap.sender is not None and snap.sender.is_bot and not snap.author.is_bot
 
-    now = datetime.now(UTC)
     ready = snap.state == "open" and not snap.draft
     applied: dict[int, bool] = {}
     new_links: list[int] = []
@@ -1415,14 +1583,54 @@ def _review_supersedes(fact: ReviewFact, current: Any) -> bool:
     return fact.state == "dismissed" or current.get("state") != "dismissed"
 
 
+def _review_entry(fact: ReviewFact) -> dict[str, Any]:
+    """The per-reviewer entry of `reviews_json`, keyed by `str(reviewer.github_id)`."""
+    return {
+        "state": fact.state,
+        "submitted_at": _iso(fact.submitted_at),
+        "login": fact.reviewer.login,
+    }
+
+
+async def record_pr_review(db: AsyncSession, fact: ReviewFact, *, now: datetime) -> None:
+    """Record one review on the PR store's row (Phase 12, D-02, D-04, D-17), whether or not the
+    PR names a ticket. The newest review per reviewer is kept (`_review_supersedes`: newest
+    `submitted_at`, a dismissal wins a tie), so a replay or a late older review changes nothing;
+    `review_state` is recomputed with `review_state_for`. No row (the embedded snapshot normally
+    created it first): nothing. `commented` never reaches here. Only flushes."""
+    stored = (
+        await db.execute(
+            select(GithubPullRequest).where(
+                GithubPullRequest.repo_full_name == fact.repo,
+                GithubPullRequest.pr_number == fact.pr_number,
+            )
+        )
+    ).scalar_one_or_none()
+    if stored is None:
+        return
+    key = str(fact.reviewer.github_id)
+    entry = _review_entry(fact)
+    reviews = dict(stored.reviews_json or {})
+    current = reviews.get(key)
+    if current == entry or not _review_supersedes(fact, current):
+        return
+    reviews[key] = entry
+    stored.reviews_json = reviews
+    stored.review_state = review_state_for(stored.state, bool(stored.draft), reviews)
+    stored.updated_at = now
+    await db.flush()
+
+
 async def apply_review_fact(
     db: AsyncSession, fact: ReviewFact, *, actor: Actor, delivery_id: str | None
 ) -> None:
-    """Record one review on every link of its PR. `commented` changes nothing. Writes
-    `review_changed` when the PR's review state changes; turning `changes_requested` notifies
-    the assignees. Never moves a ticket."""
+    """Record one review on the PR store's row (`record_pr_review`, Phase 12) and on every link
+    of its PR. `commented` changes nothing. Writes `review_changed` when a link's review state
+    changes; turning `changes_requested` notifies the assignees. Never moves a ticket."""
     if fact.state == "commented":
         return
+    # The store first: a review of a PR with no ticket link must still reach it.
+    await record_pr_review(db, fact, now=datetime.now(UTC))
     rows = (
         await db.execute(
             select(
@@ -1444,11 +1652,7 @@ async def apply_review_fact(
         )
     ).all()
     key = str(fact.reviewer.github_id)
-    entry = {
-        "state": fact.state,
-        "submitted_at": _iso(fact.submitted_at),
-        "login": fact.reviewer.login,
-    }
+    entry = _review_entry(fact)
     changed: list[tuple[Any, str]] = []
     for r in rows:
         reviews = dict(r.reviews_json or {})
@@ -2430,8 +2634,9 @@ async def apply_discovered(
     known repo but the scope did not cover, typically one whose `opened` delivery was lost. It
     goes through `apply_pr_snapshot` exactly like a delivery (its keys decide the tickets; new
     links `source: reconcile`, moves `via: reconcile`, credited to the PR author), then each
-    ticket it touched is settled. Returns one outcome per touched ticket that was not DONE or
-    WONTFIX before (those stay out of resync all). Only flushes."""
+    ticket it touched is settled. A PR that names no ticket is still stored in the PR store
+    (`record_pr_snapshot`, source `reconcile`, Phase 12). Returns one outcome per touched ticket
+    that was not DONE or WONTFIX before (those stay out of resync all). Only flushes."""
     drive, link = github_keys.pr_keys(snap.head_ref, snap.title, snap.body)
     stored = set(
         (
@@ -2447,7 +2652,9 @@ async def apply_discovered(
     named = drive | link | await _driving_branch_tickets(db, snap.repo, snap.head_ref)
     candidates = await _existing_ticket_ids(db, named) | stored
     if not candidates:
-        return []  # names no ticket: nothing to link, no transaction work
+        # Names no ticket: nothing to link, but the PR store keeps it (Phase 12, D-04).
+        await record_pr_snapshot(db, snap, now=now, source="reconcile")
+        return []
     before = dict(
         (await db.execute(select(Ticket.id, Ticket.status).where(Ticket.id.in_(candidates)))).all()
     )
@@ -2555,7 +2762,8 @@ class JobSpec:
 
     name: str
     # "token" | "token_and_hook" | "daily_reminder_enabled" | "meeting_notify_enabled" |
-    # "db_schema_enabled" (Phase 11: `DB_SCHEMA_REPO` set; no token needed)
+    # "db_schema_enabled" (Phase 11: `DB_SCHEMA_REPO` set; no token needed) |
+    # "pr_digest_enabled" (Phase 12: `PR_DIGEST_ENABLED`)
     needs: str | None = None
 
 
@@ -2572,6 +2780,8 @@ def _off_reason(needs: str | None) -> str | None:
     if needs == "meeting_notify_enabled" and not settings.MEETING_NOTIFY_ENABLED:
         return "turned_off"
     if needs == "db_schema_enabled" and not settings.DB_SCHEMA_REPO:
+        return "turned_off"
+    if needs == "pr_digest_enabled" and not settings.PR_DIGEST_ENABLED:
         return "turned_off"
     return None
 

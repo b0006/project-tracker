@@ -8,6 +8,8 @@ deciders: Andrew (lead), Claude
 
 > **Amended by [ADR 0028](0028-read-only-bot-queries.md)** (Phase 10): query commands addressed to the bot in the bound team chat, and from linked private chats, are answered read-only; all other group text is still dropped unread.
 
+> **Amended by [ADR 0030](0030-pr-digest-publications.md)** (Phase 12): topic publications (the leads' hourly PR digest) are a second DM source beside the bell, queued only by `telegram_outbox_service.queue_publication` as `dm` rows with a topic and sent alone; the bell stays the only source of notice DMs.
+
 ## Context
 - The team already chats in Telegram, and the lead pasted the Friday team report into the «Еженедельные отчёты» chat by hand. Teammates saw the in-app bell only when they opened the tracker (TG-01..TG-04).
 - The bell is the guaranteed channel and must not change. Telegram must stay optional: every tracker action has to succeed, and the bell has to get every notice, whether Telegram is unreachable, the bot is blocked or the token is missing (TG-04).

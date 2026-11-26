@@ -60,12 +60,22 @@ def _db_schema_migration():
     return _load_migration("db_schema", "db_schema_migration")
 
 
+def _pr_digest_migration():
+    """The Phase 12 migration, found by its `*_pr_digest.py` slug, so a renumber touches only
+    that file."""
+    return _load_migration("pr_digest", "pr_digest_migration")
+
+
 _FLOW = _flow_migration()
 _CAL = _calendar_migration()
 _SUB = _sub_lead_migration()
 _DEPS = _deps_migration()
 _DBS = _db_schema_migration()
-HEAD = _DBS.revision
+_PRD = _pr_digest_migration()
+HEAD = _PRD.revision
+# The PR-digest migration (Phase 12) and the revision before it.
+PRD_REV = _PRD.revision
+PRD_PREV = _PRD.down_revision
 # The db-schema migration (Phase 11) and the revision before it.
 DBS_REV = _DBS.revision
 DBS_PREV = _DBS.down_revision
@@ -2840,3 +2850,312 @@ def test_db_schema_migration_downgrade_parks_the_generated_page(db: Path):
     assert _names(db, "table") == tables
     assert _q(db, "SELECT count(*) FROM db_schema_state") == [(0,)]
     _assert_doc_links_intact(db)
+
+
+# ── Phase 12: the PR store, the publication tables and the outbox rebuild (D-04, D-12, D-17) ──
+
+PRD_TABLES = {"github_pull_requests", "telegram_destinations", "telegram_subscriptions"}
+PRD_INDEXES = {
+    "ix_github_pull_requests_state",
+    "uq_telegram_destinations_user_dm",
+    "uq_telegram_destinations_channel",
+}
+PRD_OUTBOX_COLUMNS = {"destination_id", "topic"}
+# Exactly the columns of outbound_telegram at 0023, the ones the previous release names.
+_TG_0023_COLUMNS = (
+    "id",
+    "kind",
+    "user_id",
+    "notification_id",
+    "dedupe_key",
+    "post_key",
+    "body_html",
+    "part",
+    "parts",
+    "status",
+    "attempts",
+    "not_before",
+    "lease_until",
+    "last_error",
+    "created_at",
+    "sent_at",
+    "posted_by",
+    "cycle_key",
+    "binding_gen",
+    "chat_title",
+    "expires_at",
+    "quiet_bypass",
+)
+_INSERT_TG_0023 = (
+    f"INSERT INTO outbound_telegram ({', '.join(_TG_0023_COLUMNS)}) "
+    f"VALUES ({', '.join('?' * len(_TG_0023_COLUMNS))})"
+)
+_SELECT_TG_0023 = f"SELECT {', '.join(_TG_0023_COLUMNS)} FROM outbound_telegram ORDER BY id"
+# Non-contiguous ids, every status and both kinds, each column given a value somewhere.
+_TG_0023_ROWS = (
+    # A sent DM.
+    (3, "dm", 1, 10, "n:10", None, None, None, None, "sent", 1, "2026-11-20 10:00:00",
+     None, None, "2026-11-20 09:59:00", "2026-11-20 10:00:05", None, None, None, None, None, 0),
+    # A waiting meeting reminder through the quiet hours.
+    (4, "dm", 2, 11, "n:11", None, "<b>Sync</b> in 15 min", None, None, "pending", 0,
+     "2026-11-25 21:45:00", None, None, "2026-11-25 21:44:00", None, None, None, None, None,
+     "2026-11-25 22:00:00", 1),
+    # A failed DM with its code.
+    (7, "dm", 1, 12, "n:12", None, None, None, None, "failed", 5, "2026-11-21 08:00:00",
+     None, "http_500", "2026-11-21 07:00:00", None, None, None, None, None, None, 0),
+    # A skipped DM (the user turned DMs off).
+    (8, "dm", 2, 13, "n:13", None, None, None, None, "skipped", 0, "2026-11-21 09:00:00",
+     None, "dms_off", "2026-11-21 09:00:00", None, None, None, None, None, None, 0),
+    # A DM in flight, with its lease.
+    (9, "dm", 1, 14, "n:14", None, "<b>UL-1</b> assigned", None, None, "sending", 1,
+     "2026-11-25 12:00:00", "2026-11-25 12:01:00", None, "2026-11-25 11:59:00", None, None,
+     None, None, None, None, 0),
+    # The two parts of one team report.
+    (12, "team_report", None, None, "r:1:2026-W47:abc:1", "r:1:2026-W47:abc", "Part one", 1, 2,
+     "sent", 1, "2026-11-21 15:00:00", None, None, "2026-11-21 15:00:00",
+     "2026-11-21 15:00:02", 2, "2026-W47", 1, "Team chat", None, 0),
+    (13, "team_report", None, None, "r:1:2026-W47:abc:2", "r:1:2026-W47:abc", "Part two", 2, 2,
+     "pending", 0, "2026-11-21 15:00:03", None, None, "2026-11-21 15:00:00", None, 2,
+     "2026-W47", 1, "Team chat", None, 0),
+)  # fmt: skip
+_OUTBOX_DDL = "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'outbound_telegram'"
+_INSERT_PR = (
+    "INSERT INTO github_pull_requests (repo_full_name, pr_number, title, state, gh_created_at, "
+    "gh_updated_at, first_seen_at, updated_at) VALUES (?, ?, 'A PR', 'open', datetime('now'), "
+    "datetime('now'), datetime('now'), datetime('now'))"
+)
+_INSERT_DESTINATION = (
+    "INSERT INTO telegram_destinations (kind, user_id, created_at) VALUES ('user_dm', ?, "
+    "datetime('now'))"
+)
+_INSERT_SUBSCRIPTION = (
+    "INSERT INTO telegram_subscriptions (destination_id, topic, created_at, updated_at) "
+    "VALUES (?, 'pr_digest', datetime('now'), datetime('now'))"
+)
+_INSERT_TOPIC_ROW = (
+    "INSERT INTO outbound_telegram (id, kind, user_id, dedupe_key, status, not_before, "
+    "created_at, destination_id, topic) VALUES (?, ?, 1, ?, ?, datetime('now'), datetime('now'), "
+    "?, 'pr_digest')"
+)
+
+
+def _seed_outbox_0023(db: Path) -> None:
+    """Users 1 and 2 (a team report's `posted_by`), then the 0023 outbox rows."""
+    _exec(
+        db,
+        (_INSERT_USER, ("andrew", "Andrew")),
+        (_INSERT_USER, ("bella", "Bella")),
+        *((_INSERT_TG_0023, row) for row in _TG_0023_ROWS),
+    )
+
+
+def _outbox_kind_check(db: Path) -> str:
+    (ddl,) = _q(db, _OUTBOX_DDL)[0]
+    match = re.search(r"CONSTRAINT ck_outbound_telegram_kind CHECK \((.*?)\)(,|\n)", ddl)
+    assert match, ddl
+    return match.group(1)
+
+
+def _assert_outbox_shape(db: Path) -> None:
+    """The status CHECK, the unique dedupe key, the drain index and both users FKs survive."""
+    (ddl,) = _q(db, _OUTBOX_DDL)[0]
+    assert ddl.count("REFERENCES users") == 2, ddl
+    assert "CONSTRAINT ck_outbound_telegram_status CHECK" in ddl
+    assert "CONSTRAINT uq_outbound_telegram_dedupe_key UNIQUE (dedupe_key)" in ddl
+    assert "ix_outbound_telegram_status_not_before" in _names(db, "index")
+    fks = {(r[2], r[3], r[4], r[6]) for r in _q(db, "PRAGMA foreign_key_list(outbound_telegram)")}
+    assert {("users", "user_id", "id", "SET NULL"), ("users", "posted_by", "id", "SET NULL")} <= fks
+    assert _q(db, "PRAGMA foreign_key_check") == []
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+        _exec(db, (_INSERT_TG_OUTBOX, ("dm", "n:10")))
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _exec(db, ("UPDATE outbound_telegram SET status = 'queued' WHERE id = 3", ()))
+
+
+def test_pr_digest_kind_prev_is_the_0017_check():
+    """The downgrade restores exactly the kind CHECK 0017 set; the upgrade keeps all of it."""
+    (path,) = sorted((API_ROOT / "alembic" / "versions").glob("0017_*.py"))
+    assert f'"{_PRD._KIND_PREV}", name="ck_outbound_telegram_kind"' in path.read_text()
+    assert _PRD._KIND_PREV == "kind IN ('dm', 'team_report')"
+    assert _PRD._KIND_NEW == "kind IN ('dm', 'team_report', 'pub')"
+    assert PRD_PREV == DBS_REV
+
+
+def test_pr_digest_migration_rebuilds_outbound_telegram_and_keeps_every_row(db: Path):
+    _ok(db, "upgrade", PRD_PREV)
+    _seed_outbox_0023(db)
+    before = _q(db, _SELECT_TG_0023)
+    assert len(before) == len(_TG_0023_ROWS)
+    triggers = _names(db, "trigger")
+    tables = _names(db, "table")
+    indexes = _names(db, "index")
+    columns = _columns(db, "outbound_telegram")
+    untouched_sql = dict(
+        _q(
+            db,
+            "SELECT name, sql FROM sqlite_master WHERE tbl_name IN "
+            "('tickets', 'comments', 'notifications', 'ticket_git_links')",
+        )
+    )
+    assert columns == set(_TG_0023_COLUMNS)
+    assert not PRD_TABLES & tables
+
+    _ok(db, "upgrade", PRD_REV)
+
+    assert _version(db) == PRD_REV
+    # Every row and every column value, ids included; the new columns are empty.
+    assert _q(db, _SELECT_TG_0023) == before
+    assert _q(db, "SELECT destination_id, topic FROM outbound_telegram") == [(None, None)] * len(
+        _TG_0023_ROWS
+    )
+    assert _columns(db, "outbound_telegram") == columns | PRD_OUTBOX_COLUMNS
+    (ddl,) = _q(db, _OUTBOX_DDL)[0]
+    assert "REFERENCES telegram_destinations (id) ON DELETE SET NULL" in ddl
+    assert "fk_outbound_telegram_destination_id_telegram_destinations" in ddl
+    assert _outbox_kind_check(db) == _PRD._KIND_NEW
+    _assert_outbox_shape(db)
+    # The new tables and their indexes; nothing else came or went.
+    assert _names(db, "table") == tables | PRD_TABLES
+    assert {i for i in _names(db, "index") if not i.startswith("sqlite_autoindex")} == {
+        i for i in indexes if not i.startswith("sqlite_autoindex")
+    } | PRD_INDEXES
+    # The ticket, comment and docs triggers are all still there; tickets, comments,
+    # notifications and ticket_git_links are not rebuilt.
+    assert _names(db, "trigger") == triggers
+    assert _names(db, "trigger") >= ALL_TRIGGERS | APPEND_ONLY_TRIGGERS | DOCS_TRIGGERS
+    assert (
+        dict(
+            _q(
+                db,
+                "SELECT name, sql FROM sqlite_master WHERE tbl_name IN "
+                "('tickets', 'comments', 'notifications', 'ticket_git_links')",
+            )
+        )
+        == untouched_sql
+    )
+    # The migration writes no data row.
+    for table in PRD_TABLES:
+        assert _q(db, f"SELECT COUNT(*) FROM {table}") == [(0,)], table
+
+
+def test_pr_digest_migration_accepts_the_previous_release_rows(db: Path):
+    _ok(db, "upgrade", PRD_REV)
+    _exec(db, (_INSERT_USER, ("andrew", "Andrew")), (_INSERT_USER, ("bella", "Bella")))
+
+    # The 0023 release inserts with exactly its own column list, and reads it back.
+    dm, part = _TG_0023_ROWS[1], _TG_0023_ROWS[5]
+    _exec(db, (_INSERT_TG_0023, dm), (_INSERT_TG_0023, part))
+    assert _q(db, _SELECT_TG_0023) == [dm, part]
+    assert _q(db, "SELECT destination_id, topic FROM outbound_telegram") == [(None, None)] * 2
+
+    # The wider kind: `pub` is accepted, anything else is not.
+    _exec(db, (_INSERT_TG_OUTBOX, ("pub", "p:1")))
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _exec(db, (_INSERT_TG_OUTBOX, ("other", "p:2")))
+
+    # One PR row per repo and number.
+    _exec(db, (_INSERT_PR, ("ulbi-project-group-12/api", 12)))
+    _exec(db, (_INSERT_PR, ("ulbi-project-group-12/web", 12)))
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+        _exec(db, (_INSERT_PR, ("ulbi-project-group-12/api", 12)))
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _exec(
+            db,
+            (
+                "UPDATE github_pull_requests SET state = 'draft' WHERE pr_number = 12",
+                (),
+            ),
+        )
+
+    # The destination CHECKs and partial unique indexes, the subscription's unique pair.
+    _exec(db, (_INSERT_DESTINATION, (1,)))
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+        _exec(db, (_INSERT_DESTINATION, (1,)))
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _exec(db, (_INSERT_DESTINATION, (None,)))
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _exec(
+            db,
+            (
+                "INSERT INTO telegram_destinations (kind, chat_id, created_at) "
+                "VALUES ('team_chat', -100, datetime('now'))",
+                (),
+            ),
+        )
+    _exec(db, (_INSERT_SUBSCRIPTION, (1,)))
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+        _exec(db, (_INSERT_SUBSCRIPTION, (1,)))
+
+    # Every new table is AUTOINCREMENT: an insert leaves its sqlite_sequence mark.
+    marks = dict(_q(db, "SELECT name, seq FROM sqlite_sequence"))
+    assert marks["github_pull_requests"] == 2
+    assert marks["telegram_destinations"] == 1
+    assert marks["telegram_subscriptions"] == 1
+    assert "outbound_telegram" not in marks  # never AUTOINCREMENT (0017)
+
+
+def test_pr_digest_migration_downgrade_drops_waiting_publications_only(db: Path):
+    _ok(db, "upgrade", PRD_REV)
+    _seed_outbox_0023(db)
+    _exec(
+        db,
+        (_INSERT_DESTINATION, (1,)),
+        (_INSERT_SUBSCRIPTION, (1,)),
+        (_INSERT_PR, ("ulbi-project-group-12/api", 12)),
+        (_INSERT_TOPIC_ROW, (20, "dm", "p:pr_digest:1:a", "sent", 1)),
+        (_INSERT_TOPIC_ROW, (21, "dm", "p:pr_digest:1:b", "pending", 1)),
+        (_INSERT_TOPIC_ROW, (22, "dm", "p:pr_digest:1:c", "sending", 1)),
+        (_INSERT_TOPIC_ROW, (23, "dm", "p:pr_digest:1:d", "failed", 1)),
+        (_INSERT_TOPIC_ROW, (24, "pub", "p:pr_digest:2:a", "sent", None)),
+        (_INSERT_TOPIC_ROW, (25, "pub", "p:pr_digest:2:b", "pending", None)),
+    )
+    kept_ids = (*(row[0] for row in _TG_0023_ROWS), 20, 23)
+    kept = [r for r in _q(db, _SELECT_TG_0023) if r[0] in kept_ids]
+    assert len(kept) == len(_TG_0023_ROWS) + 2
+    tables = _names(db, "table")
+    triggers = _names(db, "trigger")
+
+    _ok(db, "downgrade", PRD_PREV)
+
+    assert _version(db) == PRD_PREV
+    # The 0023 rows and the sent and failed topic rows (now plain DM history) are identical;
+    # the waiting topic rows and every `pub` row are gone.
+    assert _q(db, _SELECT_TG_0023) == kept
+    assert _columns(db, "outbound_telegram") == set(_TG_0023_COLUMNS)
+    assert _outbox_kind_check(db) == _PRD._KIND_PREV
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _exec(db, (_INSERT_TG_OUTBOX, ("pub", "p:3")))
+    (ddl,) = _q(db, _OUTBOX_DDL)[0]
+    assert "telegram_destinations" not in ddl
+    _assert_outbox_shape(db)
+    assert _names(db, "table") == tables - PRD_TABLES
+    assert not PRD_INDEXES & _names(db, "index")
+    assert _names(db, "trigger") == triggers
+
+    # Upgrading again works and keeps the rows.
+    _ok(db, "upgrade", PRD_REV)
+    assert _q(db, _SELECT_TG_0023) == kept
+    assert _names(db, "table") == tables
+    assert _outbox_kind_check(db) == _PRD._KIND_NEW
+
+
+def _schema_clauses(db: Path) -> dict[str, list[str]]:
+    """Each schema object's DDL as its sorted clauses (a batch rebuild may reorder the table
+    constraints; their text and set are what must come back)."""
+    return {
+        name: sorted(line.strip().rstrip(",").strip() for line in (sql or "").splitlines())
+        for name, sql in _q(
+            db, "SELECT name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'"
+        )
+    }
+
+
+def test_pr_digest_migration_round_trip_restores_the_same_schema(db: Path):
+    _ok(db, "upgrade", PRD_REV)
+    schema = _schema_clauses(db)
+
+    _ok(db, "downgrade", PRD_PREV)
+    _ok(db, "upgrade", PRD_REV)
+
+    assert _schema_clauses(db) == schema
+    assert _q(db, "PRAGMA foreign_key_check") == []

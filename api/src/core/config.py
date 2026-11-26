@@ -189,6 +189,11 @@ class Settings(BaseSettings):
     # The worker's minute `meeting_notify` job: meeting notices (created, moved, cancelled) and
     # reminders in the bell. Off = the job is skipped (the jobs view says `turned_off`).
     MEETING_NOTIFY_ENABLED: bool = True
+    # --- PR digest (Phase 12, D-07) ---
+    # The worker's hourly `pr_digest` job: each lead's private Telegram digest of the org's new
+    # PRs and the PRs waiting for review. Off = the job is skipped (the jobs view says
+    # `turned_off`). No interval key: D-07 made it optional and the anti-Jira rule keeps it out.
+    PR_DIGEST_ENABLED: bool = True
 
     # --- Background worker (`python -m src.worker`, D-02) ---
     # Seconds between ticks: short enough that the week closes and the inbox drains promptly,

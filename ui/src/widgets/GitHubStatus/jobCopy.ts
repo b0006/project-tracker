@@ -19,6 +19,13 @@ export const JOB_COPY = [
     name: 'Meeting notices',
     schedule: 'every minute: changes, reminders and can’t alerts',
   },
+  // Phase 12 (D-03, D-07): the leads' PR digest, once per TEAM_TZ hour (period = the hour),
+  // held through the Telegram quiet hours; PR_DIGEST_ENABLED=false turns it off.
+  {
+    job: 'pr_digest',
+    name: 'PR digest',
+    schedule: 'hourly outside the quiet hours: new PRs and PRs waiting for review, to leads on Telegram',
+  },
   { job: 'docs_sync', name: 'Docs sync', schedule: 'once per release, when the docs change' },
   {
     job: 'github_reconcile',
