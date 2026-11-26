@@ -59,7 +59,10 @@ the reconcile hands over reaches it in the same inbox transaction (a failing del
 back). Its stale guard is its own: a snapshot older than the stored `gh_updated_at` changes
 nothing (equal seconds apply). `review_state` is `review_state_for` over the stored reviews, and
 `ready_at` is since when the PR has been open and ready (opened ready, or last marked ready). The
-body is never stored. The hourly PR digest reads it through `digest_prs` only.
+body is never stored. Reviews reach it through `record_pr_review`, called by `apply_review_fact`
+before the ticket links: the newest review per reviewer is kept in `reviews_json` (a dismissal
+wins a tie), so a review of a PR that names no ticket still decides its `review_state`. The
+hourly PR digest reads it through `digest_prs` only.
 
 No network code here, ever: anything that talks to api.github.com lives in the worker runners,
 which fetch first and then call this module in short transactions.
@@ -611,7 +614,8 @@ async def record_pr_snapshot(
     (equal seconds apply, GitHub timestamps have 1 s granularity). `ready_at`: a new ready row
     takes GitHub's `created_at`; a stored draft or closed row that is ready now takes the
     snapshot's `updated_at` (it was just marked ready or reopened); otherwise it is kept.
-    `review_state` is recomputed from the stored reviews. Only flushes."""
+    `review_state` is recomputed from the stored reviews. A snapshot that changes no field (a
+    redelivery) leaves the row alone, `updated_at` included. Only flushes."""
     stored = (
         await db.execute(
             select(GithubPullRequest).where(
@@ -650,20 +654,27 @@ async def record_pr_snapshot(
     if snap.updated_at < stored.gh_updated_at:
         return  # strictly older than what the store holds: ignored (equal seconds apply)
     was_ready = stored.state == "open" and not stored.draft
+    values: dict[str, Any] = {
+        "title": snap.title,
+        "url": snap.url,
+        "state": snap.state,
+        "draft": snap.draft,
+        "author_login": snap.author.login,
+        "author_github_id": snap.author.github_id,
+        "author_is_bot": snap.author.is_bot,
+        "requested_reviewers_json": _reviewer_refs(snap.requested_reviewers),
+        "review_state": review_state_for(snap.state, snap.draft, dict(stored.reviews_json or {})),
+        "gh_created_at": snap.created_at,
+        "gh_updated_at": snap.updated_at,
+        "merged_at": snap.merged_at,
+    }
     if ready and not was_ready:
-        stored.ready_at = snap.updated_at
-    stored.title = snap.title
-    stored.url = snap.url
-    stored.state = snap.state
-    stored.draft = snap.draft
-    stored.author_login = snap.author.login
-    stored.author_github_id = snap.author.github_id
-    stored.author_is_bot = snap.author.is_bot
-    stored.requested_reviewers_json = _reviewer_refs(snap.requested_reviewers)
-    stored.review_state = review_state_for(snap.state, snap.draft, dict(stored.reviews_json or {}))
-    stored.gh_created_at = snap.created_at
-    stored.gh_updated_at = snap.updated_at
-    stored.merged_at = snap.merged_at
+        values["ready_at"] = snap.updated_at
+    changed = {k: v for k, v in values.items() if getattr(stored, k) != v}
+    if not changed:
+        return  # a redelivery: the row, `updated_at` included, stays as it is
+    for name, value in changed.items():
+        setattr(stored, name, value)
     stored.updated_at = now
     await db.flush()
 
@@ -1525,14 +1536,54 @@ def _review_supersedes(fact: ReviewFact, current: Any) -> bool:
     return fact.state == "dismissed" or current.get("state") != "dismissed"
 
 
+def _review_entry(fact: ReviewFact) -> dict[str, Any]:
+    """The per-reviewer entry of `reviews_json`, keyed by `str(reviewer.github_id)`."""
+    return {
+        "state": fact.state,
+        "submitted_at": _iso(fact.submitted_at),
+        "login": fact.reviewer.login,
+    }
+
+
+async def record_pr_review(db: AsyncSession, fact: ReviewFact, *, now: datetime) -> None:
+    """Record one review on the PR store's row (Phase 12, D-02, D-04, D-17), whether or not the
+    PR names a ticket. The newest review per reviewer is kept (`_review_supersedes`: newest
+    `submitted_at`, a dismissal wins a tie), so a replay or a late older review changes nothing;
+    `review_state` is recomputed with `review_state_for`. No row (the embedded snapshot normally
+    created it first): nothing. `commented` never reaches here. Only flushes."""
+    stored = (
+        await db.execute(
+            select(GithubPullRequest).where(
+                GithubPullRequest.repo_full_name == fact.repo,
+                GithubPullRequest.pr_number == fact.pr_number,
+            )
+        )
+    ).scalar_one_or_none()
+    if stored is None:
+        return
+    key = str(fact.reviewer.github_id)
+    entry = _review_entry(fact)
+    reviews = dict(stored.reviews_json or {})
+    current = reviews.get(key)
+    if current == entry or not _review_supersedes(fact, current):
+        return
+    reviews[key] = entry
+    stored.reviews_json = reviews
+    stored.review_state = review_state_for(stored.state, bool(stored.draft), reviews)
+    stored.updated_at = now
+    await db.flush()
+
+
 async def apply_review_fact(
     db: AsyncSession, fact: ReviewFact, *, actor: Actor, delivery_id: str | None
 ) -> None:
-    """Record one review on every link of its PR. `commented` changes nothing. Writes
-    `review_changed` when the PR's review state changes; turning `changes_requested` notifies
-    the assignees. Never moves a ticket."""
+    """Record one review on the PR store's row (`record_pr_review`, Phase 12) and on every link
+    of its PR. `commented` changes nothing. Writes `review_changed` when a link's review state
+    changes; turning `changes_requested` notifies the assignees. Never moves a ticket."""
     if fact.state == "commented":
         return
+    # The store first: a review of a PR with no ticket link must still reach it.
+    await record_pr_review(db, fact, now=datetime.now(UTC))
     rows = (
         await db.execute(
             select(
@@ -1554,11 +1605,7 @@ async def apply_review_fact(
         )
     ).all()
     key = str(fact.reviewer.github_id)
-    entry = {
-        "state": fact.state,
-        "submitted_at": _iso(fact.submitted_at),
-        "login": fact.reviewer.login,
-    }
+    entry = _review_entry(fact)
     changed: list[tuple[Any, str]] = []
     for r in rows:
         reviews = dict(r.reviews_json or {})
