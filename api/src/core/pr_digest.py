@@ -10,7 +10,9 @@ open, ready PRs whose review state is `review_required` (`is_waiting`, the rule 
 the store first saw the PR soon after GitHub opened it, so no review of it can predate the
 store; review WR-02). A PR first seen long after it opened (before the deploy, found by the
 nightly discovery, or back after a lost delivery) may have been approved where the store never
-heard of it, so it is never listed as waiting. A PR in New is not repeated in Waiting.
+heard of it, so it is never listed as waiting. Nor is a `stale` open PR (GitHub has not touched
+it for `github_service.PR_STALE_AFTER`, a month: its close, rename or transfer was most likely
+missed; review WR-03). A PR in New is not repeated in Waiting.
 
 Both sections leave out the recipient's own PRs (`is_own`: by the bound numeric GitHub id, else
 the login ignoring case, the `github_service.review_requests_for` rule; a lead with neither
@@ -70,6 +72,9 @@ class PrRow:
     # The store has seen every review of this PR (`github_service.digest_prs`: first seen
     # within `REVIEW_KNOWN_WINDOW` of GitHub's `created_at`). False keeps it out of Waiting.
     review_known: bool = True
+    # GitHub has not touched this open PR for a month (`github_service.digest_prs`): most likely
+    # a close the store missed, so it never waits.
+    stale: bool = False
 
 
 @dataclass(frozen=True)
@@ -95,13 +100,14 @@ class Selection:
 
 
 def is_waiting(pr: PrRow) -> bool:
-    """Open, ready, nobody approved or asked for changes (`prs_waiting_review`), and the store
-    knows the PR's reviews (`review_known`, review WR-02)."""
+    """Open, ready, nobody approved or asked for changes (`prs_waiting_review`), the store
+    knows the PR's reviews (`review_known`, review WR-02) and it is not stale (WR-03)."""
     return (
         pr.state == "open"
         and not pr.draft
         and pr.review_state == "review_required"
         and pr.review_known
+        and not pr.stale
     )
 
 

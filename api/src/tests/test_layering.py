@@ -723,7 +723,7 @@ _ONE_WRITER_PASSES = {
         "await db.execute(select(GithubPullRequest).where(GithubPullRequest.state == 'open'))",
         "await db.execute(select(Ticket).join(GithubPullRequest, GithubPullRequest.id == 1))",
         "await github_service.record_pr_snapshot(db, snap, now=now, source='webhook')",
-        "await github_service.digest_prs(db, since_id=0)",
+        "await github_service.digest_prs(db, since_id=0, now=now)",
         "await github_service.prune_pull_requests(db, now=now)",
         "await db.delete(ticket)",  # a module that never names the model
     ],

@@ -77,6 +77,13 @@ def test_a_pr_whose_reviews_the_store_cannot_vouch_for_never_waits():
     assert tags_of(unknown) == ()
 
 
+def test_a_stale_open_pr_never_waits():
+    # Review WR-03: untouched by GitHub for a month, most likely a close the store missed.
+    stale = pr(1, stale=True)
+    assert pr_digest.is_waiting(stale) is False
+    assert run([stale], seq=1).trigger is False
+
+
 def test_a_pr_leaving_waiting_alone_does_not_trigger():
     s = run([pr(1), pr(2, review_state="approved")], seq=2, waiting=(1, 2))
     assert s.trigger is False

@@ -717,3 +717,28 @@ async def test_a_pr_opened_before_the_deploy_never_triggers_or_shows_as_waiting(
     assert inflight["waiting"] == [fresh]
     assert old not in inflight["waiting"]
     assert "Approved long ago" not in row.body_html
+
+
+async def test_a_stale_open_pr_leaves_the_waiting_list(lead, member, monkeypatch):
+    # Review WR-03: a PR whose `closed` delivery was lost stops being listed a month after
+    # GitHub last touched it.
+    await _setup(lead, member, monkeypatch)
+    await _run(msk(11, 12, 0, 30))
+    lost = await _pr(103, at=msk(11, 12, 10))
+    await _run(msk(11, 13, 0, 30))
+    (row,) = await _topic_rows()
+    async with SessionLocal() as db:
+        await db.execute(
+            update(OutboundTelegram).where(OutboundTelegram.id == row.id).values(status="sent")
+        )
+        await db.commit()
+    await _run(msk(11, 14, 0, 30))
+    assert (await subscription_of(lead)).state_json["committed"]["waiting"] == [lost]
+
+    later = msk(11, 12, 10) + timedelta(days=31)
+    newer = await _pr(104, at=later)
+    await _run(later + timedelta(minutes=50))
+    (_sent, again) = await _topic_rows()
+    inflight = (await subscription_of(lead)).state_json["inflight"]
+    assert inflight["waiting"] == [newer]
+    assert "Change 103" not in again.body_html

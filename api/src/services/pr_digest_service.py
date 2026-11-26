@@ -150,8 +150,8 @@ def _read_state(raw: Any) -> _Read | None:
     return _Read(since=since, committed=committed, inflight=inflight)
 
 
-async def _current(db: AsyncSession) -> dict[str, Any]:
-    prs = await github_service.digest_prs(db, since_id=0)
+async def _current(db: AsyncSession, *, now: datetime) -> dict[str, Any]:
+    prs = await github_service.digest_prs(db, since_id=0, now=now)
     return _state(
         max((p.id for p in prs), default=0),
         [p.id for p in prs if pr_digest.is_waiting(p)],
@@ -189,7 +189,7 @@ async def run(db: AsyncSession, *, now: datetime) -> None:
     async def baseline(_user: User | None = None) -> dict[str, Any]:
         nonlocal current
         if current is None:
-            current = await _current(db)
+            current = await _current(db, now=now)
         return {"since": now.isoformat(), "committed": dict(current), "inflight": None}
 
     synced = await publication_service.sync_user_subscriptions(
@@ -240,7 +240,7 @@ async def _run_one(
         state = {**state, "committed": committed, "inflight": None}
         await publication_service.record_state(db, sub, state, now=now, queued=False)
     committed_seq = int(committed["seq"])
-    prs = await github_service.digest_prs(db, since_id=committed_seq)
+    prs = await github_service.digest_prs(db, since_id=committed_seq, now=now)
     if not (telegram_service.telegram_enabled() and telegram_outbox_service.may_get_dms(user)):
         # Rule 3: nobody can read it now, so the state moves on without a row (D-16).
         moved = _state(

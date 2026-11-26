@@ -601,9 +601,10 @@ async def test_discovery_stores_a_pr_that_names_no_ticket():
     assert await _git_links() == []
 
 
-async def _digest_row(number: int):
+async def _digest_row(number: int, *, now: datetime | None = None):
+    now = now or msk(11, 12, 0)
     async with SessionLocal() as db:
-        rows = await github_service.digest_prs(db, since_id=0)
+        rows = await github_service.digest_prs(db, since_id=0, now=now)
     (row,) = [r for r in rows if r.number == number]
     return row
 
@@ -758,3 +759,46 @@ async def test_the_prune_leaves_subscriptions_destinations_and_pending_rows_alon
         assert len((await db.execute(select(TelegramSubscription))).scalars().all()) == 1
         (row,) = (await db.execute(select(OutboundTelegram))).scalars().all()
         assert (row.dedupe_key, row.status) == ("p:prune:h:old", "pending")
+
+
+# ── Open PRs whose close was missed (review WR-03) ───────────────────────────────────────────
+
+
+async def test_an_open_pr_untouched_for_a_month_is_stale_never_waits_and_is_kept():
+    stale_after = github_service.PR_STALE_AFTER
+    assert stale_after == timedelta(days=30)
+    touched = PRUNE_NOW - stale_after - timedelta(seconds=1)
+    old = await store_pr(
+        79,
+        title="Closed on GitHub, the delivery lost",
+        author_login="octo-dev",
+        author_github_id=90_001,
+        created_at=touched,
+    )
+    edge = await store_pr(
+        80,
+        title="Touched exactly a month ago",
+        author_login="octo-dev",
+        author_github_id=90_001,
+        created_at=PRUNE_NOW - stale_after,
+    )
+    stale = await _digest_row(79, now=PRUNE_NOW)
+    fresh = await _digest_row(80, now=PRUNE_NOW)
+    assert (stale.stale, pr_digest.is_waiting(stale)) == (True, False)
+    assert (fresh.stale, pr_digest.is_waiting(fresh)) == (False, True)
+
+    await _prune()  # open rows are kept, so a PR that is alive keeps its id and reviews
+    assert [r.id for r in await stored_prs()] == [old, edge]
+
+    # A delivery for the living PR brings it back on the same row.
+    snap = _snap(
+        79,
+        title="Closed on GitHub, the delivery lost",
+        created_at=touched,
+        updated_at=PRUNE_NOW,
+    )
+    async with SessionLocal() as db:
+        await github_service.record_pr_snapshot(db, snap, now=PRUNE_NOW)
+        await db.commit()
+    back = await _digest_row(79, now=PRUNE_NOW)
+    assert (back.id, back.stale, back.review_known) == (old, False, True)
