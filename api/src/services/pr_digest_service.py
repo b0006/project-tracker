@@ -10,7 +10,7 @@ subscription is baselined at the store as it is now (`committed.seq` = the highe
 What: `core.pr_digest.select` over `github_service.digest_prs` (New since the committed state,
 and Waiting for review), rendered by `integrations.pr_digest_format` and queued through
 `telegram_outbox_service.queue_publication` as one `dm` row per subscription and hour
-(`dedupe_key` `p:<subscription id>:<hour key>`, expiring an hour later), so every DM rule
+(`dedupe_key` `p:<subscription id>:<hour key>`, expiring 55 minutes later), so every DM rule
 applies. Nothing is queued when nothing is new (D-03).
 
 The subscription's state (`state_json`):
@@ -73,7 +73,10 @@ from . import github_service, publication_service, telegram_outbox_service, tele
 log = logging.getLogger("tracker.worker")
 
 TOPIC = "pr_digest"
-DIGEST_EXPIRY = timedelta(hours=1)
+# A digest never outlives its hour (review IN-07): it expires five minutes before the next
+# hour's run could start, so that run always finds it settled (sent, or expired and dropped, its
+# PRs then queued again) instead of racing the expiry and holding the subscription for an hour.
+DIGEST_EXPIRY = timedelta(minutes=55)
 _UNSETTLED = ("pending", "sending")
 
 

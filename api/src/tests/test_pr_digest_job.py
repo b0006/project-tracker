@@ -97,7 +97,7 @@ async def test_tracer_a_webhook_pr_reaches_the_lead_as_one_digest_and_nobody_els
     assert row.destination_id == sub.destination_id
     assert row.dedupe_key == f"p:{sub.id}:h:2026-11-11T13"
     assert row.notification_id is None
-    assert row.expires_at == run + timedelta(hours=1)
+    assert row.expires_at == run + timedelta(minutes=55)
     assert row.status == "pending"
     assert send_messages(api, LEAD_CHAT) == []
 
@@ -258,8 +258,8 @@ async def test_a_pending_digest_holds_the_subscription(lead, member, monkeypatch
     _first, row = await _queued_once(lead, member, monkeypatch)
     before = (await subscription_of(lead)).state_json
     await _pr(62, at=msk(11, 13, 10))
-    # 14:00:20: the 13:00 row is still pending and not yet past its expiry (14:00:30).
-    await _run(msk(11, 14, 0, 20))
+    # 13:50: the 13:00 row is still pending and not yet past its expiry (13:55:30).
+    await _run(msk(11, 13, 50))
     assert [r.id for r in await _topic_rows()] == [row.id]
     assert (await subscription_of(lead)).state_json == before
 
@@ -272,7 +272,7 @@ async def test_a_sending_digest_holds_the_subscription(lead, member, monkeypatch
         )
         await db.commit()
     await _pr(62, at=msk(11, 13, 10))
-    await _run(msk(11, 14, 0, 20))
+    await _run(msk(11, 13, 50))
     assert [r.id for r in await _topic_rows()] == [row.id]
 
 
@@ -320,7 +320,9 @@ async def test_the_prs_of_a_skipped_digest_come_back_in_the_next_digest(lead, me
 
 async def test_a_pending_digest_past_its_expiry_no_longer_holds(lead, member, monkeypatch):
     first, row = await _queued_once(lead, member, monkeypatch)
-    # 14:00:30: the 13:00 row expired at this instant; it is dropped and its PR comes again.
+    # 14:00:30: the 13:00 row expired at 13:55:30 (review IN-07: before the next hour's run, so
+    # the run never races it); it is dropped and its PR comes again in this hour's digest.
+    assert row.expires_at == msk(11, 13, 55, 30)
     await _run(msk(11, 14, 0, 30))
     old, again = await _topic_rows()
     assert (old.id, again.status) == (row.id, "pending")
@@ -328,6 +330,16 @@ async def test_a_pending_digest_past_its_expiry_no_longer_holds(lead, member, mo
     state = (await subscription_of(lead)).state_json
     assert state["committed"]["seq"] == 0
     assert state["inflight"]["seq"] == first
+
+
+async def test_a_next_hour_run_a_few_seconds_early_still_sends(lead, member, monkeypatch):
+    # Review IN-07: with a one-hour expiry, a run at 14:00:05 met the 13:00:30 row a few seconds
+    # before its expiry, held the subscription and skipped the hour.
+    first, row = await _queued_once(lead, member, monkeypatch)
+    await _run(msk(11, 14, 0, 5))
+    old, again = await _topic_rows()
+    assert (old.id, again.status) == (row.id, "pending")
+    assert (await subscription_of(lead)).state_json["inflight"]["seq"] == first
 
 
 async def test_a_sent_digest_the_prune_removed_counts_as_sent(lead, member, monkeypatch):
@@ -486,8 +498,15 @@ async def test_one_leads_digest_in_flight_never_holds_another_leads(
         )
         await db.commit()
 
+    async with SessionLocal() as db:  # the lead's row still pending and, here, not yet expired
+        await db.execute(
+            update(OutboundTelegram)
+            .where(OutboundTelegram.id == mine.id)
+            .values(expires_at=msk(11, 14, 30))
+        )
+        await db.commit()
     newer = await _pr(95, at=msk(11, 13, 10))
-    await _run(msk(11, 14, 0, 20))  # the lead's 13:00 row is still pending and not expired
+    await _run(msk(11, 14, 0, 20))
     rows = await _topic_rows()
     assert [r.user_id for r in rows] == [lead.id, other.id, other.id]
     assert rows[-1].status == "pending"
@@ -541,6 +560,11 @@ async def test_each_run_logs_one_counts_only_line(
             update(OutboundTelegram)
             .where(OutboundTelegram.id == rows[third.id].id)
             .values(status="sent")
+        )
+        await db.execute(  # the second lead's row still pending and, here, not yet expired
+            update(OutboundTelegram)
+            .where(OutboundTelegram.id == rows[second.id].id)
+            .values(expires_at=msk(11, 14, 30))
         )
         await db.commit()
 
