@@ -765,7 +765,7 @@ Phases 1 → 5 executed in order. After Phase 5, lanes: Lane A 5.1 → 6 (its ow
 | 9. Ticket Dependencies | 8/8 | Complete    | 2026-11-13 |
 | 10. Telegram Bot Queries | 6/7 | Executed — UAT deferred (10-07 after Phase 11) | - |
 | 11. DB Schema View | 8/8 | Complete    | 2026-11-15 |
-| 12. PR Digest | 5/7 | In Progress | - |
+| 12. PR Digest | 7/7 | In Progress | - |
 
 ### Phase 9: Ticket Dependencies
 
@@ -863,5 +863,5 @@ Plans:
 - [x] 12-03-PLAN.md — Wave 3: the store complete: review decisions (`record_pr_review`), replay safety and `ready_at`, the reconcile and discovery feeds, the 30-day prune of closed PRs
 - [x] 12-04-PLAN.md — Wave 3: the digest content: own PRs, bots, tags, ages, caps, the plain overflow line, the UTF-16 budget, org-only links (end to end and pure edge cases)
 - [x] 12-05-PLAN.md — Wave 3: the delivery state machine (quiet-hours hold, one in flight, failures re-included, no backlog after relinking, demotion, stale publications, counts-only log) and the layering locks for every new module
-- [ ] 12-06-PLAN.md — Wave 4: the `/github` PR digest jobs row; ADR 0030, ARCHITECTURE flow 33 / rule 38, CLAUDE.md, deploy/README, MIGRATIONS, CHANGELOG, .env.example; the phase's full local gate
-- [ ] 12-07-PLAN.md — Wave 5 (not autonomous): the no-network UAT smoke and runbook; the lead's yes before one real dev-bot DM; the result recorded in ADR 0030
+- [x] 12-06-PLAN.md — Wave 4: the `/github` PR digest jobs row; ADR 0030, ARCHITECTURE flow 33 / rule 38, CLAUDE.md, deploy/README, MIGRATIONS, CHANGELOG, .env.example; the phase's full local gate
+- [x] 12-07-PLAN.md — Wave 5 (not autonomous): the no-network UAT smoke and runbook; the lead's yes before one real dev-bot DM; the result recorded in ADR 0030 *(smoke and runbook done 2026-11-26; the real dev-bot DM check pending the lead's yes, batched with 10-07)*
