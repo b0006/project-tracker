@@ -53,7 +53,8 @@ page) read stored snapshots only. The team read model (D-26) takes its PR rows f
 `review_requests_for` (My work: open PRs where the caller's handle is a requested reviewer).
 
 The PR store (Phase 12, D-04, D-17): `record_pr_snapshot` keeps one `github_pull_requests` row
-per org PR, whether or not it names a ticket; it and `record_pr_review` are the table's only
+per org PR, whether or not it names a ticket; it, `record_pr_review` and `prune_pull_requests`
+(the daily prune: closed and merged PRs after `PR_RETENTION`, open ones never) are the table's only
 writers, and this module the only one that touches it. It is the first statement of
 `apply_pr_snapshot`, before the ticket links' own stale return, so every snapshot the webhook or
 the reconcile hands over reaches it in the same inbox transaction (a failing delivery rolls both
@@ -681,6 +682,25 @@ async def record_pr_snapshot(
         setattr(stored, name, value)
     stored.updated_at = now
     await db.flush()
+
+
+# Closed and merged PRs leave the store a month after GitHub last touched them; open ones stay.
+PR_RETENTION = timedelta(days=30)
+
+
+async def prune_pull_requests(db: AsyncSession, *, now: datetime) -> int:
+    """Delete the stored PRs that are closed or merged and whose `gh_updated_at` is more than
+    `PR_RETENTION` old (Phase 12, D-04, D-17), for the worker's daily `prune`. Open PRs are kept
+    whatever their age; the id is AUTOINCREMENT, so a deleted id never comes back. Only
+    flushes. Returns how many rows went."""
+    result = await db.execute(
+        delete(GithubPullRequest).where(
+            GithubPullRequest.state.in_(("closed", "merged")),
+            GithubPullRequest.gh_updated_at < now - PR_RETENTION,
+        )
+    )
+    await db.flush()
+    return result.rowcount or 0
 
 
 async def digest_prs(db: AsyncSession, *, since_id: int) -> list[pr_digest.PrRow]:
