@@ -765,7 +765,7 @@ Phases 1 → 5 executed in order. After Phase 5, lanes: Lane A 5.1 → 6 (its ow
 | 9. Ticket Dependencies | 8/8 | Complete    | 2026-11-13 |
 | 10. Telegram Bot Queries | 6/7 | Executed — UAT deferred (10-07 after Phase 11) | - |
 | 11. DB Schema View | 8/8 | Complete    | 2026-11-15 |
-| 12. PR Digest | 7/7 | In Progress | - |
+| 12. PR Digest | 7/7 | Executed — UAT pending (/github row; real dev-bot DM with the lead's yes) | - |
 
 ### Phase 9: Ticket Dependencies
 

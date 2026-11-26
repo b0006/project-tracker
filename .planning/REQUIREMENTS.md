@@ -209,10 +209,10 @@ Cross-cutting rule for every requirement:
 
 ### PR digest (Phase 12)
 
-- [ ] **PRD-01**: Every org pull request the webhook (or the nightly reconcile) delivers is stored as one snapshot row, linked to a ticket or not; idempotent and never moved backwards by a stale or repeated delivery; a deploy-safe, data-preserving migration.
-- [ ] **PRD-02**: An hourly worker job builds the lead's digest of "New" (opened since the last digest, not by the recipient) and "Waiting for review" (open, not draft, no approval, no changes requested) PRs, and sends it only when something is new since the last digest.
-- [ ] **PRD-03**: Delivery only to active leads with linked Telegram and DMs on, through the generic publication path (topic → subscription → destination) with the existing DM rules (quiet hours, interval, retries, expiry, unlink on 403); the schema already allows a future channel destination with no migration; people-written text neutralised; logs carry counts and codes only; `PR_DIGEST_ENABLED=false` turns it off.
-- [ ] **PRD-04**: `/github` Scheduled jobs lists the digest job; no REST or MCP change unless proven necessary (then OpenAPI + codegen committed); ADR, ARCHITECTURE, CLAUDE.md, deploy/README, CHANGELOG describe it.
+- [x] **PRD-01**: Every org pull request the webhook (or the nightly reconcile) delivers is stored as one snapshot row, linked to a ticket or not; idempotent and never moved backwards by a stale or repeated delivery; a deploy-safe, data-preserving migration.
+- [x] **PRD-02**: An hourly worker job builds the lead's digest of "New" (opened since the last digest, not by the recipient) and "Waiting for review" (open, not draft, no approval, no changes requested) PRs, and sends it only when something is new since the last digest.
+- [x] **PRD-03**: Delivery only to active leads with linked Telegram and DMs on, through the generic publication path (topic → subscription → destination) with the existing DM rules (quiet hours, interval, retries, expiry, unlink on 403); the schema already allows a future channel destination with no migration; people-written text neutralised; logs carry counts and codes only; `PR_DIGEST_ENABLED=false` turns it off.
+- [x] **PRD-04**: `/github` Scheduled jobs lists the digest job; no REST or MCP change unless proven necessary (then OpenAPI + codegen committed); ADR, ARCHITECTURE, CLAUDE.md, deploy/README, CHANGELOG describe it.
 - [ ] **PRD-05**: Full api and ui suites green locally; UAT on the fake transport; a real-Telegram check only with the lead's yes.
 
 ### MCP & API
@@ -398,10 +398,10 @@ Which phases cover which requirements. Updated during roadmap creation.
 | DBV-04 | Phase 11 | Complete |
 | DBV-05 | Phase 11 | Complete |
 | DBV-06 | Phase 11 | Complete |
-| PRD-01 | Phase 12 | Pending |
-| PRD-02 | Phase 12 | Pending |
-| PRD-03 | Phase 12 | Pending |
-| PRD-04 | Phase 12 | Pending |
+| PRD-01 | Phase 12 | Complete |
+| PRD-02 | Phase 12 | Complete |
+| PRD-03 | Phase 12 | Complete |
+| PRD-04 | Phase 12 | Complete |
 | PRD-05 | Phase 12 | Pending |
 | PLAT-01 | Phase 1 | Complete |
 | PLAT-02 | Phase 1 | Complete |
