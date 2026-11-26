@@ -35,8 +35,16 @@ The rules of one run, per subscription, in order (D-03, D-05 revised, D-06, D-17
    the PRs waiting now), so linking later replays nothing (D-16).
 4. **Only when something is new.** Nothing is queued when the selection has no trigger.
 5. **Counts only in the log.** Each run writes one line, `pr digest: queued N, nothing new N,
-   held N, not deliverable N, disabled N` (INFO when something was queued or turned off, else
-   DEBUG), and never a title, login, repo, PR number, chat id or user id (D-08).
+   held N, not deliverable N, disabled N, failed N` (INFO when something was queued, turned off
+   or failed, else DEBUG), and never a title, login, repo, PR number, chat id or user id (D-08).
+
+Each subscription runs in its own savepoint (review WR-01, the `meeting_notify` pattern): one
+that raises is rolled back, logged `pr digest: subscription skipped: <Class>` (the class only,
+never the exception's text or an id) and counted `failed`, and the other leads' digests go on.
+The state is read defensively (`_read_state`): a `state_json` of the wrong shape (a non-object,
+a non-integer `seq` or `waiting` entry, an unreadable or naive `since`, an `inflight` without a
+`dedupe_key`) is re-baselined like a new subscription, logged `pr digest: subscription state
+unreadable, re-baselined`, instead of failing every hour.
 
 Demotion and re-promotion are the sync's (`publication_service.sync_user_subscriptions`): a
 lead who is no longer one has the subscription turned off by the next run, and turned on again
@@ -46,6 +54,8 @@ with a fresh baseline if promoted again. No bell notice, no event and no network
 from __future__ import annotations
 
 import logging
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -84,6 +94,62 @@ def _state(seq: int, waiting: tuple[int, ...] | list[int]) -> dict[str, Any]:
     return {"seq": int(seq), "waiting": sorted(int(i) for i in waiting)}
 
 
+@dataclass(frozen=True)
+class _Read:
+    """A subscription's state as `_read_state` read it."""
+
+    since: datetime | None
+    committed: dict[str, Any]
+    inflight: dict[str, Any] | None
+
+
+def _strict_int(value: Any) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError("not an integer")
+    return value
+
+
+def _seq_waiting(raw: Any) -> dict[str, Any]:
+    """`{seq, waiting}` from a stored object; ValueError on any other shape."""
+    if not isinstance(raw, dict):
+        raise ValueError("not an object")
+    waiting = raw.get("waiting") or []
+    if not isinstance(waiting, list):
+        raise ValueError("waiting is not a list")
+    return _state(_strict_int(raw.get("seq", 0)), [_strict_int(i) for i in waiting])
+
+
+def _read_state(raw: Any) -> _Read | None:
+    """The stored `state_json`, or None when it cannot be read (review WR-01: the run then
+    re-baselines instead of raising). A missing `committed` is the empty state, a missing
+    `since` is the subscription's creation (as before); a wrong type anywhere is unreadable."""
+    if raw is None:
+        raw = {}
+    if not isinstance(raw, dict):
+        return None
+    try:
+        committed_raw = raw.get("committed")
+        committed = _state(0, []) if committed_raw is None else _seq_waiting(committed_raw)
+        inflight_raw = raw.get("inflight")
+        inflight: dict[str, Any] | None = None
+        if inflight_raw:
+            key = inflight_raw.get("dedupe_key") if isinstance(inflight_raw, dict) else None
+            if not isinstance(key, str) or not key:
+                raise ValueError("inflight without a dedupe key")
+            inflight = {"dedupe_key": key, **_seq_waiting(inflight_raw)}
+        since_raw = raw.get("since")
+        since: datetime | None = None
+        if since_raw is not None:
+            if not isinstance(since_raw, str):
+                raise ValueError("since is not text")
+            since = datetime.fromisoformat(since_raw)
+            if since.tzinfo is None:
+                raise ValueError("since is naive")
+    except (TypeError, ValueError, AttributeError):
+        return None
+    return _Read(since=since, committed=committed, inflight=inflight)
+
+
 async def _current(db: AsyncSession) -> dict[str, Any]:
     prs = await github_service.digest_prs(db, since_id=0)
     return _state(
@@ -120,7 +186,7 @@ async def run(db: AsyncSession, *, now: datetime) -> None:
     """One hourly run (see the module docstring). Only flushes."""
     current: dict[str, Any] | None = None
 
-    async def baseline(_user: User) -> dict[str, Any]:
+    async def baseline(_user: User | None = None) -> dict[str, Any]:
         nonlocal current
         if current is None:
             current = await _current(db)
@@ -129,32 +195,51 @@ async def run(db: AsyncSession, *, now: datetime) -> None:
     synced = await publication_service.sync_user_subscriptions(
         db, topic=TOPIC, user_ids=await _eligible_user_ids(db), baseline=baseline, now=now
     )
-    counts = dict.fromkeys(("queued", "nothing_new", "held", "not_deliverable"), 0)
+    counts = dict.fromkeys(("queued", "nothing_new", "held", "not_deliverable", "failed"), 0)
     key = hour_key(now)
     for item in synced.subscribed:
-        counts[await _run_one(db, item, key=key, now=now)] += 1
+        try:
+            async with db.begin_nested():  # review WR-01: one savepoint per subscription
+                outcome = await _run_one(db, item, key=key, now=now, baseline=baseline)
+        except Exception as exc:
+            # The class only: never the exception's text, an id, a title or a login (D-08).
+            log.warning("pr digest: subscription skipped: %s", type(exc).__name__)
+            outcome = "failed"
+        counts[outcome] += 1
     _log_counts(counts, disabled=synced.disabled)
 
 
 async def _run_one(
-    db: AsyncSession, item: publication_service.Subscribed, *, key: str, now: datetime
+    db: AsyncSession,
+    item: publication_service.Subscribed,
+    *,
+    key: str,
+    now: datetime,
+    baseline: Callable[[], Awaitable[dict[str, Any]]],
 ) -> str:
     """The rules for one subscription; returns the count it falls under."""
     sub, user = item.subscription, item.user
     if _held(item.destination.kind, now):
         return "held"  # rule 1: the state is left as it is
+    read = _read_state(sub.state_json)
+    if read is None:
+        # Unreadable (an old or hand-edited shape): start again from the store as it is now,
+        # like a new subscription, rather than failing every hour (review WR-01).
+        log.warning("pr digest: subscription state unreadable, re-baselined")
+        await publication_service.record_state(db, sub, await baseline(), now=now, queued=False)
+        return "nothing_new"
     state = dict(sub.state_json or {})
-    committed = dict(state.get("committed") or _state(0, []))
-    inflight = state.get("inflight")
+    committed = read.committed
+    inflight = read.inflight
     if inflight:
-        outcome = await _inflight_outcome(db, str(inflight.get("dedupe_key")), now=now)
+        outcome = await _inflight_outcome(db, inflight["dedupe_key"], now=now)
         if outcome == "held":
             return "held"  # one digest in flight per subscription
         if outcome == "sent":
-            committed = _state(inflight.get("seq", 0), inflight.get("waiting") or [])
+            committed = _state(inflight["seq"], inflight["waiting"])
         state = {**state, "committed": committed, "inflight": None}
         await publication_service.record_state(db, sub, state, now=now, queued=False)
-    committed_seq = int(committed.get("seq", 0))
+    committed_seq = int(committed["seq"])
     prs = await github_service.digest_prs(db, since_id=committed_seq)
     if not (telegram_service.telegram_enabled() and telegram_outbox_service.may_get_dms(user)):
         # Rule 3: nobody can read it now, so the state moves on without a row (D-16).
@@ -166,15 +251,14 @@ async def _run_one(
             state = {**state, "committed": moved, "inflight": None}
             await publication_service.record_state(db, sub, state, now=now, queued=False)
         return "not_deliverable"
-    since_raw = state.get("since")
-    since = datetime.fromisoformat(since_raw) if since_raw else sub.created_at
+    since = read.since or sub.created_at
     selection = pr_digest.select(
         prs,
         recipient=pr_digest.Recipient(
             github_user_id=user.github_user_id, github_login=user.github_login
         ),
         committed_seq=committed_seq,
-        committed_waiting=[int(i) for i in committed.get("waiting") or []],
+        committed_waiting=committed["waiting"],
         since=since,
     )
     if not selection.trigger:
@@ -203,13 +287,14 @@ async def _run_one(
 
 def _log_counts(counts: dict[str, int], *, disabled: int) -> None:
     """The run's one log line (rule 5, D-08): counts only, never a title, login, repo, number,
-    chat id or user id. INFO when something was queued or turned off, else DEBUG."""
+    chat id or user id. INFO when something was queued, turned off or failed, else DEBUG."""
     log.log(
-        logging.INFO if counts["queued"] or disabled else logging.DEBUG,
-        "pr digest: queued %d, nothing new %d, held %d, not deliverable %d, disabled %d",
+        logging.INFO if counts["queued"] or disabled or counts["failed"] else logging.DEBUG,
+        "pr digest: queued %d, nothing new %d, held %d, not deliverable %d, disabled %d, failed %d",
         counts["queued"],
         counts["nothing_new"],
         counts["held"],
         counts["not_deliverable"],
         disabled,
+        counts["failed"],
     )

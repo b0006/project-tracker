@@ -518,7 +518,7 @@ async def test_each_run_logs_one_counts_only_line(
     (record,) = _digest_records(caplog)
     assert record.levelno == logging.DEBUG
     assert record.getMessage() == (
-        "pr digest: queued 0, nothing new 3, held 0, not deliverable 0, disabled 0"
+        "pr digest: queued 0, nothing new 3, held 0, not deliverable 0, disabled 0, failed 0"
     )
 
     await store_pr(
@@ -551,7 +551,7 @@ async def test_each_run_logs_one_counts_only_line(
     assert record.levelno == logging.INFO
     assert record.name == "tracker.worker"
     assert record.getMessage() == (
-        "pr digest: queued 1, nothing new 1, held 1, not deliverable 0, disabled 0"
+        "pr digest: queued 1, nothing new 1, held 1, not deliverable 0, disabled 0, failed 0"
     )
     # Once an earlier test has run the worker's configure_logging, its TokenRedactingFilter on the
     # root handlers folds the args into the message (args None); the exact message above pins
@@ -564,7 +564,7 @@ async def test_each_run_logs_one_counts_only_line(
     await _run(msk(11, 14, 0, 25))
     (record,) = _digest_records(caplog)
     assert record.levelno == logging.INFO
-    assert record.getMessage().endswith("disabled 1")
+    assert record.getMessage().endswith("disabled 1, failed 0")
 
     seen += caplog.records
     runs = list(seen)  # the digest runs alone
@@ -586,3 +586,104 @@ async def test_each_run_logs_one_counts_only_line(
         text = " ".join([rec.getMessage(), str(rec.msg), repr(rec.args)])
         for uid in ids:
             assert not re.search(rf"\b(user|user_id|uid)\W*{uid}\b", text), rec.getMessage()
+
+
+# ── One subscription never stops the others (review WR-01) ─────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        "not an object",
+        {"committed": "seq 3"},
+        {"committed": {"seq": "3", "waiting": []}},
+        {"committed": {"seq": 0, "waiting": ["x"]}},
+        {"committed": {"seq": 0, "waiting": []}, "since": "yesterday"},
+        {"committed": {"seq": 0, "waiting": []}, "since": "2026-11-11T09:00:00"},
+        {"committed": {"seq": 0, "waiting": []}, "inflight": {"seq": 1, "waiting": []}},
+        {"committed": {"seq": 0, "waiting": []}, "inflight": ["p:1:h:x"]},
+    ],
+)
+async def test_an_unreadable_state_is_re_baselined_and_the_other_leads_still_get_theirs(
+    lead, member, mk_user, monkeypatch, caplog, broken
+):
+    caplog.set_level(logging.DEBUG)
+    await _setup(lead, member, monkeypatch)
+    other = await mk_user("lead_two", role="lead")
+    await link(other, LEAD_CHAT + 1)
+    await _run(msk(11, 12, 0, 30))
+    pr = await _pr(96, at=msk(11, 12, 10))
+    sub = await subscription_of(lead)
+    async with SessionLocal() as db:
+        await db.execute(
+            update(TelegramSubscription)
+            .where(TelegramSubscription.id == sub.id)
+            .values(state_json=broken)
+        )
+        await db.commit()
+    caplog.clear()
+
+    run = msk(11, 13, 0, 30)
+    await _run(run)
+    (row,) = await _topic_rows()
+    assert row.user_id == other.id
+    state = (await subscription_of(lead)).state_json
+    assert state == {
+        "since": run.isoformat(),
+        "committed": {"seq": pr, "waiting": [pr]},
+        "inflight": None,
+    }
+    messages = [r.getMessage() for r in _digest_records(caplog)]
+    assert "pr digest: subscription state unreadable, re-baselined" in messages
+    assert messages[-1] == (
+        "pr digest: queued 1, nothing new 1, held 0, not deliverable 0, disabled 0, failed 0"
+    )
+
+    # The next hour reads the repaired state like any other.
+    newer = await _pr(97, at=msk(11, 13, 10))
+    await _run(msk(11, 14, 0, 30))
+    assert (await subscription_of(lead)).state_json["inflight"]["seq"] == newer
+
+
+async def test_a_subscription_that_raises_is_skipped_by_class_and_rolled_back_alone(
+    lead, member, mk_user, monkeypatch, caplog
+):
+    caplog.set_level(logging.DEBUG)
+    await _setup(lead, member, monkeypatch)
+    other = await mk_user("lead_two", role="lead")
+    await link(other, LEAD_CHAT + 1)
+    await _run(msk(11, 12, 0, 30))
+    pr = await _pr(98, at=msk(11, 12, 10))
+    before = (await subscription_of(lead)).state_json
+
+    real = pr_digest_service.telegram_outbox_service.queue_publication
+    secret = "Quietly rotate secrets 77311"
+
+    async def flaky(db, *, subscription, **kwargs):
+        if subscription.destination_id == before_destination:
+            raise RuntimeError(secret)
+        return await real(db, subscription=subscription, **kwargs)
+
+    before_destination = (await subscription_of(lead)).destination_id
+    monkeypatch.setattr(pr_digest_service.telegram_outbox_service, "queue_publication", flaky)
+    caplog.clear()
+    await _run(msk(11, 13, 0, 30))
+
+    (row,) = await _topic_rows()
+    assert row.user_id == other.id
+    assert (await subscription_of(other)).state_json["inflight"]["seq"] == pr
+    assert (await subscription_of(lead)).state_json == before  # rolled back to its savepoint
+    messages = [r.getMessage() for r in _digest_records(caplog)]
+    assert "pr digest: subscription skipped: RuntimeError" in messages
+    (line,) = [m for m in messages if m.startswith("pr digest: queued")]
+    assert line == (
+        "pr digest: queued 1, nothing new 0, held 0, not deliverable 0, disabled 0, failed 1"
+    )
+    assert all(secret not in r.getMessage() for r in caplog.records)
+    final = [r for r in _digest_records(caplog) if r.getMessage().startswith("pr digest: queued")]
+    assert final[0].levelno == logging.INFO
+
+    # Once it works again, the lead's PR comes in the next hour's digest.
+    monkeypatch.setattr(pr_digest_service.telegram_outbox_service, "queue_publication", real)
+    await _run(msk(11, 14, 0, 30))
+    assert (await subscription_of(lead)).state_json["inflight"]["seq"] == pr
