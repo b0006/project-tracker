@@ -17,14 +17,24 @@ The subscription's state (`state_json`):
 
 - `since`: an ISO instant; New only counts PRs GitHub opened at or after it;
 - `committed`: `{seq, waiting}`, what the last delivered digest covered;
-- `inflight`: `{dedupe_key, seq, waiting}`, the digest queued and not yet settled. While its row
-  is `pending` or `sending` the subscription is skipped (one in flight: a held night never
-  stacks digests); once it is `sent` (or pruned) it becomes `committed`; a `failed` or
-  `skipped` row is dropped and `committed` kept, so its content comes again next time.
+- `inflight`: `{dedupe_key, seq, waiting}`, the digest queued and not yet settled.
+
+The rules of one run, per subscription, in order (D-03, D-05 revised, D-06, D-17):
+
+1. **The destination's hold.** A `user_dm` destination follows the DM quiet hours
+   (`TELEGRAM_QUIET_HOURS` in `TEAM_TZ`, `telegram_outbox_service.quiet_end`): inside them the
+   run leaves the state untouched and queues nothing, so the first run after the window sends
+   one digest covering the night.
+2. **One in flight.** The in-flight row is read by its `dedupe_key`: `pending` or `sending` and
+   not past its `expires_at` holds the subscription (a held digest never stacks); `sent`, or no
+   row (the prune removed it), makes `inflight` the new `committed`; `failed`, `skipped`, or
+   `pending` at or past its `expires_at` (the next claim fails it `expired`) drops `inflight`
+   and keeps `committed`, so its PRs come back in the next digest: nothing is lost.
+3. **Only when something is new.** Nothing is queued when the selection has no trigger.
 
 A lead who cannot get DMs now (Telegram off, unlinked, DMs off) is skipped. The rules for
-failed rows, undeliverable leads, quiet hours, demotion and the counts log line (12-05) live in
-this module too. No bell notice, no event and no network call here.
+undeliverable leads, demotion and the counts log line (12-05) live in this module too. No bell
+notice, no event and no network call here.
 """
 
 from __future__ import annotations
@@ -73,12 +83,28 @@ async def _current(db: AsyncSession) -> dict[str, Any]:
     )
 
 
-async def _row_status(db: AsyncSession, dedupe_key: str) -> str | None:
-    return (
+def _held(destination_kind: str, now: datetime) -> bool:
+    """The destination kind's own hold (rule 1): a `user_dm` waits out the DM quiet hours."""
+    if destination_kind != "user_dm":
+        return False
+    tz = ZoneInfo(settings.TEAM_TZ)
+    return telegram_outbox_service.quiet_end(now, settings.TELEGRAM_QUIET_HOURS, tz) is not None
+
+
+async def _inflight_outcome(db: AsyncSession, dedupe_key: str, *, now: datetime) -> str:
+    """Rule 2 for the in-flight row: `held`, `sent` (or pruned) or `dropped`."""
+    row = (
         await db.execute(
-            select(OutboundTelegram.status).where(OutboundTelegram.dedupe_key == dedupe_key)
+            select(OutboundTelegram.status, OutboundTelegram.expires_at).where(
+                OutboundTelegram.dedupe_key == dedupe_key
+            )
         )
-    ).scalar_one_or_none()
+    ).one_or_none()
+    if row is None or row.status == "sent":
+        return "sent"
+    if row.status in _UNSETTLED and (row.expires_at is None or row.expires_at > now):
+        return "held"
+    return "dropped"  # failed, skipped, or a pending row past its expiry
 
 
 async def run(db: AsyncSession, *, now: datetime) -> None:
@@ -97,14 +123,16 @@ async def run(db: AsyncSession, *, now: datetime) -> None:
     key = hour_key(now)
     for item in subscribed:
         sub, user = item.subscription, item.user
+        if _held(item.destination.kind, now):
+            continue  # rule 1: the state is left as it is
         state = dict(sub.state_json or {})
         committed = dict(state.get("committed") or _state(0, []))
         inflight = state.get("inflight")
         if inflight:
-            status = await _row_status(db, str(inflight.get("dedupe_key")))
-            if status in _UNSETTLED:
+            outcome = await _inflight_outcome(db, str(inflight.get("dedupe_key")), now=now)
+            if outcome == "held":
                 continue  # one digest in flight per subscription
-            if status in (None, "sent"):
+            if outcome == "sent":
                 committed = _state(inflight.get("seq", 0), inflight.get("waiting") or [])
             state = {**state, "committed": committed, "inflight": None}
             await publication_service.record_state(db, sub, state, now=now, queued=False)
