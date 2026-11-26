@@ -52,6 +52,15 @@ page) read stored snapshots only. The team read model (D-26) takes its PR rows f
 `ticket_git_links` query per request, a PR once per list with all its ticket keys; and
 `review_requests_for` (My work: open PRs where the caller's handle is a requested reviewer).
 
+The PR store (Phase 12, D-04, D-17): `record_pr_snapshot` keeps one `github_pull_requests` row
+per org PR, whether or not it names a ticket, and is its one writer. It is the first statement of
+`apply_pr_snapshot`, before the ticket links' own stale return, so every snapshot the webhook or
+the reconcile hands over reaches it in the same inbox transaction (a failing delivery rolls both
+back). Its stale guard is its own: a snapshot older than the stored `gh_updated_at` changes
+nothing (equal seconds apply). `review_state` is `review_state_for` over the stored reviews, and
+`ready_at` is since when the PR has been open and ready (opened ready, or last marked ready). The
+body is never stored. The hourly PR digest reads it through `digest_prs` only.
+
 No network code here, ever: anything that talks to api.github.com lives in the worker runners,
 which fetch first and then call this module in short transactions.
 """
@@ -71,12 +80,13 @@ from sqlalchemy import delete, func, or_, select, text, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..core import github_keys
+from ..core import github_keys, pr_digest
 from ..core.config import settings
 from ..core.errors import BadRequestError, ConflictError, NotFoundError
 from ..core.ticket_keys import format_ticket_key
 from ..models import (
     GithubDelivery,
+    GithubPullRequest,
     GithubUnmappedAccount,
     ScheduledRun,
     Ticket,
@@ -589,6 +599,102 @@ async def _driving_branch_tickets(db: AsyncSession, repo: str, ref: str) -> set[
     return set(rows.scalars())
 
 
+def _reviewer_refs(refs: Iterable[ActorRef]) -> list[dict[str, Any]]:
+    return [{"login": r.login, "id": r.github_id} for r in refs]
+
+
+async def record_pr_snapshot(
+    db: AsyncSession, snap: PrSnapshot, *, now: datetime, source: str = "webhook"
+) -> None:
+    """Upsert the store's row of this PR (Phase 12, D-04, D-17), the one writer of
+    `github_pull_requests`. A snapshot older than the stored `gh_updated_at` changes nothing
+    (equal seconds apply, GitHub timestamps have 1 s granularity). `ready_at`: a new ready row
+    takes GitHub's `created_at`; a stored draft or closed row that is ready now takes the
+    snapshot's `updated_at` (it was just marked ready or reopened); otherwise it is kept.
+    `review_state` is recomputed from the stored reviews. Only flushes."""
+    stored = (
+        await db.execute(
+            select(GithubPullRequest).where(
+                GithubPullRequest.repo_full_name == snap.repo,
+                GithubPullRequest.pr_number == snap.number,
+            )
+        )
+    ).scalar_one_or_none()
+    ready = snap.state == "open" and not snap.draft
+    if stored is None:
+        db.add(
+            GithubPullRequest(
+                repo_full_name=snap.repo,
+                pr_number=snap.number,
+                title=snap.title,
+                url=snap.url,
+                state=snap.state,
+                draft=snap.draft,
+                author_login=snap.author.login,
+                author_github_id=snap.author.github_id,
+                author_is_bot=snap.author.is_bot,
+                requested_reviewers_json=_reviewer_refs(snap.requested_reviewers),
+                reviews_json={},
+                review_state=review_state_for(snap.state, snap.draft, {}),
+                source=source,
+                gh_created_at=snap.created_at,
+                gh_updated_at=snap.updated_at,
+                ready_at=snap.created_at if ready else None,
+                merged_at=snap.merged_at,
+                first_seen_at=now,
+                updated_at=now,
+            )
+        )
+        await db.flush()
+        return
+    if snap.updated_at < stored.gh_updated_at:
+        return  # strictly older than what the store holds: ignored (equal seconds apply)
+    was_ready = stored.state == "open" and not stored.draft
+    if ready and not was_ready:
+        stored.ready_at = snap.updated_at
+    stored.title = snap.title
+    stored.url = snap.url
+    stored.state = snap.state
+    stored.draft = snap.draft
+    stored.author_login = snap.author.login
+    stored.author_github_id = snap.author.github_id
+    stored.author_is_bot = snap.author.is_bot
+    stored.requested_reviewers_json = _reviewer_refs(snap.requested_reviewers)
+    stored.review_state = review_state_for(snap.state, snap.draft, dict(stored.reviews_json or {}))
+    stored.gh_created_at = snap.created_at
+    stored.gh_updated_at = snap.updated_at
+    stored.merged_at = snap.merged_at
+    stored.updated_at = now
+    await db.flush()
+
+
+async def digest_prs(db: AsyncSession, *, since_id: int) -> list[pr_digest.PrRow]:
+    """What the PR digest reads (Phase 12): every open PR plus every PR stored with an id above
+    `since_id`, in id order, as plain rows. One query."""
+    rows = await db.execute(
+        select(GithubPullRequest)
+        .where(or_(GithubPullRequest.state == "open", GithubPullRequest.id > since_id))
+        .order_by(GithubPullRequest.id)
+    )
+    return [
+        pr_digest.PrRow(
+            id=pr.id,
+            repo=pr.repo_full_name,
+            number=pr.pr_number,
+            title=pr.title,
+            author_login=pr.author_login,
+            author_github_id=pr.author_github_id,
+            author_is_bot=pr.author_is_bot,
+            state=pr.state,
+            draft=pr.draft,
+            review_state=pr.review_state,
+            gh_created_at=pr.gh_created_at,
+            ready_at=pr.ready_at,
+        )
+        for pr in rows.scalars()
+    ]
+
+
 async def apply_pr_snapshot(
     db: AsyncSession,
     snap: PrSnapshot,
@@ -618,7 +724,12 @@ async def apply_pr_snapshot(
     stale snapshot returns `{}`). `closed_unmerged_now` is true only when this very snapshot
     moved the ticket's driving link from `open` to `closed` (unmerged), the one case that may
     move a ticket backwards (D-16 as amended).
+
+    The PR store's row is written first (`record_pr_snapshot`, Phase 12), before the ticket
+    links' stale return, so a PR that names no ticket is stored too.
     """
+    now = datetime.now(UTC)
+    await record_pr_snapshot(db, snap, now=now, source=source)
     drive, link = github_keys.pr_keys(snap.head_ref, snap.title, snap.body)
     revert = github_keys.is_revert(snap.head_ref, snap.title)
     if revert or snap.is_fork or snap.author.is_bot:  # D-12, D-13: these only link
@@ -668,7 +779,6 @@ async def apply_pr_snapshot(
     # A Bot editing a person's PR refreshes the snapshot but never adds a driving link (D-13).
     bot_sender = snap.sender is not None and snap.sender.is_bot and not snap.author.is_bot
 
-    now = datetime.now(UTC)
     ready = snap.state == "open" and not snap.draft
     applied: dict[int, bool] = {}
     new_links: list[int] = []

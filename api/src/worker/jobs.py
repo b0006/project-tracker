@@ -1,6 +1,6 @@
 """The scheduled jobs' bodies (D-05, D-06, D-09, D-22, D-23).
 
-DB jobs (`friday_drafts`, `daily_reminder`, `meeting_notify`, `prune`) run inside the scheduler's claim transaction and only flush;
+DB jobs (`friday_drafts`, `daily_reminder`, `meeting_notify`, `prune`, `pr_digest`) run inside the scheduler's claim transaction and only flush;
 `scheduler.run_due` commits the claim and the work together, or rolls both back.
 
 Network jobs (`github_reconcile`, `github_delivery_sweep`, `db_schema_refresh`) get the session
@@ -32,7 +32,12 @@ from ..models import (
     TelegramLinkToken,
     WeeklyReportSubmission,
 )
-from ..services import meeting_notify_service, notification_service, report_service
+from ..services import (
+    meeting_notify_service,
+    notification_service,
+    pr_digest_service,
+    report_service,
+)
 from ..services.authz import SYSTEM
 from ..services.notification_service import DAILY_REMINDER, REPORT_REMINDER
 from . import runners
@@ -107,6 +112,12 @@ async def meeting_notify(db: AsyncSession, *, now: datetime) -> None:
     """Every UTC minute (Phase 7, D-20): the meeting notices (`meeting_notify_service.run`).
     Flush only: the claim, the ledger rows and the notices commit together."""
     await meeting_notify_service.run(db, now=now)
+
+
+async def pr_digest(db: AsyncSession, *, now: datetime) -> None:
+    """Every `TEAM_TZ` hour (Phase 12, D-03): the leads' PR digests (`pr_digest_service.run`).
+    Flush only: the claim, the subscriptions and the queued rows commit together."""
+    await pr_digest_service.run(db, now=now)
 
 
 async def prune(db: AsyncSession, *, now: datetime) -> None:

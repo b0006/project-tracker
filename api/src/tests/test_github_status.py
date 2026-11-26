@@ -558,6 +558,7 @@ async def test_every_registered_job_is_listed_and_the_github_ones_are_off_withou
         "github_delivery_sweep",
         "docs_sync",
         "db_schema_refresh",
+        "pr_digest",  # Phase 12, hourly, listed last
     ]
     assert (jobs["friday_drafts"]["enabled"], jobs["friday_drafts"]["off_reason"]) == (True, None)
     assert (jobs["daily_reminder"]["enabled"], jobs["daily_reminder"]["off_reason"]) == (True, None)

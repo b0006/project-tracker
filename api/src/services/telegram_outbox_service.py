@@ -56,6 +56,15 @@ part of another generation `chat_changed`. One posting goes out at a time, in pa
 team part keeps its body until it is sent, so a re-post re-sends exactly the stored split of
 the parts that surely did not arrive; a part whose outcome is unknown is never sent again.
 
+Publications (Phase 12, D-05 revised, D-12, D-17, ADR 0030) are a second DM source beside the
+bell, scoped to topic subscriptions (`publication_service`): `queue_publication` is the only way
+one enters the outbox. A publication to a `user_dm` destination is an ordinary `dm` row with its
+`destination_id` and `topic` and no notification, so every DM rule above applies to it
+(eligibility, the interval it shares with the bell DMs, quiet hours, expiry, retries, unlink on
+403). The claim sends a topic row alone, never merged into the per-chat bell digest, whose
+"…and N more" line would otherwise drop it while `record_dm` marks it `sent`. Any other
+destination kind has no sender yet and is refused.
+
 The DM text is built by the pure `integrations.telegram_format`. It names the reason, the ticket
 key and title, the actor and, for a mention, up to 300 characters of the comment: never an email
 address, a token or lead-only data (D-08).
@@ -90,10 +99,12 @@ from ..models import (
     MeetingRsvp,
     Notification,
     OutboundTelegram,
+    TelegramDestination,
+    TelegramSubscription,
     Ticket,
     User,
 )
-from . import meeting_service, report_service, telegram_service
+from . import meeting_service, publication_service, report_service, telegram_service
 from .authz import Actor, require_lead
 
 log = logging.getLogger("tracker.telegram")
@@ -749,6 +760,9 @@ async def claim_next_dm(db: AsyncSession, *, now: datetime) -> DmClaim | None:
         )
         if not rows:
             continue
+        # A publication is its own message (Phase 12, D-17): the first due row with a topic goes
+        # alone; otherwise only the bell rows go, as one digest, and a topic row waits its turn.
+        rows = rows[:1] if rows[0].topic is not None else [r for r in rows if r.topic is None]
         for row in rows:
             row.status = "sending"
             row.lease_until = now + CLAIM_LEASE
@@ -881,6 +895,60 @@ async def record_dm(db: AsyncSession, claim: DmClaim, result: SendResult, *, now
         reason = "chat_not_found" if error == CHAT_NOT_FOUND else "blocked"
         await telegram_service.unlink_user(db, user_id=user.id, now=now, reason=reason)
     await db.flush()
+
+
+# ── publications (Phase 12, D-05 revised, D-12, D-17) ────────────────────────
+
+
+async def queue_publication(
+    db: AsyncSession,
+    *,
+    subscription: TelegramSubscription,
+    destination: TelegramDestination,
+    body_html: str,
+    dedupe_key: str,
+    now: datetime,
+    expires_at: datetime | None,
+) -> bool:
+    """Queue one publication of `subscription`'s topic to `destination`; the only way a
+    publication enters the outbox. For a `user_dm` destination: one `dm` row for its user with
+    `destination_id`, `topic`, no notification, due at `dm_not_before` (the interval and the
+    quiet hours) and never sent at or after `expires_at`. Insert-or-ignore on `dedupe_key`, so
+    the same key twice writes one row. True when a row was written.
+
+    Raises ValueError, writing nothing, for a topic outside `publication_service.TOPICS`, a
+    destination kind the topic may not reach, a destination that is not the subscription's, or
+    any kind but `user_dm` (no other kind has a sender yet). Only flushes."""
+    topic = subscription.topic
+    kinds = publication_service.TOPICS.get(topic)
+    if kinds is None:
+        raise ValueError(f"unknown topic: {topic!r}")
+    if destination.kind not in kinds or destination.kind != "user_dm":
+        raise ValueError(f"topic {topic!r} cannot be published to a {destination.kind!r}")
+    if subscription.destination_id != destination.id or destination.user_id is None:
+        raise ValueError("the destination is not the subscription's")
+    not_before = await dm_not_before(db, user_id=destination.user_id, now=now)
+    result = await db.execute(
+        sqlite_insert(OutboundTelegram)
+        .values(
+            kind="dm",
+            user_id=destination.user_id,
+            notification_id=None,
+            destination_id=destination.id,
+            topic=topic,
+            dedupe_key=dedupe_key,
+            body_html=body_html,
+            status="pending",
+            attempts=0,
+            not_before=not_before,
+            created_at=now,
+            expires_at=expires_at,
+            quiet_bypass=False,
+        )
+        .on_conflict_do_nothing(index_elements=["dedupe_key"])
+    )
+    await db.flush()
+    return (result.rowcount or 0) > 0
 
 
 # ── the operator's test DM (A31) ─────────────────────────────────────────────
