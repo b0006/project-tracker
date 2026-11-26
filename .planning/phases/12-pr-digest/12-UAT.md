@@ -20,7 +20,7 @@ evidence: run by Claude in the desktop app's built-in browser on 2026-11-26 agai
 
 ### 2. The real dev-bot DM
 result: [pending]
-note: only with the lead's yes; dev bot only (never @ulbi12_bot); `PR_DIGEST_REAL_YES=yes bash .planning/phases/12-pr-digest/12-uat-smoke.sh --real` per 12-uat-runbook.md "Human checks" 2.
+note: deployed to production on 2026-11-26 (release 20261125-221208-00078b24) with the lead's yes; the first real digest arrives once a new or newly waiting PR appears after the deploy baseline (outside the 22-09 MSK quiet hours). Originally: only with the lead's yes; dev bot only (never @ulbi12_bot); `PR_DIGEST_REAL_YES=yes bash .planning/phases/12-pr-digest/12-uat-smoke.sh --real` per 12-uat-runbook.md "Human checks" 2.
 
 ## Summary
 
