@@ -53,7 +53,8 @@ page) read stored snapshots only. The team read model (D-26) takes its PR rows f
 `review_requests_for` (My work: open PRs where the caller's handle is a requested reviewer).
 
 The PR store (Phase 12, D-04, D-17): `record_pr_snapshot` keeps one `github_pull_requests` row
-per org PR, whether or not it names a ticket, and is its one writer. It is the first statement of
+per org PR, whether or not it names a ticket; it and `record_pr_review` are the table's only
+writers, and this module the only one that touches it. It is the first statement of
 `apply_pr_snapshot`, before the ticket links' own stale return, so every snapshot the webhook or
 the reconcile hands over reaches it in the same inbox transaction (a failing delivery rolls both
 back). Its stale guard is its own: a snapshot older than the stored `gh_updated_at` changes
@@ -62,7 +63,10 @@ nothing (equal seconds apply). `review_state` is `review_state_for` over the sto
 body is never stored. Reviews reach it through `record_pr_review`, called by `apply_review_fact`
 before the ticket links: the newest review per reviewer is kept in `reviews_json` (a dismissal
 wins a tie), so a review of a PR that names no ticket still decides its `review_state`. The
-hourly PR digest reads it through `digest_prs` only.
+nightly reconcile feeds it through the same writer (`apply_reconciled` through
+`apply_pr_snapshot` and `apply_review_fact`, `apply_discovered` also for a PR that names no
+ticket, source `reconcile`). `link_pr` leaves it alone: it runs in the api process, and the next
+delivery or reconcile fills the row. The hourly PR digest reads it through `digest_prs` only.
 
 No network code here, ever: anything that talks to api.github.com lives in the worker runners,
 which fetch first and then call this module in short transactions.
@@ -2587,8 +2591,9 @@ async def apply_discovered(
     known repo but the scope did not cover, typically one whose `opened` delivery was lost. It
     goes through `apply_pr_snapshot` exactly like a delivery (its keys decide the tickets; new
     links `source: reconcile`, moves `via: reconcile`, credited to the PR author), then each
-    ticket it touched is settled. Returns one outcome per touched ticket that was not DONE or
-    WONTFIX before (those stay out of resync all). Only flushes."""
+    ticket it touched is settled. A PR that names no ticket is still stored in the PR store
+    (`record_pr_snapshot`, source `reconcile`, Phase 12). Returns one outcome per touched ticket
+    that was not DONE or WONTFIX before (those stay out of resync all). Only flushes."""
     drive, link = github_keys.pr_keys(snap.head_ref, snap.title, snap.body)
     stored = set(
         (
@@ -2604,7 +2609,9 @@ async def apply_discovered(
     named = drive | link | await _driving_branch_tickets(db, snap.repo, snap.head_ref)
     candidates = await _existing_ticket_ids(db, named) | stored
     if not candidates:
-        return []  # names no ticket: nothing to link, no transaction work
+        # Names no ticket: nothing to link, but the PR store keeps it (Phase 12, D-04).
+        await record_pr_snapshot(db, snap, now=now, source="reconcile")
+        return []
     before = dict(
         (await db.execute(select(Ticket.id, Ticket.status).where(Ticket.id.in_(candidates)))).all()
     )
