@@ -26,6 +26,9 @@ import { trackerApi } from '@/shared/api'
 //   hides the row, so the list and the status. Both refetch on a failure too:
 //   `unmapped_account_not_found` means the cached row is stale. A handle saved through patchUser /
 //   createUser can bind an unmapped account as well (entities/User tags).
+// - the DB schema Resync (Phase 11, D-16) only queues a check for the worker: a success refetches
+//   the status (its `db_schema` line turns to "checking") and the jobs; a refusal (409, 429)
+//   changed nothing. The Docs page itself refreshes when someone opens it.
 trackerApi.enhanceEndpoints({
   endpoints: {
     getTicketDevelopment: {
@@ -76,6 +79,9 @@ trackerApi.enhanceEndpoints({
               'GitHubJobs',
             ]
           : [],
+    },
+    resyncDbSchema: {
+      invalidatesTags: (result) => (result ? ['GitHubStatus', 'GitHubJobs'] : []),
     },
   },
 })

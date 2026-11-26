@@ -5,12 +5,15 @@ service never touches the worker), the webhook / token / sweep configuration as 
 the inbox counts, the newest delivery and the undismissed unmapped count, plus the mail outbox
 (`email`, 05.1 D-13): the backend name and counts only, and Telegram (`telegram`, Phase 6 D-24,
 D-31): on or off, a working team chat or not, the outbox counts and how many people are linked,
-never a token, a chat id, a username or a body. Lead only, `require_lead` first in the service,
-before any count is read.
+never a token, a chat id, a username or a body, and the database schema page (`db_schema`,
+Phase 11 D-07, D-16): its public configuration and last check, codes only, with the lead's
+`POST /github/schema/resync`. Lead only, `require_lead` first in the service, before any count is
+read.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import UTC, datetime, timedelta
 
@@ -29,7 +32,12 @@ from src.models import (
     User,
 )
 from src.services import email_service, github_service, telegram_service, user_service
-from src.worker import health
+from src.worker import health, scheduler
+
+from .db_schema_helpers import PATH as SCHEMA_PATH
+from .db_schema_helpers import REPO as SCHEMA_REPO
+from .db_schema_helpers import SHA as SCHEMA_SHA
+from .db_schema_helpers import FakeGitHub, enable
 
 URL = "/api/v1/github/status"
 # Throwaway values; the test asserts none of them leaves the server.
@@ -168,6 +176,21 @@ async def test_nothing_configured_and_no_heartbeat(client: AsyncClient, lead_aut
             "sent_24h": 0,
             "failed_24h": 0,
             "linked_users": 0,
+        },
+        "db_schema": {
+            "enabled": False,
+            "repo": None,
+            "path": None,
+            "branch": None,
+            "page_path": "generated/db-schema",
+            "pending": False,
+            "requested_at": None,
+            "checked_at": None,
+            "outcome": None,
+            "error": None,
+            "commit_sha": None,
+            "commit_at": None,
+            "ok_at": None,
         },
     }
 
@@ -534,6 +557,7 @@ async def test_every_registered_job_is_listed_and_the_github_ones_are_off_withou
         "github_reconcile",
         "github_delivery_sweep",
         "docs_sync",
+        "db_schema_refresh",
     ]
     assert (jobs["friday_drafts"]["enabled"], jobs["friday_drafts"]["off_reason"]) == (True, None)
     assert (jobs["daily_reminder"]["enabled"], jobs["daily_reminder"]["off_reason"]) == (True, None)
@@ -554,6 +578,19 @@ async def test_the_daily_reminder_shows_as_turned_off_by_its_setting(
     reminder = jobs["daily_reminder"]
     assert (reminder["enabled"], reminder["off_reason"]) == (False, "turned_off")
     assert (jobs["friday_drafts"]["enabled"], jobs["friday_drafts"]["off_reason"]) == (True, None)
+
+
+async def test_the_db_schema_refresh_is_turned_off_by_an_empty_repo(client: AsyncClient, lead_auth):
+    """The test default (conftest) leaves DB_SCHEMA_REPO empty: the job is listed, turned off."""
+    schema = _by_job((await client.get(JOBS_URL, headers=lead_auth)).json())["db_schema_refresh"]
+    assert (schema["enabled"], schema["off_reason"]) == (False, "turned_off")
+
+
+@pytest.mark.usefixtures("unconfigured")
+async def test_the_db_schema_refresh_needs_no_token(client: AsyncClient, lead_auth, monkeypatch):
+    monkeypatch.setattr(settings, "DB_SCHEMA_REPO", "ulbi-project-group-12/planktonic")
+    schema = _by_job((await client.get(JOBS_URL, headers=lead_auth)).json())["db_schema_refresh"]
+    assert (schema["enabled"], schema["off_reason"]) == (True, None)
 
 
 async def test_a_token_without_the_hook_turns_on_only_the_resync(
@@ -665,3 +702,100 @@ async def test_the_services_refuse_a_member_first(member: User):
             await github_service.job_states(db, actor=member, jobs=[])
         with pytest.raises(ForbiddenError):
             await github_service.recent_deliveries(db, actor=member, limit=20)
+
+
+# ── The database schema page (Phase 11, D-07, D-16, DBV-03) ──────────────────────────────────
+
+SCHEMA_RESYNC_URL = "/api/v1/github/schema/resync"
+SCHEMA_TOKEN = "ghp_schemaStatusTokenNotReal0123456789"
+SCHEMA_BLOCK_KEYS = {
+    "enabled",
+    "repo",
+    "path",
+    "branch",
+    "page_path",
+    "pending",
+    "requested_at",
+    "checked_at",
+    "outcome",
+    "error",
+    "commit_sha",
+    "commit_at",
+    "ok_at",
+}
+
+
+@pytest.fixture
+def schema_fake(monkeypatch) -> FakeGitHub:
+    """The schema page on, GitHub served by the fake, and only the schema job registered, so the
+    other jobs' work stays out of these tests."""
+    gh = FakeGitHub()
+    enable(monkeypatch, gh)
+    monkeypatch.setattr(
+        scheduler, "JOBS", {"db_schema_refresh": scheduler.JOBS["db_schema_refresh"]}
+    )
+    return gh
+
+
+async def _run_worker_now():
+    return await scheduler.run_due(SessionLocal, now=datetime.now(UTC), stop=asyncio.Event())
+
+
+async def test_tracer_lead_resync_runs_a_check_and_status_shows_it(
+    client: AsyncClient, lead_auth, heartbeat_path, schema_fake: FakeGitHub
+):
+    r = await client.post(SCHEMA_RESYNC_URL, headers=lead_auth)
+    assert r.status_code == 202, r.text
+    asked = r.json()
+    assert set(asked) == SCHEMA_BLOCK_KEYS
+    assert asked["pending"] is True
+    assert asked["enabled"] is True
+    assert asked["page_path"] == "generated/db-schema"
+    assert (asked["repo"], asked["path"], asked["branch"]) == (SCHEMA_REPO, SCHEMA_PATH, None)
+    assert asked["requested_at"] is not None
+    assert schema_fake.requests == []  # the route only asks the worker
+
+    outcomes = await _run_worker_now()
+    # After 03:00 Moscow the nightly period runs first and handles the request; `r:1` still runs.
+    assert ("r:1", "done") in [(o.period_key, o.status) for o in outcomes]
+
+    block = (await client.get(URL, headers=lead_auth)).json()["db_schema"]
+    assert block["pending"] is False
+    assert block["outcome"] == "updated"
+    assert block["commit_sha"] == SCHEMA_SHA
+    assert block["checked_at"] is not None and block["ok_at"] is not None
+    assert block["error"] is None
+
+
+async def test_the_schema_block_is_off_with_an_empty_repo(
+    client: AsyncClient, lead_auth, heartbeat_path
+):
+    assert settings.DB_SCHEMA_REPO == ""
+    block = (await client.get(URL, headers=lead_auth)).json()["db_schema"]
+    assert set(block) == SCHEMA_BLOCK_KEYS
+    assert block["enabled"] is False
+    assert block["page_path"] == "generated/db-schema"
+    assert block["pending"] is False
+    for key in SCHEMA_BLOCK_KEYS - {"enabled", "page_path", "pending"}:
+        assert block[key] is None, key
+
+
+async def test_a_failed_check_shows_its_code_and_no_token_or_url_leaves(
+    client: AsyncClient, lead_auth, heartbeat_path, schema_fake: FakeGitHub, monkeypatch
+):
+    monkeypatch.setattr(settings, "GITHUB_TOKEN", SCHEMA_TOKEN)
+    schema_fake.answer("commits", status=503, json={"message": "api.github.com is down"})
+    assert (await client.post(SCHEMA_RESYNC_URL, headers=lead_auth)).status_code == 202
+    await _run_worker_now()
+    r = await client.get(URL, headers=lead_auth)
+    block = r.json()["db_schema"]
+    assert (block["pending"], block["outcome"], block["error"]) == (
+        False,
+        "error",
+        "github_unavailable",
+    )
+    assert block["commit_sha"] is None and block["ok_at"] is None
+    raw = r.text
+    assert SCHEMA_TOKEN not in raw
+    assert "api.github.com" not in raw
+    assert "is down" not in raw

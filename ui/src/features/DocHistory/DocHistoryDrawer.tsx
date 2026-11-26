@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react'
 import { Alert, Button, Drawer, Flex, Grid, Skeleton, Tag, Typography, theme } from 'antd'
-import { GithubOutlined } from '@ant-design/icons'
+import { DatabaseOutlined, GithubOutlined } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
 import {
   LeadOnlyTag,
@@ -16,25 +16,30 @@ const { Text } = Typography
 
 /** The History drawer's width from `sm` (UI-SPEC "Layout dimensions"); full width below. */
 const DRAWER_WIDTH = 400
-/** A repo sync's ref as the short form (`a1b2c3d`), like git prints it. */
+/** A repo sync's or a generation's ref as the short form (`a1b2c3d`), like git prints it. */
 const SHORT_REF = 7
 
 interface RowProps {
   row: DocVersionRow
+  /** The page's source: an authorless version of a generated page is the generator's (D-10). */
+  source: string
   isCurrent: boolean
   onView: (version: number) => void
 }
 
 /**
  * One version (UI-SPEC "History drawer"): **Version {n}** with `Current` on the latest; the
- * author (avatar and name, or Repo and the short ref for a sync) and the time; the note, or
- * `No note` / `Synced from the repo`; `Lead only` when that version was lead-only (D-19). Every
- * name, note and ref is React text (T-05-41).
+ * author (avatar and name, or Repo and the short ref for a sync, or Generator and the short
+ * commit sha on a generated page, Phase 11 D-10) and the time; the note, or `No note` /
+ * `Synced from the repo` / `Generated from the schema`; `Lead only` when that version was
+ * lead-only (D-19). Every name, note and ref is React text (T-05-41).
  */
-const VersionRow = ({ row, isCurrent, onView }: RowProps) => {
+const VersionRow = ({ row, source, isCurrent, onView }: RowProps) => {
   const { token } = theme.useToken()
   const small: CSSProperties = { fontSize: token.fontSizeSM }
-  const fromRepo = row.author === null
+  const authorless = row.author === null
+  const generated = source === 'generated'
+  const SourceIcon = generated ? DatabaseOutlined : GithubOutlined
   return (
     <Flex
       vertical
@@ -69,9 +74,9 @@ const VersionRow = ({ row, isCurrent, onView }: RowProps) => {
           </Flex>
         ) : (
           <Flex gap={4} align="center">
-            <GithubOutlined aria-hidden style={{ color: token.colorTextSecondary }} />
+            <SourceIcon aria-hidden style={{ color: token.colorTextSecondary }} />
             <Text type="secondary" style={small}>
-              Repo
+              {generated ? 'Generator' : 'Repo'}
             </Text>
             {row.source_ref && (
               <Text code style={small}>
@@ -84,9 +89,9 @@ const VersionRow = ({ row, isCurrent, onView }: RowProps) => {
           {formatTimestamp(row.created_at)}
         </Text>
       </Flex>
-      {fromRepo ? (
+      {authorless ? (
         <Text type="secondary" style={small}>
-          Synced from the repo
+          {generated ? 'Generated from the schema' : 'Synced from the repo'}
         </Text>
       ) : row.change_note ? (
         <Text>{row.change_note}</Text>
@@ -139,6 +144,7 @@ const HistoryBody = ({ page, onClose }: { page: DocPage; onClose: () => void }) 
         <VersionRow
           key={row.version}
           row={row}
+          source={page.source}
           isCurrent={row.version === currentData.current_version}
           onView={view}
         />

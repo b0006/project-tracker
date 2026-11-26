@@ -299,6 +299,33 @@ def parse_push(payload: dict[str, Any]) -> BranchSnapshot:
     )
 
 
+# GitHub's push payload lists at most this many commits; a push of more is truncated.
+PUSH_COMMITS_MAX = 2048
+
+
+def push_touches(payload: dict[str, Any], *, path: str) -> Literal["yes", "no", "unknown"]:
+    """Whether a push changed the file at `path` (Phase 11, D-02): `yes` when a commit lists it in
+    `added`, `modified` or `removed`; `no` when every commit lists its files and none is `path`,
+    or the push deleted the branch; `unknown` when the payload cannot tell: a forced push, no or
+    an empty commits list, a commit without its file lists, or 2048 commits (the push payload
+    includes at most 2048 commits, so the list may be cut). Pure."""
+    if payload.get("deleted"):
+        return "no"
+    commits = payload.get("commits")
+    if not isinstance(commits, list):
+        return "unknown"
+    if payload.get("forced") or not commits or len(commits) >= PUSH_COMMITS_MAX:
+        return "unknown"
+    for commit in commits:
+        for key in ("added", "modified", "removed"):
+            files = commit.get(key) if isinstance(commit, dict) else None
+            if not isinstance(files, list):
+                return "unknown"
+            if path in files:
+                return "yes"
+    return "no"
+
+
 def parse_ref_event(event_name: str, payload: dict[str, Any]) -> BranchSnapshot | None:
     """A `create` / `delete` of a branch, or None for a tag."""
     event = RefEvent.model_validate(payload)

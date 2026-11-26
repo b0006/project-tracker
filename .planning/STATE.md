@@ -1,17 +1,17 @@
 ---
 gsd_state_version: "1.0"
-current_phase: 10
-current_phase_name: Telegram Bot Queries
-status: verifying
-stopped_at: Phase 10 executed; UAT (10-07) deferred until after Phase 11
-last_updated: "2026-11-14T08:18:45.715Z"
-state_head: aef4f7c33de0ded69c3a0bc2c7bd967b73bd4a9a
+current_phase: 11
+current_phase_name: DB Schema View
+status: executing
+stopped_at: Completed 11-08-PLAN.md
+last_updated: "2026-11-14T23:28:00.000Z"
+state_head: 5dfe3e27997517f297b6075545f790ffa22636b9
 progress:
-  total_phases: 14
+  total_phases: 15
   completed_phases: 13
-  total_plans: 176
-  completed_plans: 175
-  percent: 93
+  total_plans: 184
+  completed_plans: 183
+  percent: 99
 last_activity: 2026-11-10
 last_activity_desc: Phase 7 (Meeting Calendar and Time Zones) complete — deployed in release 20261110-114314-6c1afadd and verified (production public checks + signed-in walk-through on a local copy of the same commit)
 ---
@@ -26,6 +26,8 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 **Current focus:** Phase 7 (Meeting Calendar and Time Zones) is live on release 20261110-114314-6c1afadd: per-user time zones, the /meetings calendar with recurrence and RSVP, meeting notices and reminders over the bell and Telegram, the tokenized ICS feed and MCP `upcoming_meetings`. The lead skipped the five hands-on checks (the «Созвоны» doc note, real calendar subscriptions, a Telegram meeting DM, the AI client, the edge log redaction).
 
 ## Current Position
+
+Phase 11 (DB Schema View) — executed on `feat/db-schema-view` (stacked on PR #4), plans 8 of 8 executed (11-01: mermaid 12.2.0 exact pin, lead-approved and age-checked, `MermaidBlock` + `mermaidLoader` behind `MdPre` in every Markdown mode, strict config, dark mode, fallbacks, 320 px box, build with no eval and nginx.conf unchanged; its browser check is for UAT 11-08. 11-02: pure `core/prisma_schema` parser, `core/schema_doc` page generator with goldens, `db-schema-preview --file`. 11-03: migration `0023_db_schema` (`doc_pages` rebuilt for `source = 'generated'`, VARCHAR(16); one-row `db_schema_state`; data-preserving downgrade, proven both ways), `docs_service.write_generated_page`, read-only on every REST and MCP write path, reserved `generated/` root, MCP `Generator` label, visibility sweep case. 11-04: `DB_SCHEMA_REPO`/`_BRANCH`/`_PATH` settings, token-optional `GitHubClient.public` reads (commits then contents), `db_schema_service`, the network job `db_schema_refresh` (nightly `n:<date>` + `r:<request_seq>`), seven failure codes with the last good page kept, the push trigger in the inbox transaction, `db-schema-refresh [--file]`. 11-05: the Docs UI shows the generated page with a `Generated` tag, `Generated from the schema {time}`, History only and its own `Generated` tree group; the UI reserves `generated/` (`RESERVED_ROOTS`); history and the version banner credit `Generator` with the short sha; both generator goldens parse with the real mermaid 12.2.0 unchanged. 11-06: lead-only `POST /github/schema/resync` (202, asks the worker only; 409 `db_schema_off`; pending coalesces; 429 `rate_limited` under 30 s after the last request), the `db_schema` block on `GET /github/status`, OpenAPI + codegen, the `/github` `DB schema page:` line with Resync schema and the jobs copy; its 320 px check is for UAT 11-08). 11-07: ADR 0029 (accepted, indexed, anchor case), ARCHITECTURE (DB schema page component, `db_schema_state`, flow 32, rule 37, security, gaps, deviations), CLAUDE.md (DB schema page bullet, generated-page invariant, 0023/next 0024, the `doc_pages` batch note), deploy/README "GitHub" → "DB schema page" runbook (keys, anonymous quota, triggers, status, CLI, failure codes, the `product/db-schema` paste note), MIGRATIONS 0023 row and batch note, MCP-SETUP line, CHANGELOG, .env.example; the full gate: ruff, alembic (one head 0023, no drift), ui 3322/3322 (161 files, `--maxWorkers=4`), tsc, eslint, build (no eval, nginx.conf unchanged), contract no diff, MCP 37; api final run 6871 passed + 1 failed (the pre-existing minute-59 wall-clock test `test_telegram_test_inside_the_quiet_hours_says_when_the_message_goes`, in deferred-items.md; the first run caught a missed `db_schema_refresh` in a Phase 7 job-list test, fixed 3e1ac0bf). 11-08: `11-uat-smoke.sh` (a no-network smoke: fresh temp DB, real migrations, `db-schema-preview --file` and `db-schema-refresh --file` with the fixture, `generated/db-schema` checked in SQLite, a second run `unchanged`; green locally) and `11-uat-runbook.md` (a local UAT stack on its own DB with `DB_SCHEMA_REPO` empty, and six human checks, all pending: the generated page at 320 px and dark mode, the `product/db-schema` draft page and mermaid in comments and tickets, the fallbacks and XSS probes, the `/github` line and Resync, the real planktonic check, MCP; checks 4 and 5 only with the lead's yes because they read api.github.com). Review 0C/4W/7I, all 11 fixed (11-REVIEW-FIX.md); security SECURED 44/44 (11-SECURITY.md); verification human_needed 4/6 (11-VERIFICATION.md); full suites green at ff09a9bd after the fixes (api 6886, ui 3332, ruff, tsc, eslint, build). UAT 6/6 passed on 2026-11-15 (11-UAT.md, with the lead's yes; checks 4-5 read planktonic anonymously: commit f9055f3, empty state). Phase 11 complete; PR #5 open, not merged, not deployed.
 
 Phase: 10 (Telegram Bot Queries) — executed 6 of 7 plans on `feat/telegram-queries`, PR #4 open (not merged, not deployed). Review 0C/4W/9I fixed or accepted (10-REVIEW-FIX.md); security SECURED 37/37 (10-SECURITY.md); verification human_needed 5/7 (10-VERIFICATION.md); full suites green at the final head (api 6415, ui 3256). **10-07 (dev-bot walk-through and the D-24 entity probe) deferred by the lead on 2026-11-14 until after Phase 11** — 10-UAT.md holds the three pending items; Phase 10 must not be deployed before the probe passes (T-10-36).
 
@@ -82,7 +84,7 @@ Phase 5 (complete, on main):
 - deployed release 20261108-133559-24c5743 (alembic 0014, MCP 29 tools)
 - D-20 seed pages created in production (8 pages, temporary token revoked)
 
-Progress: [█████████░] 93% (11/11 phases incl. inserted 5.1–5.4 and 7 complete)
+Progress: [██████████] 98% (11/11 phases incl. inserted 5.1–5.4 and 7 complete)
 
 ## Execution Lanes (after Phase 5)
 
@@ -189,6 +191,14 @@ Decided 2026-11-08 (lead): phases 5.1–5.4 inserted (5.1 = sign-in and registra
 | Phase 10 P04 | 25min | 3 tasks | 6 files |
 | Phase 10 P05 | 21min | 3 tasks | 8 files |
 | Phase 10 P06 | 35min | 3 tasks | 11 files |
+| Phase 11 P02 | 10min | 3 tasks | 11 files |
+| Phase 11 P01 | 9min | 3 tasks | 9 files |
+| Phase 11 P03 | 11 min | 3 tasks | 12 files |
+| Phase 11 P04 | 20 min | 3 tasks | 19 files |
+| Phase 11 P05 | 8 min | 3 tasks | 16 files |
+| Phase 11 P06 | 11 min | 3 tasks | 19 files |
+| Phase 11 P07 | 60 min | 3 tasks | 13 files |
+| Phase 11 P08 | 10 min | 2 tasks | 2 files |
 
 ## Accumulated Context
 
@@ -196,6 +206,7 @@ Decided 2026-11-08 (lead): phases 5.1–5.4 inserted (5.1 = sign-in and registra
 
 - Phase 8 added (2026-11-12): Sub-lead Ticket Assignment, a lead-set per-user `can_assign` flag for the FE/BE sub-leads (not planned yet)
 - Phase 9 added (2026-11-12): Ticket Dependencies — real "needs" links between tickets, ready/blocked status, a dependency graph, and a backfill from the `**Зависимости.**` body lines
+- Phase 11 added (2026-11-14): DB Schema View — mermaid in Docs + a read-only page generated from planktonic schema.prisma (A + B in one phase, the lead), stacked on feat/telegram-queries
 - Phase 10 added (2026-11-13): Telegram Bot Queries — read-only bot commands (ticket card, who/me/week/free/stuck/blocked/review/daily/meetings/phase/roadmap/tz/find) in the bound team chat and linked private chats; the lead approved the full set
 
 ### Decisions
@@ -410,6 +421,18 @@ Recent decisions affecting current work:
 - [Phase 10]: 10-05: the menu is the 15 query commands plus stop (default scope) and the 15 (all_group_chats), published after every ok getMe; a scope failure is logged by code and the next scope still tried
 - [Phase 10]: 10-06: ADR 0023 keeps frontmatter status accepted (docs_sync fails closed on unknown statuses); the amendment shows as 'accepted (amended by 0028)' in the index and a blockquote
 - [Phase 10]: 10-06: the Settings → Telegram command hint shows whenever Telegram is on, including the link waiting/expired states
+- [Phase 11]: 11-02: views and composite types live in Schema.models with Model.kind; the page header counts models only and adds views/composite types when present
+- [Phase 11]: 11-02: an entity without scalar fields (and every entity of the entities-only diagram) is a bare quoted name line; 11-05 must confirm it and }o--o{ with the real mermaid
+- [Phase 11]: 11-01: mermaid 12.2.0 exact pin (lead-approved, --before=2026-10-31, 116 lock entries all <= 2026-10-31, no install scripts); one lazy import('mermaid'), strict + htmlLabels off + dagre + classic + ten-key secure list; CSP unchanged
+- [Phase 11]: 11-03: the generated root is reserved through doc_outline.RESERVED_ROOTS (repo roots plus generated/); REPO_ROOTS unchanged
+- [Phase 11]: 11-03: write_generated_page compares only title and body; an equal body with a new sha writes nothing, so 11-04 keeps shas and GENERATOR_VERSION in db_schema_state
+- [Phase 11]: 11-03: migration 0023 rebuilds doc_pages (batch, recreate always) and the downgrade parks generated pages as archived repo pages; the re-upgrade brings them back
+- [Phase 11]: 11-04: the schema refresh needs no token (GitHubClient.public, anonymous without GITHUB_TOKEN); a request period r:<seq> already handled by an earlier run makes no GitHub call, so the nightly run and a pending request cost one check
+- [Phase 11]: 11-04: a failed check records only db_schema_state (code from ERROR_CODES) and raises DbSchemaRefreshError whose text is the code; the page and the last good commit facts stay
+- [Phase 11]: 11-05: the generator's goldens parse with mermaid 12.2.0 unchanged; the UI reserves generated/ via RESERVED_ROOTS (mirror of doc_outline); history credits Generator with the short sha
+- [Phase 11]: 11-06: the lead's DB schema Resync only bumps the worker's request counter (never GitHub); pending coalesces, a 30 s floor after the last request (Resync or push) is 429 rate_limited; the status block nulls repo/path/branch and pending while off
+- [Phase 11]: 11-07: ADR 0029 records the doc_pages rebuild (a table others reference) as a deviation from MIGRATIONS' rebuild rule; a later rebuild of a referenced table repeats its three checks and the migration proof and gets its own ADR
+- [Phase 11]: 11-08: the UAT stack runs with DB_SCHEMA_REPO empty; checks 4 and 5 (the worker with the default repo, the real planktonic read) run last and only with the lead's yes, since they read api.github.com and replace the fixture page
 
 ### Pending Todos
 
@@ -434,6 +457,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-14T08:18:42.850Z
-Stopped at: Completed 10-06-PLAN.md
+Last session: 2026-11-14T23:28:00.000Z
+Stopped at: Completed 11-08-PLAN.md
 Resume file: None

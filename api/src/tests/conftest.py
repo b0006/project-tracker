@@ -30,6 +30,9 @@ os.environ["LOGIN_GLOBAL_RATE_LIMIT"] = "100000/minute"
 os.environ["EMAIL_LINK_MIN_RESPONSE_SECONDS"] = "0"
 # The per-client PATCH /users limit (WR-01): the suite edits profiles far more often than people.
 os.environ["PROFILE_PATCH_RATE_LIMIT"] = "100000/minute"
+# The DB schema page (Phase 11) is off: tests never call GitHub. A test turns it on with
+# monkeypatch (`db_schema_helpers.enable`), on a fake GitHub.
+os.environ["DB_SCHEMA_REPO"] = ""
 
 from src.core.db import SessionLocal, engine, make_engine
 from src.core.security import hash_password
@@ -233,6 +236,7 @@ async def _truncate(_init_db):
             "outbound_telegram",  # Phase 6: the Telegram outbox, tokens and state, before users
             "telegram_link_tokens",
             "telegram_state",
+            "db_schema_state",  # Phase 11: the schema refresh state (one row, no FK)
             # Phase 5.4: the lead's WIP settings, history and overrides, before users (FKs).
             "team_settings_changes",
             "team_settings_overrides",

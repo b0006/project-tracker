@@ -19,7 +19,7 @@ from httpx import AsyncClient
 from sqlalchemy import func, select
 
 from src import mcp_server as m
-from src.core.config import settings
+from src.core.config import Settings, settings
 from src.core.db import SessionLocal
 from src.models import ActivityEvent, Ticket, TicketLink, User
 from src.services import ticket_service
@@ -57,6 +57,9 @@ LEAD_ONLY_REST: list[tuple[str, str, dict | None]] = [
     ("GET", "/api/v1/github/deliveries", None),
     # Unmapped GitHub accounts (D-21): the list here; map and dismiss in LEAD_ONLY_REST_BY_ID.
     ("GET", "/api/v1/github/unmapped", None),
+    # The DB schema page's Resync (Phase 11, D-16): the lead case only asks the worker (202; the
+    # module fixture `_db_schema_page_on` turns the page on, and no worker runs here).
+    ("POST", "/api/v1/github/schema/resync", None),
     # Team docs (D-05, D-07): creating a page is lead-only.
     (
         "POST",
@@ -216,6 +219,13 @@ def _rest_id(case: tuple[str, str, dict | None]) -> str:
 
 def _fill(args: dict, other: str) -> dict:
     return {k: (v.replace("{other}", other) if isinstance(v, str) else v) for k, v in args.items()}
+
+
+@pytest.fixture(autouse=True)
+def _db_schema_page_on(monkeypatch):
+    """The DB schema page on, at its default repository, so the lead's Resync is a 202 rather
+    than 409 `db_schema_off`. No GitHub call follows: the worker never runs in this module."""
+    monkeypatch.setattr(settings, "DB_SCHEMA_REPO", Settings.model_fields["DB_SCHEMA_REPO"].default)
 
 
 @pytest.fixture

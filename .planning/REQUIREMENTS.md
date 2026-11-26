@@ -198,6 +198,15 @@ Cross-cutting rule for every requirement:
 - [x] **BOTQ-05**: Read-only and isolated: no tracker write, no Notification, no message text in logs; per-chat and per-user rate limits in the one worker (silent drop); a query failure is caught per update and never blocks the offset, the bind or the other sub-steps; the reply cap and budget still bound the tick; `setMyCommands` publishes the menu once per process and daily.
 - [x] **BOTQ-06**: ADR 0028 (amending ADR 0023 D-18), `docs/ARCHITECTURE.md` (flow, rule), `CLAUDE.md`, `deploy/README.md` "Telegram", the Settings → Telegram hint and `CHANGELOG.md` describe the feature; full api and ui suites green locally.
 
+### DB schema view (Phase 11)
+
+- [x] **DBV-01**: Docs render ` ```mermaid ` fences as diagrams (light and dark), from a lazily loaded bundled `mermaid` chunk pinned to an exact release at least 14 days old; `securityLevel: 'strict'`, no HTML labels, CSP `script-src 'self'` kept and no `unsafe-eval`; a parse error falls back to the code block; diagrams scroll inside their box at 320 px.
+- [x] **DBV-02**: A pure `schema.prisma` parser (models, fields with type, optional, list and attributes, enums, relations) and a deterministic Markdown generator (an `erDiagram` plus a table per model and enum, an empty state for a schema with no models), tested against a fixture schema.
+- [x] **DBV-03**: The worker fetches the schema from planktonic's default branch with the GitHub contents API (no session open, no network inside a transaction) on a push touching the schema path, nightly, and on a lead Resync; an unchanged schema writes nothing; a failure keeps the last good page and shows on the lead's status view.
+- [x] **DBV-04**: The generated page is a read-only Docs page (writes 409 like repo pages), team-visible, searchable, commentable, and readable over MCP `get_doc` / `list_docs`, showing its source commit and time; no new MCP tool (cap 37).
+- [x] **DBV-05**: The draft review lives as the lead-pasted team page `product/db-schema`; its mermaid renders (A), and comments work as on any team page.
+- [x] **DBV-06**: ADR, `docs/ARCHITECTURE.md`, `CLAUDE.md`, `deploy/README.md`, `CHANGELOG.md` describe the feature; OpenAPI + codegen committed if a route changed; full api and ui suites green locally; UAT at 320 px.
+
 ### MCP & API
 
 - [x] **MCP-01**: Every v1 feature is available as REST endpoints and as flat, verb-named MCP tools (about 20–25 in total). Tools take human keys: `UL-42`, usernames, `2026-W46`, `spec:auth`. (Phase 5: 29 tools; ADR 0019 raised the cap to 30. Phase 5.2: 32 tools; ADR 0022 raised the cap to 36. Phase 6: 33 tools (`post_team_report`, ADR 0023). Phase 5.3: 34 tools (under ADR 0022's cap of 36).)
@@ -375,6 +384,12 @@ Which phases cover which requirements. Updated during roadmap creation.
 | BOTQ-04 | Phase 10 | Complete |
 | BOTQ-05 | Phase 10 | Complete |
 | BOTQ-06 | Phase 10 | Complete |
+| DBV-01 | Phase 11 | Complete |
+| DBV-02 | Phase 11 | Complete |
+| DBV-03 | Phase 11 | Complete |
+| DBV-04 | Phase 11 | Complete |
+| DBV-05 | Phase 11 | Complete |
+| DBV-06 | Phase 11 | Complete |
 | PLAT-01 | Phase 1 | Complete |
 | PLAT-02 | Phase 1 | Complete |
 | PLAT-03 | Phase 1 | Complete |

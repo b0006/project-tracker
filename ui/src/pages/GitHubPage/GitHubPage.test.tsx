@@ -47,6 +47,27 @@ const TELEGRAM_ON = {
   linked_users: 3,
 }
 
+const SCHEMA_SHA = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678'
+const SCHEMA_COMMIT_AT = '2026-11-10T18:30:00Z'
+const SCHEMA_CHECKED_AT = '2026-11-11T07:00:00Z'
+
+// The DB schema page (Phase 11, D-07): up to date by default.
+const DB_SCHEMA_OK = {
+  enabled: true,
+  repo: 'ulbi-project-group-12/planktonic',
+  path: 'apps/api/prisma/schema.prisma',
+  branch: null,
+  page_path: 'generated/db-schema',
+  pending: false,
+  requested_at: null,
+  checked_at: SCHEMA_CHECKED_AT,
+  outcome: 'updated',
+  error: null,
+  commit_sha: SCHEMA_SHA,
+  commit_at: SCHEMA_COMMIT_AT,
+  ok_at: SCHEMA_CHECKED_AT,
+}
+
 const status = (over: Record<string, unknown> = {}) => ({
   org: 'ulbi-project-group-12',
   webhook_configured: true,
@@ -58,6 +79,7 @@ const status = (over: Record<string, unknown> = {}) => ({
   last_delivery: { event: 'pull_request', action: 'opened', received_at: RECEIVED_AT },
   email: { backend: 'resend', pending: 1, sent_24h: 3, failed_24h: 0 },
   telegram: TELEGRAM_ON,
+  db_schema: DB_SCHEMA_OK,
   ...over,
 })
 
@@ -132,6 +154,7 @@ const serve = (handler: (path: string) => Response | undefined = () => undefined
     if (path === '/system/jobs') return json(200, jobs())
     if (path === '/github/deliveries') return json(200, deliveries())
     if (path === '/github/resync') return json(200, resyncResult())
+    if (path === '/github/schema/resync') return json(202, { ...DB_SCHEMA_OK, pending: true })
     return json(404, { detail: 'nope', code: 'not_found' })
   })
 }
@@ -183,6 +206,8 @@ const workerLine = () => screen.getByText(/^Worker:/).parentElement as HTMLEleme
 const emailLine = () => screen.getByText(/^Email:/).parentElement as HTMLElement
 /** The visible Telegram line (icon + words), Phase 6 D-31. */
 const telegramLine = () => screen.getByText(/^Telegram:/).parentElement as HTMLElement
+/** The visible DB schema line (icon + words), Phase 11 D-07. */
+const dbSchemaLine = () => screen.getByText(/^DB schema page:/).parentElement as HTMLElement
 /** The hidden live region that announces the worker state only (ui2 WR-03). */
 const workerLive = () => document.querySelector('[data-visually-hidden][aria-live]') as HTMLElement
 
@@ -590,6 +615,183 @@ describe('GitHubPage: Status card', () => {
     })
   })
 
+  describe('the DB schema line in each state (Phase 11 D-07, D-16)', () => {
+    const token = theme.getDesignToken()
+    const schemaIcon = () => dbSchemaLine().querySelector('.anticon-database') as HTMLElement
+    const schemaButton = () => screen.getByRole('button', { name: /Resync schema/ })
+    const UP_TO_DATE = `DB schema page: up to date with apps/api/prisma/schema.prisma at a1b2c3d (${formatTimestamp(SCHEMA_COMMIT_AT)}), checked ${formatTimestamp(SCHEMA_CHECKED_AT)}.`
+
+    it('says it is up to date with the short commit and its times, links the page, in the success color', async () => {
+      serve()
+      renderPage()
+      await screen.findByText(/^DB schema page:/)
+      expect(dbSchemaLine()).toHaveTextContent(UP_TO_DATE)
+      const link = within(dbSchemaLine()).getByRole('link', { name: 'Open the page' })
+      expect(link).toHaveAttribute('href', '/docs/generated/db-schema')
+      expect(schemaIcon()).toHaveAttribute('aria-hidden', 'true')
+      expect(schemaIcon()).toHaveStyle({ color: token.colorSuccess })
+      expect(schemaButton()).not.toBeDisabled()
+    })
+
+    it('says up to date for an unchanged check too', async () => {
+      serveStatus({ db_schema: { ...DB_SCHEMA_OK, outcome: 'unchanged' } })
+      renderPage()
+      await screen.findByText(/^DB schema page:/)
+      expect(dbSchemaLine()).toHaveTextContent(UP_TO_DATE)
+    })
+
+    it('comes right after the Telegram line, with the Resync schema button beside it', async () => {
+      serve()
+      renderPage()
+      await screen.findByText(/^DB schema page:/)
+      const row = telegramLine().nextElementSibling as HTMLElement
+      expect(row).toContainElement(dbSchemaLine())
+      expect(row).toContainElement(schemaButton())
+      // It wraps at 320 px instead of scrolling sideways.
+      expect(row).toHaveClass('ant-flex-wrap-wrap')
+    })
+
+    it('says the page is off in the secondary color and disables the button', async () => {
+      serveStatus({
+        db_schema: {
+          ...DB_SCHEMA_OK,
+          enabled: false,
+          repo: null,
+          path: null,
+          checked_at: null,
+          outcome: null,
+          commit_sha: null,
+          commit_at: null,
+          ok_at: null,
+        },
+      })
+      renderPage()
+      expect(
+        await screen.findByText(
+          'DB schema page: off. Set DB_SCHEMA_REPO on the server to generate it.',
+        ),
+      ).toBeInTheDocument()
+      expect(schemaIcon()).toHaveStyle({ color: token.colorTextSecondary })
+      expect(schemaButton()).toBeDisabled()
+    })
+
+    it('says it was not checked yet, in the secondary color', async () => {
+      serveStatus({
+        db_schema: {
+          ...DB_SCHEMA_OK,
+          checked_at: null,
+          outcome: null,
+          commit_sha: null,
+          commit_at: null,
+          ok_at: null,
+        },
+      })
+      renderPage()
+      expect(
+        await screen.findByText(
+          'DB schema page: not checked yet. It is checked nightly, after a push that changes the schema, and on Resync.',
+        ),
+      ).toBeInTheDocument()
+      expect(schemaIcon()).toHaveStyle({ color: token.colorTextSecondary })
+      expect(schemaButton()).not.toBeDisabled()
+    })
+
+    it('says it is checking while a check is pending, and disables the button', async () => {
+      serveStatus({ db_schema: { ...DB_SCHEMA_OK, pending: true } })
+      renderPage()
+      expect(await screen.findByText('DB schema page: checking for changes…')).toBeInTheDocument()
+      expect(schemaIcon()).toHaveStyle({ color: token.colorTextSecondary })
+      expect(schemaButton()).toBeDisabled()
+    })
+
+    it.each([
+      ['schema_not_found', 'the schema file was not found on the branch'],
+      ['schema_too_large', 'the schema file is over 512 KB'],
+      ['schema_not_text', 'the schema file is not UTF-8 text'],
+      [
+        'github_rate_limited',
+        "GitHub's rate limit is used up; the next push, Resync or nightly check tries again",
+      ],
+      ['github_unavailable', 'GitHub could not be reached'],
+      ['github_token_rejected', 'GitHub refused the server token'],
+      ['page_path_taken', 'another page already uses generated/db-schema'],
+      ['schema_page_too_long', 'the generated page would be over 1,000,000 characters'],
+      ['internal_error', 'the check hit an unexpected error; see the worker logs'],
+    ])('says the last check failed for %s in words, in the error color', async (code, words) => {
+      serveStatus({ db_schema: { ...DB_SCHEMA_OK, outcome: 'error', error: code } })
+      renderPage()
+      expect(
+        await screen.findByText(
+          `DB schema page: the last check failed (${words}). The page keeps its last good version.`,
+        ),
+      ).toBeInTheDocument()
+      expect(schemaIcon()).toHaveStyle({ color: token.colorError })
+      expect(dbSchemaLine().textContent).not.toContain(code)
+    })
+
+    it('words a refused request as anonymous, not the server token, when no token is set', async () => {
+      serveStatus({
+        token_configured: false,
+        db_schema: { ...DB_SCHEMA_OK, outcome: 'error', error: 'github_token_rejected' },
+      })
+      renderPage()
+      expect(
+        await screen.findByText(
+          'DB schema page: the last check failed (GitHub refused the anonymous request, likely a rate limit or blocked access). The page keeps its last good version.',
+        ),
+      ).toBeInTheDocument()
+      expect(dbSchemaLine().textContent).not.toContain('server token')
+    })
+
+    it('asks for a check with one click, says it is queued and refetches the status', async () => {
+      serve()
+      renderPage()
+      await screen.findByText(/^DB schema page:/)
+      const before = requests.filter((p) => p === '/github/status').length
+      fireEvent.click(schemaButton())
+      expect(await screen.findByText('Schema check queued.')).toBeInTheDocument()
+      expect(requests.filter((p) => p === '/github/schema/resync')).toHaveLength(1)
+      await waitFor(() =>
+        expect(requests.filter((p) => p === '/github/status').length).toBeGreaterThan(before),
+      )
+    })
+
+    it('shows the off copy for a 409 db_schema_off', async () => {
+      serve((path) =>
+        path === '/github/schema/resync'
+          ? json(409, { detail: 'server words', code: 'db_schema_off' })
+          : undefined,
+      )
+      renderPage()
+      await screen.findByText(/^DB schema page:/)
+      fireEvent.click(schemaButton())
+      expect(
+        await screen.findByText('The DB schema page is off on this server (DB_SCHEMA_REPO is empty).'),
+      ).toBeInTheDocument()
+    })
+
+    it('shows the rate-limited copy for a 429', async () => {
+      serve((path) =>
+        path === '/github/schema/resync'
+          ? json(429, { detail: 'server words', code: 'rate_limited' })
+          : undefined,
+      )
+      renderPage()
+      await screen.findByText(/^DB schema page:/)
+      fireEvent.click(schemaButton())
+      expect(
+        await screen.findByText('Too many attempts. Wait a few minutes and try again.'),
+      ).toBeInTheDocument()
+    })
+
+    it('is not part of the live region', async () => {
+      serve()
+      renderPage()
+      await screen.findByText(/^DB schema page:/)
+      expect(workerLive().textContent).not.toMatch(/schema/)
+    })
+  })
+
   it('shows a Skeleton in each data card on first load', async () => {
     fetchMock.mockImplementation(() => new Promise<Response>(() => {}))
     renderPage()
@@ -735,6 +937,33 @@ describe('GitHubPage: Scheduled jobs card', () => {
     expect(within(row).getByText('Done')).toBeInTheDocument()
     expect(within(row).getByText(`3f9a1c0b7d2e · ${formatTimestamp(FINISHED_AT)}`)).toBeInTheDocument()
     expect(card('Scheduled jobs').querySelectorAll('[data-job]')).toHaveLength(4)
+  })
+
+  it('shows DB schema page after the missed delivery sweep when the server lists it (Phase 11)', async () => {
+    serve((path) =>
+      path === '/system/jobs'
+        ? json(200, [
+            { job: 'db_schema_refresh', enabled: true, off_reason: null, last_run: run({ period_key: 'r:3' }) },
+            ...jobs(),
+          ])
+        : undefined,
+    )
+    renderPage()
+    await screen.findByText('DB schema page')
+    const names = within(card('Scheduled jobs')).getAllByText(
+      /^(Friday drafts|Nightly GitHub resync|Missed delivery sweep|DB schema page)$/,
+    )
+    expect(names.map((r) => r.textContent)).toEqual([
+      'Friday drafts',
+      'Nightly GitHub resync',
+      'Missed delivery sweep',
+      'DB schema page',
+    ])
+    const row = jobRow('DB schema page')
+    expect(
+      within(row).getByText('nightly, after a push that changes the schema, and on Resync'),
+    ).toBeInTheDocument()
+    expect(within(row).getByText('Done')).toBeInTheDocument()
   })
 
   it('shows a done run with the period and the finished time', async () => {

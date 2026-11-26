@@ -6,6 +6,7 @@ import {
   breadcrumbLabels,
   buildTree,
   DEPRECATED_KEY,
+  isDeprecatedPath,
   segmentLabel,
   type DocTreeNode,
 } from './buildTree'
@@ -60,6 +61,29 @@ describe('buildTree groups', () => {
     expect(deprecated.key).toBe(DEPRECATED_KEY)
     expect(deprecated.page).toBeNull()
     expect(labels(deprecated.children)).toEqual(['Team conventions', 'Tracker architecture'])
+  })
+
+  it('puts the generated pages in their own Generated group after Product architecture (D-12)', () => {
+    const { groups } = buildTree([
+      row('tracker/architecture', 'Architecture: Project Tracker', { source: 'repo' }),
+      row('generated/db-schema', 'Database schema', { source: 'generated' }),
+      row('product/architecture', 'Product architecture page'),
+      row('guides/mcp-setup', 'MCP setup', { source: 'repo' }),
+      row('project/process', 'Process'),
+    ])
+    expect(labels(groups)).toEqual([
+      'Project',
+      'Product architecture',
+      'Generated',
+      'Guides',
+      'Deprecated',
+    ])
+    const generated = groups.find((g) => g.path === 'generated')!
+    expect(generated.key).toBe('dir:generated')
+    expect(labels(generated.children)).toEqual(['Database schema'])
+    expect(labels(groups.at(-1)!.children)).toEqual(['Tracker architecture'])
+    expect(isDeprecatedPath('generated/db-schema')).toBe(false)
+    expect(breadcrumbLabels('generated/db-schema')).toEqual(['Generated'])
   })
 
   it('adds no Deprecated group when there are no legacy docs', () => {

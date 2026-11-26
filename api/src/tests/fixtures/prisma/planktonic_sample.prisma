@@ -1,0 +1,122 @@
+// Fixture: a slice of the planktonic draft (UL-125 era). Not the real schema.
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// A person who can sign in.
+model User {
+  id           String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  email        String    @unique
+  name         String
+  tz           String    @default("Europe/Moscow") // IANA zone
+  homepage     String?   @default("http://x.io/a")
+  tokenVersion Int       @default(0)
+  telegramChat BigInt?   @unique @map("telegram_chat_id")
+  createdAt    DateTime  @default(now()) @db.Timestamptz(6)
+  memberships  WorkspaceMember[]
+  messages     Message[] @relation("author")
+  sessions     Session[]
+  @@map("users")
+}
+
+model Session {
+  id          String    @id @db.Uuid
+  userId      String    @db.Uuid
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshHash String
+  revokedAt   DateTime?
+  @@index([userId, revokedAt])
+}
+
+model Workspace {
+  id       String            @id @db.Uuid
+  slug     String            @unique
+  country  Uk                @default(GB) // an enum named like a mermaid key marker
+  members  WorkspaceMember[]
+  channels Channel[]
+}
+
+enum Uk {
+  GB
+  NI
+}
+
+enum WorkspaceRole {
+  OWNER
+  /// Can manage members.
+  ADMIN
+  MEMBER @map("member")
+  @@map("workspace_role")
+}
+
+model WorkspaceMember {
+  workspaceId String        @db.Uuid
+  userId      String        @db.Uuid
+  role        WorkspaceRole @default(MEMBER)
+  workspace   Workspace     @relation(fields: [workspaceId], references: [id])
+  user        User          @relation(fields: [userId], references: [id])
+  @@id([workspaceId, userId])
+}
+
+enum ChannelType {
+  PUBLIC
+  PRIVATE
+  DM
+}
+
+model Channel {
+  id          String      @id @db.Uuid
+  workspaceId String      @db.Uuid
+  workspace   Workspace   @relation(fields: [workspaceId], references: [id])
+  type        ChannelType
+  lastSeq     BigInt      @default(0)
+  dmKey       String?     @unique
+  topic       String      @default("a // b")
+  messages    Message[]
+}
+
+/// One chat message. `seq` only on root messages.
+model Message {
+  id          String    @id @db.Uuid
+  channelId   String    @db.Uuid
+  channel     Channel   @relation(fields: [channelId], references: [id])
+  authorId    String    @db.Uuid
+  author      User      @relation("author", fields: [authorId], references: [id])
+  clientMsgId String    @db.Uuid
+  seq         BigInt?
+  parentId    String?   @db.Uuid
+  parent      Message?  @relation("thread", fields: [parentId], references: [id])
+  replies     Message[] @relation("thread")
+  body        String    @default("") // may contain // and "quotes|pipes"
+  tasks       Task[]
+  attachment  Attachment?
+  embedding   Unsupported("vector(1536)")?
+  @@unique([authorId, clientMsgId])
+  @@index([
+    channelId,
+    seq(sort: Desc)
+  ])
+}
+
+model Attachment {
+  fileId    String   @id @db.Uuid
+  messageId String?  @unique @db.Uuid
+  message   Message? @relation(fields: [messageId], references: [id])
+}
+
+model Task {
+  id       String    @id @db.Uuid
+  number   Int
+  pk       Int       // a field named like a mermaid key
+  messages Message[] // implicit many-to-many with Message.tasks
+  @@unique([number])
+}
+
+model end {          // a model named like a mermaid keyword
+  id Int @id
+}

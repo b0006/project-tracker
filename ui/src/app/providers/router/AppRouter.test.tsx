@@ -57,6 +57,22 @@ const githubStatus = {
     failed_24h: 0,
     linked_users: 0,
   },
+  // Phase 11 (D-07): the DB schema page, off here.
+  db_schema: {
+    enabled: false,
+    repo: null,
+    path: null,
+    branch: null,
+    page_path: 'generated/db-schema',
+    pending: false,
+    requested_at: null,
+    checked_at: null,
+    outcome: null,
+    error: null,
+    commit_sha: null,
+    commit_at: null,
+    ok_at: null,
+  },
 }
 
 const architecture = {

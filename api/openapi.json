@@ -1364,6 +1364,170 @@
         "title": "DashboardStats",
         "type": "object"
       },
+      "DbSchemaStatus": {
+        "description": "The database schema page (Phase 11, D-07, D-16), also the answer of\n`POST /github/schema/resync`. `enabled` is whether `DB_SCHEMA_REPO` is set; `repo`, `path`\nand `branch` are the configured public names (null while off; `branch` null = the\nrepository's default branch); `page_path` is the Docs page it writes. `pending` is a check\nasked for (by a push or a Resync) that the worker has not run yet; `requested_at` is the last\nrequest. The last check: `checked_at`, `outcome` and, for `error`, one of nine codes; the\ncommit of the last good check (`commit_sha`, `commit_at`) and its time (`ok_at`). Never a\ntoken, a URL or GitHub's text.",
+        "properties": {
+          "branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch"
+          },
+          "checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked At"
+          },
+          "commit_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit At"
+          },
+          "commit_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit Sha"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "enum": [
+                  "schema_not_found",
+                  "schema_too_large",
+                  "schema_not_text",
+                  "github_rate_limited",
+                  "github_token_rejected",
+                  "github_unavailable",
+                  "page_path_taken",
+                  "schema_page_too_long",
+                  "internal_error"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "ok_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ok At"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "enum": [
+                  "updated",
+                  "unchanged",
+                  "error"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "page_path": {
+            "title": "Page Path",
+            "type": "string"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "pending": {
+            "title": "Pending",
+            "type": "boolean"
+          },
+          "repo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repo"
+          },
+          "requested_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested At"
+          }
+        },
+        "required": [
+          "enabled",
+          "repo",
+          "path",
+          "branch",
+          "page_path",
+          "pending",
+          "requested_at",
+          "checked_at",
+          "outcome",
+          "error",
+          "commit_sha",
+          "commit_at",
+          "ok_at"
+        ],
+        "title": "DbSchemaStatus",
+        "type": "object"
+      },
       "DeliveryRow": {
         "description": "One webhook inbox row, never its payload. `status` is `pending`, `done`, `failed` or\n`ignored`.",
         "properties": {
@@ -3017,8 +3181,11 @@
         "type": "object"
       },
       "GithubStatusResponse": {
-        "description": "`GET /github/status` (lead only). Configuration is booleans only: never the webhook\nsecret, the token, the hook id or a file path. `sweep_configured` needs the token, the hook\nid and the hook scope (D-23). `last_delivery` is the newest inbox row, a ping included.\n`email` is the mail outbox (05.1, D-13): the backend name and counts only. `telegram` is the\nTelegram outbox and linking (D-24): counts and booleans only.",
+        "description": "`GET /github/status` (lead only). Configuration is booleans only, except `db_schema`'s\npublic repository, branch and file path names: never the webhook secret, the token or the\nhook id. `sweep_configured` needs the token, the hook id and the hook scope (D-23).\n`last_delivery` is the newest inbox row, a ping included.\n`email` is the mail outbox (05.1, D-13): the backend name and counts only. `telegram` is the\nTelegram outbox and linking (D-24): counts and booleans only. `db_schema` is the database\nschema page (Phase 11, D-07): its public configuration and its last check, codes only.",
         "properties": {
+          "db_schema": {
+            "$ref": "#/components/schemas/DbSchemaStatus"
+          },
           "email": {
             "$ref": "#/components/schemas/EmailOutboxStatus"
           },
@@ -3072,7 +3239,8 @@
           "unmapped_count",
           "last_delivery",
           "email",
-          "telegram"
+          "telegram",
+          "db_schema"
         ],
         "title": "GithubStatusResponse",
         "type": "object"
@@ -12976,9 +13144,36 @@
         ]
       }
     },
+    "/github/schema/resync": {
+      "post": {
+        "description": "Lead only (Phase 11, D-16). Ask the worker to check the database schema page now; the\nworker's next tick runs the check, and `GET /github/status` shows the outcome. This route\nnever calls GitHub. A check already waiting is answered as it is (nothing new is asked). 409\n`db_schema_off` while `DB_SCHEMA_REPO` is empty; 429 `rate_limited` when nothing is waiting\nand the last request (a Resync or a push) is under 30 seconds old.",
+        "operationId": "resync_db_schema",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DbSchemaStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Resync Db Schema",
+        "tags": [
+          "github"
+        ]
+      }
+    },
     "/github/status": {
       "get": {
-        "description": "Lead only (D-07). Whether the worker is alive (heartbeat age in whole seconds, null when\nit never ran), whether the webhook secret, the token and the delivery sweep are configured\n(booleans only, never the values), the inbox counts, the newest delivery, the number of\nunmapped GitHub accounts, and the mail outbox (`email`, D-13): the backend the worker sends\nwith, the messages waiting, and those sent and failed in the last 24 hours; and Telegram\n(`telegram`, D-24): whether it is on, whether a working team chat is bound, the same three\noutbox counts and how many people are linked. Counts only: never the Resend key, the bot\ntoken, an address, a chat id, a username or a body.",
+        "description": "Lead only (D-07). Whether the worker is alive (heartbeat age in whole seconds, null when\nit never ran), whether the webhook secret, the token and the delivery sweep are configured\n(booleans only, never the values), the inbox counts, the newest delivery, the number of\nunmapped GitHub accounts, and the mail outbox (`email`, D-13): the backend the worker sends\nwith, the messages waiting, and those sent and failed in the last 24 hours; and Telegram\n(`telegram`, D-24): whether it is on, whether a working team chat is bound, the same three\noutbox counts and how many people are linked; and the database schema page (`db_schema`,\nPhase 11 D-07): its configured public names and its last check, codes only. Counts only:\nnever the Resend key, the bot token, an address, a chat id, a username or a body.",
         "operationId": "get_github_status",
         "responses": {
           "200": {

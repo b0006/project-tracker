@@ -84,10 +84,10 @@ const COPY: Record<string, string> = {
   email_already_verified: 'Your email is already confirmed.',
   email_missing: 'Add an email in Settings first.',
   // Docs (Phase 5, UI-SPEC U35): one static line per code.
-  doc_read_only: 'This page is maintained in the repo. Change it with a pull request.',
+  doc_read_only: 'This page is read-only here: it is maintained in a repository.',
   stale_doc: 'Someone else saved this page. Reload to see their version.',
   invalid_doc_path:
-    'Use lowercase letters, numbers and dashes, up to 4 parts separated by /. conventions/, tracker/ and guides/ are kept for the repo docs.',
+    'Use lowercase letters, numbers and dashes, up to 4 parts separated by /. conventions/, tracker/, guides/ and generated/ are kept for the repo and generated docs.',
   doc_path_taken: 'A page already has this path. Open it, or pick another path.',
   invalid_doc_status:
     'ADRs need a status: proposed, accepted or superseded. A superseded ADR needs the ADR that replaces it.',

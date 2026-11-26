@@ -1,6 +1,6 @@
 /**
  * Doc anchors and doc paths: the browser port of `api/src/core/doc_outline.py` (`slug`, `Slugger`,
- * `PATH_RE`, `REPO_ROOTS`). Change both together: `docAnchor.cases.json` is read by pytest
+ * `PATH_RE`, `REPO_ROOTS`, `RESERVED_ROOTS`). Change both together: `docAnchor.cases.json` is read by pytest
  * (`test_doc_outline.py`) and by vitest (`docAnchor.test.ts`), so a drift on either side fails CI.
  *
  * The slug is github-slugger's: lowercase, drop the Unicode categories below except a space or `-`,
@@ -48,14 +48,19 @@ export const createSlugger = (): ((text: string) => string) => {
 export const DOC_PATH_RE = /^[a-z0-9-]+(\/[a-z0-9-]+){0,3}$/
 export const DOC_PATH_MAX = 200
 
-/** First path segments owned by repo docs; team pages cannot live under them. */
+/** First path segments owned by repo docs. */
 export const REPO_ROOTS = ['conventions', 'tracker', 'guides'] as const
+/** The root of the generated pages (Phase 11, D-12: the DB schema page, `generated/db-schema`). */
+export const GENERATED_ROOT = 'generated'
+/** Roots no team page may use: mirrors `doc_outline.RESERVED_ROOTS` (11-03), so a team page can
+ * never pose as a repo or a generated page. */
+export const RESERVED_ROOTS = [...REPO_ROOTS, GENERATED_ROOT] as const
 
 export const isValidDocPath = (path: string): boolean =>
   path.length <= DOC_PATH_MAX && DOC_PATH_RE.test(path)
 
 export const isReservedDocPath = (path: string): boolean =>
-  (REPO_ROOTS as readonly string[]).includes(path.split('/')[0] ?? '')
+  (RESERVED_ROOTS as readonly string[]).includes(path.split('/')[0] ?? '')
 
 /** A path segment from a title: the slug, kept to `[a-z0-9-]`, dashes collapsed and trimmed. */
 export const pathSlug = (title: string): string =>

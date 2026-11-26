@@ -17,6 +17,7 @@ export type {
 export {
   useGetTicketDevelopmentQuery,
   useResyncGithubMutation,
+  useResyncDbSchemaMutation,
   useGetGithubStatusQuery,
   useListSystemJobsQuery,
   useListGithubDeliveriesQuery,
@@ -26,6 +27,7 @@ export {
 } from '@/shared/api'
 export type {
   GithubStatusResponse,
+  DbSchemaStatus,
   JobState,
   JobRun,
   DeliveryRow,

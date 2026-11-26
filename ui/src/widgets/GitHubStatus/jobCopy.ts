@@ -30,4 +30,11 @@ export const JOB_COPY = [
     name: 'Missed delivery sweep',
     schedule: 'every 30 minutes, needs a GitHub token and the hook id',
   },
+  // Phase 11 (D-14): the generated Docs page from the product repo's schema.prisma; off with an
+  // empty DB_SCHEMA_REPO (needs no token).
+  {
+    job: 'db_schema_refresh',
+    name: 'DB schema page',
+    schedule: 'nightly, after a push that changes the schema, and on Resync',
+  },
 ] as const

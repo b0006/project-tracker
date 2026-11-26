@@ -363,6 +363,13 @@ const injectedRtkApi = api
           invalidatesTags: ["github"],
         },
       ),
+      resyncDbSchema: build.mutation<
+        ResyncDbSchemaApiResponse,
+        ResyncDbSchemaApiArg
+      >({
+        query: () => ({ url: `/github/schema/resync`, method: "POST" }),
+        invalidatesTags: ["github"],
+      }),
       getGithubStatus: build.query<
         GetGithubStatusApiResponse,
         GetGithubStatusApiArg
@@ -1091,6 +1098,9 @@ export type ResyncGithubApiResponse =
 export type ResyncGithubApiArg = {
   resyncRequest: ResyncRequest;
 };
+export type ResyncDbSchemaApiResponse =
+  /** status 202 Successful Response */ DbSchemaStatus;
+export type ResyncDbSchemaApiArg = void;
 export type GetGithubStatusApiResponse =
   /** status 200 Successful Response */ GithubStatusResponse;
 export type GetGithubStatusApiArg = void;
@@ -1904,6 +1914,33 @@ export type ResyncResponse = {
 export type ResyncRequest = {
   ticket?: string | null;
 };
+export type DbSchemaStatus = {
+  branch: string | null;
+  checked_at: string | null;
+  commit_at: string | null;
+  commit_sha: string | null;
+  enabled: boolean;
+  error:
+    | (
+        | "schema_not_found"
+        | "schema_too_large"
+        | "schema_not_text"
+        | "github_rate_limited"
+        | "github_token_rejected"
+        | "github_unavailable"
+        | "page_path_taken"
+        | "schema_page_too_long"
+        | "internal_error"
+      )
+    | null;
+  ok_at: string | null;
+  outcome: ("updated" | "unchanged" | "error") | null;
+  page_path: string;
+  path: string | null;
+  pending: boolean;
+  repo: string | null;
+  requested_at: string | null;
+};
 export type EmailOutboxStatus = {
   backend: "resend" | "console" | "disabled";
   failed_24h: number;
@@ -1932,6 +1969,7 @@ export type WorkerHealth = {
   last_tick_ok: boolean | null;
 };
 export type GithubStatusResponse = {
+  db_schema: DbSchemaStatus;
   email: EmailOutboxStatus;
   last_delivery: LastDelivery | null;
   org: string;
@@ -3002,6 +3040,7 @@ export const {
   useListGithubDeliveriesQuery,
   useLazyListGithubDeliveriesQuery,
   useResyncGithubMutation,
+  useResyncDbSchemaMutation,
   useGetGithubStatusQuery,
   useLazyGetGithubStatusQuery,
   useListUnmappedAccountsQuery,

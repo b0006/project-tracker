@@ -48,6 +48,14 @@ const page = (over: Partial<DocPage> = {}): DocPage => ({
   ...over,
 })
 
+// jsdom cannot run mermaid's renderer; the loader's dynamic import gets this mock (as in 11-01's
+// MermaidBlock tests). mermaid.contract.test.ts checks the real parser.
+const mermaidMock = vi.hoisted(() => ({
+  initialize: vi.fn(),
+  render: vi.fn(async () => ({ svg: '<svg data-testid="mmd-generated"></svg>' })),
+}))
+vi.mock('mermaid', () => ({ default: mermaidMock }))
+
 const fetchMock = vi.fn()
 const requests: string[] = []
 
@@ -676,6 +684,79 @@ describe('DocView edit (lead)', () => {
   })
 })
 
+const GENERATED_AT = '2026-11-14T03:10:00Z'
+
+/** The generated schema page (Phase 11): authorless, under `generated/`, with an ER diagram. */
+const generatedPage = (over: Partial<DocPage> = {}) =>
+  page({
+    id: 30,
+    path: 'generated/db-schema',
+    title: 'Database schema',
+    source: 'generated',
+    author: null,
+    body_md: '# Database schema\n\n```mermaid\nerDiagram\n  User ||--o{ Message : author\n```\n',
+    updated_at: GENERATED_AT,
+    ...over,
+  })
+
+const GENERATED_GET = 'GET /docs/pages/by-path/generated/db-schema'
+
+/** The Generated tag (the breadcrumb above it reads `Generated` too: the group's label). */
+const generatedTag = (meta: HTMLElement) => {
+  const tag = within(meta)
+    .getAllByText('Generated')
+    .find((el) => el.closest('.ant-tag') !== null)
+  expect(tag).toBeDefined()
+  return tag!.closest('.ant-tag') as HTMLElement
+}
+
+describe('DocView generated page (Phase 11)', () => {
+  it('test tracer: a generated page shows its tag and source and no edit actions', async () => {
+    renderAs('lead', 'generated/db-schema', { [GENERATED_GET]: () => json(200, generatedPage()) })
+    const meta = await screen.findByTestId('doc-meta')
+    expect(
+      within(meta).getByText(`Generated from the schema ${formatTimestamp(GENERATED_AT)}`),
+    ).toBeInTheDocument()
+    expect(generatedTag(meta)).toBeInTheDocument()
+    expect(within(meta).queryByText('Maintained in the repo')).toBeNull()
+    expect(within(meta).queryByText(/^Synced from the repo/)).toBeNull()
+    expect(within(meta).queryByText(/^Updated /)).toBeNull()
+    // History only: a generated page changes through the product's schema, never here.
+    const buttons = within(meta)
+      .getAllByRole('button')
+      .map((b) => b.getAttribute('aria-label') ?? b.textContent)
+    expect(buttons).toEqual(['History'])
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^More actions/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Unarchive page' })).toBeNull()
+    // The fence goes through MermaidBlock and shows mermaid's svg.
+    const svg = await screen.findByTestId('mmd-generated')
+    expect(screen.getByRole('img', { name: 'Diagram' })).toContainElement(svg)
+    expect(mermaidMock.render).toHaveBeenCalled()
+  })
+
+  it('opens the Generated tooltip on focus', async () => {
+    renderAs('member', 'generated/db-schema', { [GENERATED_GET]: () => json(200, generatedPage()) })
+    const meta = await screen.findByTestId('doc-meta')
+    fireEvent.focus(generatedTag(meta).closest('[tabindex="0"]')!)
+    expect(
+      await screen.findByText(
+        "This page is generated from the product's schema.prisma. Change the schema in its repository; the tracker refreshes this page.",
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('a member sees the tag and the meta line and no lead actions', async () => {
+    renderAs('member', 'generated/db-schema', { [GENERATED_GET]: () => json(200, generatedPage()) })
+    const meta = await screen.findByTestId('doc-meta')
+    expect(generatedTag(meta)).toBeInTheDocument()
+    expect(
+      within(meta).getByText(`Generated from the schema ${formatTimestamp(GENERATED_AT)}`),
+    ).toBeInTheDocument()
+    expect(within(meta).queryAllByRole('button')).toHaveLength(0)
+  })
+})
+
 describe('DocView 404 Create this page', () => {
   it('offers a lead Create this page for a valid team path', async () => {
     renderAs('lead', 'product/new-thing', {})
@@ -689,6 +770,12 @@ describe('DocView 404 Create this page', () => {
 
   it('offers nothing under a repo root', async () => {
     renderAs('lead', 'tracker/x', {})
+    expect(await screen.findByText('No page here')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Create this page' })).toBeNull()
+  })
+
+  it('offers nothing under the generated root (D-12)', async () => {
+    renderAs('lead', 'generated/notes', {})
     expect(await screen.findByText('No page here')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Create this page' })).toBeNull()
   })

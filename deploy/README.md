@@ -106,7 +106,7 @@ The api image runs three ways (`deploy/compose.yml`):
 
 - **`migrate`** runs `alembic upgrade head` and exits. The api and the worker start only after it exits 0 (`service_completed_successfully`). Compose v5.6.1 stops the old api, worker and ui *before* it starts `migrate` inside `up`, so `remote-install.sh` does not let `up` do the migration: after the snapshot it runs `compose run --rm --no-deps migrate` on its own, **while the old release keeps serving**. If that fails, the script prints the last 60 lines of its output and stops; nothing was replaced and the old release keeps running (on whatever revisions did apply: each revision is its own transaction). After it exited 0 the script switches `current` and `release.env` to the new release (see "Deploy checks, in order") and, still with the old containers serving, runs `compose run --rm --no-deps migrate python -m src.cli docs-sync` (this release's image and docs bundle): the docs sync runs on **every** deploy, so a release whose bundle key already has a `done` `docs_sync` run (a redeploy after a rollback) still gets its docs back. It is idempotent (unchanged pages get no version) and also rebuilds the team pages' sections; a broken bundle prints the reason and stops the deploy before `up`, with the old containers still serving and "release <rel> is current" in the error (so a later `$DC up` starts the new release, whose `migrate` matches the schema, never the old one). Only after both exit 0 does `up -d --remove-orphans` replace the containers: a few seconds without the api, and `up`'s own `migrate` re-runs as a no-op (its log: `docker logs ulbi-tracker-migrate-1`). Because the old release runs on the new schema until then, every migration must work with the previous release's code (`_docs/MIGRATIONS.md`).
 - **`api`** is uvicorn with one process. It no longer migrates on start.
-- **`worker`** (`python -m src.worker`) is the background loop: it drains the GitHub delivery inbox, closes due weeks and carries tickets over, writes the Friday drafts at 15:00 Moscow time with a bell reminder, puts a bell reminder in front of members who have not posted their daily by 13:00 Moscow time on weekdays, every minute sends the meeting notices and reminders to the bell (see "Meetings"), sends queued mail (see "Email"), polls the Telegram bot and sends Telegram messages (see "Telegram"; the only Telegram poller), prunes old inbox rows, links, mail and Telegram rows and, with `GITHUB_TOKEN`, runs the nightly reconcile and the 30-minute delivery sweep. There is **exactly one worker**: the scheduler and the inbox assume a single consumer, so never `--scale worker=2`.
+- **`worker`** (`python -m src.worker`) is the background loop: it drains the GitHub delivery inbox, closes due weeks and carries tickets over, writes the Friday drafts at 15:00 Moscow time with a bell reminder, puts a bell reminder in front of members who have not posted their daily by 13:00 Moscow time on weekdays, keeps the read-only DB schema page in step with the product repository's Prisma schema (nightly, after a push that touches it and on the lead's Resync; see "GitHub", "DB schema page"), every minute sends the meeting notices and reminders to the bell (see "Meetings"), sends queued mail (see "Email"), polls the Telegram bot and sends Telegram messages (see "Telegram"; the only Telegram poller), prunes old inbox rows, links, mail and Telegram rows and, with `GITHUB_TOKEN`, runs the nightly reconcile and the 30-minute delivery sweep. There is **exactly one worker**: the scheduler and the inbox assume a single consumer, so never `--scale worker=2`.
 
 **The box shell.** Every `$DC` recipe in this file runs in a root shell on the box (`ssh root@164.90.135.230`) that first ran these two lines. They export `RELEASE`, the image tag of the current release, from `release.env`, and they define `$DC` only on the line that checked it:
 
@@ -283,6 +283,59 @@ When the token expires, the sweep, the nightly reconcile and invites stop (the `
 **Delivery sweep.** With a token, also set `GITHUB_HOOK_ID=<the hook's numeric id>` and `GITHUB_HOOK_SCOPE=repo:<owner>/<name>` (a repo hook) or `GITHUB_HOOK_SCOPE=org` (the org hook of `GITHUB_ORG`). Every 30 minutes the worker then asks GitHub for that hook's failed deliveries of the last 3 days and requests a redelivery of the ones it never stored. Without both keys the sweep is off and missed deliveries come back only through **Resync**. The api refuses to start when either key has the wrong shape, so after setting them run the box shell's env-edit line, which catches that before it recreates anything.
 
 **Cloudflare.** GitHub's deliveries reach the origin through Cloudflare unchallenged today (Free plan, no custom WAF rules), so no rule is needed. Keep **Bot Fight Mode off**: on the Free plan a skip rule cannot exempt a path from it, and it would challenge GitHub. If a ping ever shows a Cloudflare challenge page instead of 202, add a WAF custom rule that skips only the path `/api/v1/github/webhook` (POST), nothing broader.
+
+### DB schema page
+
+The worker keeps the read-only Docs page **`generated/db-schema`** ("Database schema (planktonic)") in step with the product repository's Prisma schema. The page holds the source commit, one mermaid ER diagram and a table per model and enum. Design: ADR 0029 and flow 32 in `docs/ARCHITECTURE.md`.
+
+**The review draft is a separate page.** The lead's hand-written schema review lives as the ordinary team page `product/db-schema`: the lead creates it in Docs (**New page**, path `product/db-schema`) and pastes the draft. Its ` ```mermaid ` blocks render, and it has comments and versions like any team page. Nothing on the box is involved, and the generated page never touches it.
+
+**Keys** (optional, in `/etc/ulbi-tracker/ulbi-tracker.env`; names and defaults only). Leave them all unset:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `DB_SCHEMA_REPO` | `ulbi-project-group-12/planktonic` | The repository (`owner/name`). **Empty turns the page off:** no job runs, Resync answers 409 `db_schema_off`, and the last page stays as it is. |
+| `DB_SCHEMA_BRANCH` | empty | The branch to read. Empty means the repository's default branch. |
+| `DB_SCHEMA_PATH` | `apps/api/prisma/schema.prisma` | The schema file, a relative path. A Prisma schema split over a `prisma/schema/` folder is not supported. |
+
+The stack checks them at start: a malformed repo, branch or path stops it with the setting's name. A changed key needs the new env in the worker (the env-edit line in "Worker and migrations"), and the next check then refetches.
+
+**Token or anonymous.** The repository is public, so no token is needed: without `GITHUB_TOKEN` the worker reads it anonymously, with GitHub's quota of 60 requests an hour per IP. With the token it uses the token, which needs only the Contents and Metadata read the table above already lists. A check costs one request when the schema is unchanged (the newest commit of the file) and two when it changed (plus the file). The api never calls GitHub for the page.
+
+**When it refreshes:**
+- every night after 03:00 Moscow time, and on the first tick after a deploy;
+- after a push to the configured branch that touches the file, or whose payload cannot tell (a forced push, a cut commit list). The org hook already delivers planktonic's pushes, so nothing is set up per repo. With a repo hook only, planktonic's pushes never arrive, and the page waits for the nightly check or a Resync;
+- when the lead presses **Resync schema** on `/github`. It only asks the worker. A press while a check is pending changes nothing, and a press within 30 s of the last request gets "Resync was asked for less than 30 seconds ago" (429 `rate_limited`).
+
+**Reading the status.** The `/github` Status card has a `DB schema page:` line:
+- `checking for changes…` (a request is waiting for the worker)
+- up to date, with the short commit, its time, the check time and **Open the page**
+- the last check failed, with the reason
+- off
+
+The Scheduled jobs card lists `DB schema page` with each run.
+
+**Run a check by hand** (the box shell from "Worker and migrations"):
+
+```bash
+$DC exec worker python -m src.cli db-schema-refresh    # updated | unchanged | failed: <code> (exit 1) | off (DB_SCHEMA_REPO is empty)
+```
+
+It prints the outcome or the code only, never the token, a URL or GitHub's text. `db-schema-refresh --file <path>` writes the page from a local file for development and UAT. **It is refused in production** (`ENVIRONMENT=production`). `db-schema-preview --file <path>` prints a page for a local file with no database and no network.
+
+**Failure codes.** Every failure keeps the last good page and records one code. The job and the CLI log the code only.
+
+| Code | Meaning | What to do |
+|---|---|---|
+| `schema_not_found` | No such repo, branch or file (a schema folder lands here too) | Check `DB_SCHEMA_REPO`, `DB_SCHEMA_BRANCH` and `DB_SCHEMA_PATH` against the repository; fix the env and recreate the worker. |
+| `schema_too_large` | The file is over 512 KB | Nothing on the box; the page keeps its last version. Raise it with the product team if the schema really grew that large. |
+| `schema_not_text` | Not a file, or not UTF-8 text | Check that the path names the `.prisma` file itself. |
+| `github_rate_limited` | GitHub's quota is used up (anonymous: 60 an hour per IP) | The run is not retried (a retry inside the same hour would only spend more quota). The next push, a Resync after the hour or the nightly check tries again; set `GITHUB_TOKEN` if it repeats. |
+| `github_token_rejected` | GitHub refused `GITHUB_TOKEN` (401) or refused access (403) | Rotate the token ("Optional `GITHUB_TOKEN`" above), or remove the line to read anonymously; anonymous and still 403: check the repository is still public. |
+| `github_unavailable` | GitHub answered 5xx, timed out or could not be reached | Nothing; the next push, the nightly check or a Resync tries again. |
+| `page_path_taken` | A team or repo page already sits at `generated/db-schema` | Should not happen (the root is reserved); look at the page in Docs and tell the maintainer. The generator never overwrites it. |
+| `schema_page_too_long` | The file is under 512 KB, but the page generated from it is over 1,000,000 characters (long doc comments, many `&` and `<`) | Nothing on the box; the page keeps its last version. Tell the maintainer: the generator's output would need trimming. |
+| `internal_error` | The check failed with no code of its own (a locked database, a bug in the generator) | Read the worker log's traceback for `db_schema_refresh`. The request is spent, so a push or a Resync asks again; tell the maintainer if it repeats. |
 
 ## Email
 

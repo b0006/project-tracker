@@ -68,6 +68,7 @@ from .event import (
     UnreadCountResponse,
 )
 from .github import (
+    DbSchemaStatus,
     DeliveryRow,
     DevBranch,
     DevelopmentResponse,
@@ -269,6 +270,7 @@ __all__ = [
     "DailyUser",
     "DashboardResponse",
     "DashboardStats",
+    "DbSchemaStatus",
     "DeliveryRow",
     "DependencyRef",
     "DependencyTree",

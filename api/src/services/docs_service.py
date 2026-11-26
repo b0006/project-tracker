@@ -8,8 +8,16 @@ The docs rules shared by REST, MCP, the CLI and the worker. Rules:
   spec progress, MCP) puts it in its WHERE, so a lead-only page is simply not found for a member:
   404 `not_found`, never 403, so its existence does not leak;
 - repo pages (`source = 'repo'`) come only from `sync_repo_docs`; the sync never reads or writes a
-  team page. It appends a version only when the content changed, and it always rebuilds the
-  page's sections;
+  team or generated page. It appends a version only when the content changed, and it always
+  rebuilds the page's sections;
+- generated pages (`source = 'generated'`, Phase 11, D-04, D-11, D-12) come only from
+  `write_generated_page`, called by the worker's schema refresh and the dev CLI; they live under
+  the reserved root `generated/` (the database schema page is `generated/db-schema`), are always
+  team-visible, authorless (shown as "Generator") with the commit sha in `source_ref`, and every
+  other write path refuses them (409 `doc_read_only`, `GENERATED_READ_ONLY_DETAIL`). They are
+  read, searched, commented on and versioned like any other page;
+- only team pages are writable through the page writes (`_check_writable`): a repo or generated
+  page is 409 `doc_read_only`, after `require_lead` (403 first) and the lookup;
 - `doc_sections` is derived data: `_rebuild_sections` deletes and re-inserts a page's rows from
   `doc_outline.sections` on every save and sync (the FTS triggers follow). Nothing else edits it;
 - `doc_page_versions` is append-only (DB triggers); the current body is the version
@@ -56,6 +64,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 from urllib.parse import unquote
 
 from sqlalchemy import (
@@ -361,11 +370,125 @@ async def sync_repo_docs(db: AsyncSession, *, root: Path, source_ref: str) -> Sy
     return result
 
 
+# ── Generated pages (Phase 11, D-04, D-11, D-12) ──────────────────────────────
+
+GENERATED_SOURCE = "generated"
+GENERATED_READ_ONLY_DETAIL = (
+    "This page is generated from the product's database schema. Change the schema in its "
+    "repository; the tracker refreshes this page."
+)
+GENERATED_BODY_MAX = 1_000_000  # characters; the source file is already capped at 512 KB
+
+
+async def write_generated_page(
+    db: AsyncSession,
+    *,
+    path: str,
+    title: str,
+    body_md: str,
+    source_ref: str | None,
+    now: datetime,
+) -> Literal["created", "updated", "unchanged"]:
+    """The one writer of generated pages (the worker's schema refresh and the dev CLI call it).
+
+    Creates the page (source `generated`, visibility `team`, kind `page`, no author, version 1
+    with `source_ref`, e.g. the commit sha, or None for the dev CLI's local file) or appends a version only when the title or the body
+    changed; an archived generated page is unarchived (one revision bump). The sections are
+    rebuilt through `_rebuild_sections` on every write; an equal title and body write nothing
+    (`unchanged`). A path outside `generated/` is a programming error (ValueError); a team or repo
+    page at the path is 409 `doc_path_taken` (never overwritten); a body over
+    `GENERATED_BODY_MAX` is 422 `doc_too_long`. Only flushes."""
+    if (
+        not doc_outline.is_valid_path(path)
+        or path.split("/", 1)[0] != doc_outline.GENERATED_ROOT
+        or "/" not in path
+    ):
+        raise ValueError(f"a generated page lives under {doc_outline.GENERATED_ROOT}/: {path!r}")
+    if len(body_md) > GENERATED_BODY_MAX:
+        raise UnprocessableError(
+            "doc_too_long", f"A generated page body is at most {GENERATED_BODY_MAX:,} characters."
+        )
+    title = title[:TITLE_MAX]
+    source_ref = source_ref[:64] if source_ref else None
+    page = (await db.execute(select(DocPage).where(DocPage.path == path))).scalar_one_or_none()
+    if page is not None and page.source != GENERATED_SOURCE:
+        raise ConflictError("doc_path_taken", "A page already has this path.")
+    if page is None:
+        page = DocPage(
+            path=path,
+            title=title,
+            source=GENERATED_SOURCE,
+            kind="page",
+            status=None,
+            superseded_by_path=None,
+            visibility="team",
+            spec_labels=[],
+            position=0,
+            current_version=0,
+            revision=1,
+            created_at=now,
+            updated_at=now,
+            created_by=None,
+            updated_by=None,
+        )
+        db.add(page)
+        await db.flush()
+        changed = True
+        outcome: Literal["created", "updated", "unchanged"] = "created"
+    else:
+        # A generated page is inserted together with its version 1 and versions are append-only
+        # (0013's triggers), so an existing one always has its current version.
+        current = await _current_version(db, page)
+        assert current is not None
+        changed = (current.title, current.body_md) != (title, body_md)
+        outcome = "updated" if changed else "unchanged"
+    if changed:
+        db.add(
+            DocPageVersion(
+                page_id=page.id,
+                version=page.current_version + 1,
+                title=title,
+                body_md=body_md,
+                status=None,
+                superseded_by_path=None,
+                visibility="team",
+                spec_labels=[],
+                author_id=None,
+                source_ref=source_ref,
+                change_note=None,
+                created_at=now,
+            )
+        )
+        page.current_version += 1
+        if outcome == "updated":
+            page.revision += 1
+        page.title = title
+        page.updated_at = now
+        page.updated_by = None
+    if page.archived_at is not None:
+        # Back from an archive (a downgrade parks the page archived): one revision bump.
+        page.archived_at = None
+        if not changed:
+            page.revision += 1
+            page.updated_at = now
+        outcome = "updated" if outcome == "unchanged" else outcome
+    if outcome == "unchanged":
+        return outcome
+    await db.flush()
+    await _rebuild_sections(db, page, body_md)
+    return outcome
+
+
 async def rebuild_team_sections(db: AsyncSession) -> int:
-    """Rebuild the derived sections of every team page from its current version (the CLI runs
-    this after an outline-code change, Pitfall 6). Versions are never touched. Returns the
-    number of pages rebuilt."""
-    pages = (await db.execute(select(DocPage).where(DocPage.source == "team"))).scalars().all()
+    """Rebuild the derived sections of every team and generated page from its current version
+    (the docs_sync job and the docs-sync CLI run this, so an outline-code change re-derives their
+    anchors, Pitfall 6; repo pages are rebuilt by the sync itself). Versions are never touched.
+    Returns the number of pages rebuilt."""
+    pages = (
+        (await db.execute(select(DocPage).where(DocPage.source.in_(("team", GENERATED_SOURCE)))))
+        .scalars()
+        .all()
+    )
     for page in pages:
         version = await _current_version(db, page)
         await _rebuild_sections(db, page, version.body_md if version else "")
@@ -501,14 +624,20 @@ def _actor_id(actor: Actor) -> int | None:
     return None if isinstance(actor, SystemActor) else actor.id
 
 
+def _reserved_roots_text() -> str:
+    roots = [r + "/" for r in doc_outline.RESERVED_ROOTS]
+    return f"{', '.join(roots[:-1])} and {roots[-1]}"
+
+
 def check_team_path(path: str) -> None:
-    """A team page path: the D-03 path rule, and never under a repo root (a team page can never
-    impersonate a repo page). `project/`, `lead/`, `product/` and every other root are open."""
+    """A team page path: the D-03 path rule, and never under a reserved root (a team page can
+    never impersonate a repo or generated page, D-12). `project/`, `lead/`, `product/` and every
+    other root are open."""
     check_path(path)
-    if path.split("/", 1)[0] in doc_outline.REPO_ROOTS:
+    if path.split("/", 1)[0] in doc_outline.RESERVED_ROOTS:
         raise UnprocessableError(
             "invalid_doc_path",
-            f"The roots {', '.join(r + '/' for r in doc_outline.REPO_ROOTS)} hold the repo docs; "
+            f"The roots {_reserved_roots_text()} are reserved for repo and generated docs; "
             "pick another root, such as product/.",
         )
 
@@ -727,7 +856,11 @@ STALE_DETAIL = "Someone else saved this page. Reload to see their version."
 
 
 def _check_writable(page: DocPage) -> None:
-    if page.source == "repo":
+    """Only team pages are written by people: a repo page changes with a pull request, a
+    generated page with the product's schema (D-04)."""
+    if page.source == GENERATED_SOURCE:
+        raise ConflictError("doc_read_only", GENERATED_READ_ONLY_DETAIL)
+    if page.source != "team":
         raise ConflictError("doc_read_only", READ_ONLY_DETAIL)
 
 

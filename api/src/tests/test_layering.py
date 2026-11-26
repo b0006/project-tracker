@@ -13,7 +13,11 @@
   `integrations.telegram_cards` are pure (the stdlib and named app modules only), the read-only
   `services.telegram_query_service` imports no writer, no worker module and no Telegram client,
   and the api, MCP and CLI processes never load `worker.telegram_queries`, even transitively.
-- only `ticket_service` writes `ticket_tz_links` (Phase 5.3).
+- only `ticket_service` writes `ticket_tz_links` (Phase 5.3);
+- the database schema page's modules (Phase 11): `core.prisma_schema` imports only the standard
+  library, `core.schema_doc` only the standard library, the parser and `core.doc_outline`;
+  `services.db_schema_service` imports no HTTP client, no GitHub client and no worker module, and
+  only `services.docs_service` builds `DocPage` / `DocPageVersion` rows.
 """
 
 from __future__ import annotations
@@ -213,6 +217,25 @@ def test_bot_commands_is_pure():
     assert app, "bot_commands imports no app module: the rule checks nothing"
     assert app <= {("core", "errors"), ("core", "ticket_keys")}, app
     assert ext <= {"__future__", "re", "dataclasses"}, ext
+
+
+def test_prisma_schema_is_pure():
+    """Phase 11 (D-05, D-18): the schema parser imports only the standard library: no settings,
+    no database, no network, no clock."""
+    app, ext = _app_and_stdlib("core/prisma_schema.py")
+    assert not app, app
+    assert ext <= {"__future__", "re", "dataclasses", "typing"}, ext
+
+
+def test_schema_doc_is_pure():
+    """Phase 11 (D-05, D-12): the page builder imports only the standard library, the parser and
+    the docs outline (for the anchors); the commit time is an input, never the clock."""
+    app, ext = _app_and_stdlib("core/schema_doc.py")
+    assert app, "schema_doc imports no app module: the rule checks nothing"
+    assert app <= {("core", "prisma_schema"), ("core", "doc_outline")}, app
+    assert ext <= {"__future__", "re", "dataclasses", "datetime", "urllib"}, ext
+    source = (SRC / "core" / "schema_doc.py").read_text(encoding="utf-8")
+    assert ".now(" not in source and "time.time" not in source
 
 
 def test_telegram_cards_is_pure():
@@ -598,3 +621,39 @@ def test_the_dependency_link_rule_sees_the_writer():
     assert DEP_LINK_WRITER in APP_FILES
     lines = _dep_link_writes(ast.parse(DEP_LINK_WRITER.read_text(encoding="utf-8")))
     assert len(lines) >= 2, "ticket_service no longer builds or deletes TicketLink rows"
+
+
+# ── The database schema page's service and the docs writer (Phase 11, 11-04) ─────────────────
+
+DB_SCHEMA_SERVICE = SRC / "services" / "db_schema_service.py"
+DOCS_WRITER = SRC / "services" / "docs_service.py"
+
+
+def test_the_db_schema_service_imports_no_http_client_and_no_worker():
+    mods = _imported_modules(
+        ast.parse(DB_SCHEMA_SERVICE.read_text(encoding="utf-8")), DB_SCHEMA_SERVICE
+    )
+    assert any(mod[:2] == ["services", "docs_service"] for _, mod in mods), "checks nothing"
+    bad = [
+        (line, ".".join(mod))
+        for line, mod in mods
+        if mod[:1] == ["worker"]
+        or mod[:2] == ["<ext>", "httpx"]
+        or mod[:2] == ["integrations", "github_client"]
+    ]
+    assert not bad, f"db_schema_service imports a client or the worker: {bad}"
+
+
+@pytest.mark.parametrize("path", APP_FILES, ids=_rel)
+def test_only_docs_service_builds_doc_pages_and_versions(path: Path):
+    """Generated pages, repo pages and team pages all come from `docs_service`, so the read-only
+    rule, the reserved roots and the section rebuild can never be bypassed."""
+    if path == DOCS_WRITER:
+        return
+    bad = _constructs(ast.parse(path.read_text(encoding="utf-8")), {"DocPage", "DocPageVersion"})
+    assert not bad, f"{_rel(path)} builds DocPage/DocPageVersion rows at lines {bad}"
+
+
+def test_the_doc_page_rule_sees_the_writer():
+    tree = ast.parse(DOCS_WRITER.read_text(encoding="utf-8"))
+    assert _constructs(tree, {"DocPage"}) and _constructs(tree, {"DocPageVersion"})

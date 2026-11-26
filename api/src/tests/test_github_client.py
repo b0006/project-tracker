@@ -17,6 +17,7 @@ import pytest
 from src.core.config import settings
 from src.core.errors import BadGatewayError
 from src.integrations.github_client import (
+    FileRefused,
     GitHubClient,
     GitHubError,
     GitHubForbidden,
@@ -25,6 +26,7 @@ from src.integrations.github_client import (
     GitHubTokenRejected,
     GitHubUnavailable,
     InvalidRepoError,
+    _quote_path,
 )
 from src.services.github_parser import (
     CiFact,
@@ -549,15 +551,18 @@ def test_the_client_has_no_write_back_methods():
         "branch_exists",
         "check_suites",
         "combined_status",
+        "get_file",  # a read: the DB schema page (Phase 11)
         "get_pull",
         "get_user",
         "invite",
         "is_member",
         "is_member_strict",  # a read: the registration gate (05.1-16)
+        "latest_commit_for_path",  # a read: the DB schema page (Phase 11)
         "list_deliveries",
         "list_open_pulls",
         "list_reviews",
         "maybe",
+        "public",  # the anonymous-or-token client for public reads (Phase 11)
         "redeliver",
         "repo_visible",  # a read (WR-05)
     }
@@ -696,3 +701,93 @@ async def test_list_open_pulls_checks_the_repo_first():
     with pytest.raises(InvalidRepoError):
         await gh.list_open_pulls("../../orgs/x")
     assert rec.requests == []
+
+
+# ── Public reads for the DB schema page (Phase 11, D-14) ─────────────────────────────────────
+
+SCHEMA_REPO = "ulbi-project-group-12/planktonic"
+SCHEMA_SHA = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
+
+
+def test_quote_path_quotes_every_segment():
+    assert _quote_path("a b/c#d") == "a%20b/c%23d"
+    assert _quote_path("apps/api/prisma/schema.prisma") == "apps/api/prisma/schema.prisma"
+
+
+@pytest.mark.parametrize("path", ["", "a/../b", "..", "a//b", "/a", "a/", "a/\nb", "a\x00b"])
+async def test_a_bad_file_path_is_refused_before_any_request(path):
+    gh, rec = make(_json({}))
+    with pytest.raises(InvalidRepoError):
+        await gh.get_file(SCHEMA_REPO, path, SCHEMA_SHA, max_bytes=1000)
+    with pytest.raises(InvalidRepoError):
+        await gh.latest_commit_for_path(SCHEMA_REPO, path)
+    assert rec.requests == []
+
+
+async def test_public_without_a_token_sends_no_authorization(monkeypatch):
+    monkeypatch.setattr(settings, "GITHUB_TOKEN", "")
+    rec = Recorder(_json([]))
+    async with GitHubClient.public(settings, transport=httpx.MockTransport(rec)) as gh:
+        assert gh is not None
+        assert await gh.latest_commit_for_path(SCHEMA_REPO, "schema.prisma") is None
+    assert "authorization" not in rec.requests[0].headers
+    assert rec.requests[0].url.host == "api.github.com"
+
+
+async def test_public_with_a_token_sends_it_as_a_bearer(monkeypatch):
+    monkeypatch.setattr(settings, "GITHUB_TOKEN", TOKEN)
+    rec = Recorder(_json([]))
+    async with GitHubClient.public(settings, transport=httpx.MockTransport(rec)) as gh:
+        await gh.latest_commit_for_path(SCHEMA_REPO, "schema.prisma", ref="develop")
+    request = rec.requests[0]
+    assert request.headers["authorization"] == f"Bearer {TOKEN}"
+    assert dict(request.url.params) == {"path": "schema.prisma", "per_page": "1", "sha": "develop"}
+    assert TOKEN not in str(request.url)
+
+
+async def test_a_redirect_is_unavailable_and_not_followed():
+    gh, rec = make(
+        lambda request: httpx.Response(301, headers={"location": "https://evil.example/x"})
+    )
+    with pytest.raises(GitHubUnavailable):
+        await gh.latest_commit_for_path(SCHEMA_REPO, "schema.prisma")
+    assert len(rec.requests) == 1
+
+
+async def test_get_file_refuses_encoding_none():
+    gh, _ = make(_json({"type": "file", "encoding": "none", "size": 10, "content": ""}))
+    with pytest.raises(FileRefused) as info:
+        await gh.get_file(SCHEMA_REPO, "schema.prisma", SCHEMA_SHA, max_bytes=1000)
+    assert info.value.code == "schema_not_text"
+    assert str(info.value) == "schema_not_text"
+
+
+async def test_get_file_decodes_wrapped_base64_and_checks_the_size_first():
+    gh, rec = make(
+        _json({"type": "file", "encoding": "base64", "size": 5, "content": "aGVs\nbG8=\n"})
+    )
+    file = await gh.get_file(SCHEMA_REPO, "a b/schema.prisma", SCHEMA_SHA, max_bytes=1000)
+    assert (file.text, file.size) == ("hello", 5)
+    assert rec.requests[0].url.raw_path == (
+        f"/repos/{SCHEMA_REPO}/contents/a%20b/schema.prisma?ref={SCHEMA_SHA}".encode()
+    )
+    gh, _ = make(_json({"type": "file", "encoding": "base64", "size": 6, "content": "aGVsbG8="}))
+    with pytest.raises(FileRefused) as info:
+        await gh.get_file(SCHEMA_REPO, "schema.prisma", SCHEMA_SHA, max_bytes=5)
+    assert info.value.code == "schema_too_large"
+
+
+async def test_get_file_ref_must_be_a_sha():
+    gh, rec = make(_json({}))
+    with pytest.raises(InvalidRepoError):
+        await gh.get_file(SCHEMA_REPO, "schema.prisma", "main", max_bytes=1000)
+    assert rec.requests == []
+
+
+async def test_latest_commit_needs_a_sha_and_a_date():
+    gh, _ = make(_json([{"sha": "not-a-sha", "commit": {}}]))
+    with pytest.raises(GitHubUnavailable):
+        await gh.latest_commit_for_path(SCHEMA_REPO, "schema.prisma")
+    gh, _ = make(_json([{"sha": SCHEMA_SHA, "commit": {"committer": {"date": "never"}}}]))
+    with pytest.raises(GitHubUnavailable):
+        await gh.latest_commit_for_path(SCHEMA_REPO, "schema.prisma")

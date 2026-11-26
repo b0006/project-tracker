@@ -37,6 +37,8 @@ def _env(tmp_path: Path) -> dict[str, str]:
         "GITHUB_TOKEN": "",
         # The same for Telegram: the CLI only queues rows, but a test never inherits a real token.
         "TELEGRAM_BOT_TOKEN": "",
+        # And for the DB schema page (Phase 11): its default repo would send a check to GitHub.
+        "DB_SCHEMA_REPO": "",
     }
 
 
@@ -511,3 +513,172 @@ def test_telegram_test_names_the_reason_the_message_waits(
     message = cli._telegram_test_message("mira", now, due)
     assert reason in message, message
     assert due.astimezone(msk).strftime("%H:%M") in message
+
+
+# --- db-schema-preview (Phase 11, D-17): the generated page for a local file, no DB, no network ---
+
+PRISMA_FIXTURES = Path(__file__).resolve().parent / "fixtures" / "prisma"
+
+
+def test_db_schema_preview_prints_the_page_for_the_fixture(tmp_path: Path):
+    """The tracer: parse → render → print for the fixture schema."""
+    out = _cli(
+        tmp_path, "db-schema-preview", "--file", str(PRISMA_FIXTURES / "planktonic_sample.prisma")
+    )
+    assert out.returncode == 0, out.stderr
+    page = out.stdout
+    assert page.startswith("# Database schema (local file)\n")
+    assert page.count("```mermaid\nerDiagram\n") == 1
+    assert '    "User" {' in page
+    assert '"User" ||--o{ "Session" : "user"' in page
+    user = page.index("### User\n")
+    assert page.index("| Field | Type | Null | Attributes | Description |", user) > user
+    assert not (tmp_path / "cli.db").exists()  # no database was opened
+
+
+def test_db_schema_preview_of_an_empty_schema_says_no_models(tmp_path: Path):
+    out = _cli(tmp_path, "db-schema-preview", "--file", str(PRISMA_FIXTURES / "empty.prisma"))
+    assert out.returncode == 0, out.stderr
+    assert "No models yet in `empty.prisma`." in out.stdout
+    assert "```mermaid" not in out.stdout
+
+
+def _refused(out: subprocess.CompletedProcess[str], needle: str) -> None:
+    assert out.returncode == 1
+    assert out.stdout == ""  # no Markdown, so no `#` heading either
+    lines = out.stderr.strip().splitlines()
+    assert len(lines) == 1, out.stderr
+    assert needle in lines[0]
+    assert lines[0].startswith("db-schema-preview: ")
+
+
+def test_db_schema_preview_refuses_a_file_over_512_kb(tmp_path: Path):
+    big = tmp_path / "big.prisma"
+    big.write_bytes(b"/" * (512 * 1024 + 1))
+    _refused(_cli(tmp_path, "db-schema-preview", "--file", str(big)), "too large")
+
+
+def test_db_schema_preview_accepts_a_file_of_exactly_512_kb(tmp_path: Path):
+    edge = tmp_path / "edge.prisma"
+    edge.write_bytes(b"/" * (512 * 1024))
+    out = _cli(tmp_path, "db-schema-preview", "--file", str(edge))
+    assert out.returncode == 0, out.stderr
+    assert "No models yet in `edge.prisma`." in out.stdout
+
+
+def test_db_schema_preview_refuses_a_file_that_is_not_utf8(tmp_path: Path):
+    bad = tmp_path / "bad.prisma"
+    bad.write_bytes(b"model A {\n  id Int @id\n}\n\xff\xfe\n")
+    _refused(_cli(tmp_path, "db-schema-preview", "--file", str(bad)), "UTF-8")
+
+
+def test_db_schema_preview_refuses_a_missing_file(tmp_path: Path):
+    _refused(
+        _cli(tmp_path, "db-schema-preview", "--file", str(tmp_path / "nope.prisma")), "not found"
+    )
+
+
+# --- db-schema-refresh (Phase 11, D-17): one check now, or the page from a local file ---
+
+
+def _generated_pages(tmp_path: Path) -> list[tuple]:
+    with sqlite3.connect(tmp_path / "cli.db") as conn:
+        return conn.execute(
+            "SELECT path, source, current_version FROM doc_pages WHERE source = 'generated'"
+        ).fetchall()
+
+
+def test_db_schema_refresh_writes_the_page_from_a_local_file(db: Path):
+    sample = str(PRISMA_FIXTURES / "planktonic_sample.prisma")
+    out = _cli(db, "db-schema-refresh", "--file", sample)
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.strip() == "db-schema-refresh: updated from planktonic_sample.prisma"
+    assert _generated_pages(db) == [("generated/db-schema", "generated", 1)]
+    again = _cli(db, "db-schema-refresh", "--file", sample)
+    assert again.returncode == 0, again.stderr
+    assert again.stdout.strip() == "db-schema-refresh: unchanged from planktonic_sample.prisma"
+    assert _generated_pages(db) == [("generated/db-schema", "generated", 1)]
+    with sqlite3.connect(db / "cli.db") as conn:
+        state = conn.execute(
+            "SELECT outcome, source_key, commit_sha, generator_version FROM db_schema_state"
+        ).fetchone()
+    assert state == ("unchanged", "file", None, None)
+
+
+def test_db_schema_refresh_file_is_refused_in_production(db: Path):
+    out = _run(
+        db,
+        "-m",
+        "src.cli",
+        "db-schema-refresh",
+        "--file",
+        str(PRISMA_FIXTURES / "planktonic_sample.prisma"),
+        env={"ENVIRONMENT": "production"},
+    )
+    assert out.returncode == 1, (out.stdout, out.stderr)
+    assert "refuses to run in production" in out.stderr
+    assert _generated_pages(db) == []
+
+
+def test_db_schema_refresh_file_checks_size_and_utf8(db: Path):
+    big = db / "big.prisma"
+    big.write_bytes(b"/" * (512 * 1024 + 1))
+    out = _cli(db, "db-schema-refresh", "--file", str(big))
+    assert (out.returncode, out.stdout) == (1, "")
+    assert "too large" in out.stderr
+    bad = db / "bad.prisma"
+    bad.write_bytes(b"model A {}\n\xff\n")
+    out = _cli(db, "db-schema-refresh", "--file", str(bad))
+    assert (out.returncode, out.stdout) == (1, "")
+    assert "UTF-8" in out.stderr
+    assert _generated_pages(db) == []
+
+
+def test_db_schema_refresh_is_off_without_a_repo(db: Path):
+    out = _cli(db, "db-schema-refresh")
+    assert out.returncode == 1
+    assert "db-schema-refresh: off (DB_SCHEMA_REPO is empty)" in out.stderr
+
+
+async def test_db_schema_refresh_runs_one_check_in_process(monkeypatch: pytest.MonkeyPatch):
+    import httpx
+
+    from src import cli
+    from src.core.config import settings
+    from src.integrations.github_client import GitHubClient
+    from src.services import db_schema_service
+
+    from .db_schema_helpers import FakeGitHub, enable
+
+    fake = FakeGitHub()
+    enable(monkeypatch, fake)
+    monkeypatch.setattr(
+        cli,
+        "_public_github_client",
+        lambda: GitHubClient.public(settings, transport=httpx.MockTransport(fake)),
+    )
+    assert await cli._db_schema_refresh() == "updated"
+    assert fake.routes() == ["commits", "contents"]
+
+    fake.reset()
+    fake.answer("commits", status=404, json={"message": "Not Found"})
+    with pytest.raises(db_schema_service.DbSchemaRefreshError) as info:
+        await cli._db_schema_refresh()
+    assert info.value.code == "schema_not_found"
+
+
+def test_db_schema_refresh_prints_the_failure_code_and_exits_1(monkeypatch: pytest.MonkeyPatch):
+    from typer.testing import CliRunner
+
+    from src import cli
+    from src.core.config import settings
+    from src.services import db_schema_service
+
+    async def _failing() -> str:
+        raise db_schema_service.DbSchemaRefreshError("schema_not_found")
+
+    monkeypatch.setattr(settings, "DB_SCHEMA_REPO", "ulbi-project-group-12/planktonic")
+    monkeypatch.setattr(cli, "_db_schema_refresh", _failing)
+    result = CliRunner().invoke(cli.app, ["db-schema-refresh"])
+    assert result.exit_code == 1
+    assert "db-schema-refresh: failed: schema_not_found" in result.output

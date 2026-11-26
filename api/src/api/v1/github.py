@@ -8,7 +8,9 @@ same functions), and these handlers own the transaction. The read routes use the
 `ticket_git_links` snapshots only. `POST /github/resync` (lead) is the one route that may reach
 GitHub, and only through `worker/runners.reconcile`: the handler first commits its own (auth)
 transaction, so no session of this request is open while the runner waits on the network
-(RESEARCH Pitfall 8).
+(RESEARCH Pitfall 8). `POST /github/schema/resync` (lead, Phase 11, D-16) only asks the worker
+to check the database schema page (`db_schema_service.request_refresh`); it never calls GitHub.
+`GET /github/status` carries that page's `db_schema` block.
 
 Handler names drive the generated hook names (`useGetTicketDevelopmentQuery`, …); keep them
 distinct from the hand-written ticket endpoints.
@@ -28,6 +30,7 @@ from ...core.deps import get_current_user
 from ...integrations.github_client import GitHubClient, GitHubError
 from ...models import User
 from ...schemas import (
+    DbSchemaStatus,
     DeliveryRow,
     DevelopmentResponse,
     EmailOutboxStatus,
@@ -43,7 +46,13 @@ from ...schemas import (
     UnmappedSuggestion,
     UserResponse,
 )
-from ...services import email_service, github_service, telegram_service, ticket_service
+from ...services import (
+    db_schema_service,
+    email_service,
+    github_service,
+    telegram_service,
+    ticket_service,
+)
 from ...worker import health, runners, scheduler
 
 router = APIRouter()
@@ -122,8 +131,9 @@ async def get_github_status(
     unmapped GitHub accounts, and the mail outbox (`email`, D-13): the backend the worker sends
     with, the messages waiting, and those sent and failed in the last 24 hours; and Telegram
     (`telegram`, D-24): whether it is on, whether a working team chat is bound, the same three
-    outbox counts and how many people are linked. Counts only: never the Resend key, the bot
-    token, an address, a chat id, a username or a body."""
+    outbox counts and how many people are linked; and the database schema page (`db_schema`,
+    Phase 11 D-07): its configured public names and its last check, codes only. Counts only:
+    never the Resend key, the bot token, an address, a chat id, a username or a body."""
     # The heartbeat is a small local file; the adapter reads it so the service never touches
     # the worker package.
     beat = health.read_heartbeat(settings.WORKER_HEARTBEAT_PATH)
@@ -133,6 +143,7 @@ async def get_github_status(
     counts = await email_service.outbox_counts(db, now=now)
     # Also after the lead check above: `status_counts` does not check the actor itself.
     tg = await telegram_service.status_counts(db, now=now)
+    schema = await db_schema_service.status_view(db, actor=me)
     await db.commit()
     return GithubStatusResponse(
         org=view.org,
@@ -157,7 +168,41 @@ async def get_github_status(
             failed_24h=tg.failed_24h,
             linked_users=tg.linked_users,
         ),
+        db_schema=_db_schema_status(schema),
     )
+
+
+def _db_schema_status(view: db_schema_service.DbSchemaStatusView) -> DbSchemaStatus:
+    return DbSchemaStatus(
+        enabled=view.enabled,
+        repo=view.repo,
+        path=view.path,
+        branch=view.branch,
+        page_path=view.page_path,
+        pending=view.pending,
+        requested_at=view.requested_at,
+        checked_at=view.checked_at,
+        outcome=view.outcome,
+        error=view.error,
+        commit_sha=view.commit_sha,
+        commit_at=view.commit_at,
+        ok_at=view.ok_at,
+    )
+
+
+@router.post("/github/schema/resync", response_model=DbSchemaStatus, status_code=202)
+async def resync_db_schema(
+    me: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> DbSchemaStatus:
+    """Lead only (Phase 11, D-16). Ask the worker to check the database schema page now; the
+    worker's next tick runs the check, and `GET /github/status` shows the outcome. This route
+    never calls GitHub. A check already waiting is answered as it is (nothing new is asked). 409
+    `db_schema_off` while `DB_SCHEMA_REPO` is empty; 429 `rate_limited` when nothing is waiting
+    and the last request (a Resync or a push) is under 30 seconds old."""
+    view = await db_schema_service.request_refresh(db, actor=me, now=datetime.now(UTC))
+    await db.commit()
+    return _db_schema_status(view)
 
 
 @router.get("/system/jobs", response_model=list[JobState])

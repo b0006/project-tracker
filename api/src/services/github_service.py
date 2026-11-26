@@ -95,7 +95,7 @@ from ..schemas import (
     QueueCounts,
     WorkerHealth,
 )
-from . import github_parser, ticket_service, user_service
+from . import db_schema_service, github_parser, ticket_service, user_service
 from .authz import Actor, require_lead
 from .event_logger import log_event
 from .github_parser import ActorRef, BranchSnapshot, CiFact, PrSnapshot, ReviewFact
@@ -193,10 +193,13 @@ async def next_pending(
 
 async def process_delivery(db: AsyncSession, row: GithubDelivery, *, now: datetime) -> None:
     """Apply one stored delivery and mark it `done`. Any exception leaves the row to the caller,
-    which rolls back and calls `record_failure`."""
+    which rolls back and calls `record_failure`. A `push` also asks for a DB schema page refresh
+    when it may touch the schema file (`db_schema_service.note_push`, Phase 11): a request bump in
+    this same transaction, no network, a no-op for every other repository and branch."""
+    payload = json.loads(row.payload_json) if row.payload_json else None
     parsed = (
-        github_parser.parse_delivery(row.event, row.action, json.loads(row.payload_json))
-        if row.event in HANDLED_EVENTS and row.payload_json
+        github_parser.parse_delivery(row.event, row.action, payload)
+        if row.event in HANDLED_EVENTS and payload is not None
         else github_parser.ParsedDelivery(kind="ignored")
     )
     if parsed.kind == "ignored":
@@ -205,6 +208,8 @@ async def process_delivery(db: AsyncSession, row: GithubDelivery, *, now: dateti
     else:
         await apply_parsed(db, parsed, delivery_id=row.delivery_id, now=now)
         row.status = "done"
+    if row.event == "push" and isinstance(payload, dict):
+        await db_schema_service.note_push(db, payload, now=now)
     row.processed_at = now
     row.error = None
     await db.flush()
@@ -2549,7 +2554,8 @@ class JobSpec:
     scheduler registry, so this module never imports the worker."""
 
     name: str
-    # "token" | "token_and_hook" | "daily_reminder_enabled" | "meeting_notify_enabled"
+    # "token" | "token_and_hook" | "daily_reminder_enabled" | "meeting_notify_enabled" |
+    # "db_schema_enabled" (Phase 11: `DB_SCHEMA_REPO` set; no token needed)
     needs: str | None = None
 
 
@@ -2564,6 +2570,8 @@ def _off_reason(needs: str | None) -> str | None:
     if needs == "daily_reminder_enabled" and not settings.DAILY_REMINDER_ENABLED:
         return "turned_off"
     if needs == "meeting_notify_enabled" and not settings.MEETING_NOTIFY_ENABLED:
+        return "turned_off"
+    if needs == "db_schema_enabled" and not settings.DB_SCHEMA_REPO:
         return "turned_off"
     return None
 

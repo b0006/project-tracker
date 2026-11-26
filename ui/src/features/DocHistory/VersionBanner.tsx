@@ -34,9 +34,12 @@ export const VersionBanner = ({ page, version }: Props) => {
   const [savePage] = useSaveDocPageMutation()
   const n = version.version
   const when = formatTimestamp(version.created_at)
+  // An authorless version is a repo sync, or the generator's on a generated page (D-10).
   const savedBy = version.author
     ? `Saved by ${version.author.name} on ${when}.`
-    : `Synced from the repo on ${when}.`
+    : page.source === 'generated'
+      ? `Generated from the schema on ${when}.`
+      : `Synced from the repo on ${when}.`
   // Restoring the current version would change nothing (no View on the Current row, but the URL
   // can still name it).
   const canRestore = page.source === 'team' && n !== page.version

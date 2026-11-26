@@ -57,6 +57,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 8: Sub-lead Ticket Assignment** - A lead-set per-user `can_assign` flag lets the FE and BE sub-leads assign and unassign tickets to others, checked once in `ticket_service` for REST and MCP (completed 2026-11-12)
 - [x] **Phase 9: Ticket Dependencies** (completed 2026-11-13)
 - [ ] **Phase 10: Telegram Bot Queries** - Read-only bot commands (ticket card, who does what, the week, stuck, review, daily, meetings, phase, roadmap, ТЗ, search) answered in the bound team chat and in linked teammates' private chats
+- [x] **Phase 11: DB Schema View** (completed 2026-11-15) - Mermaid diagrams rendered in Docs, and a read-only Docs page generated from planktonic's `schema.prisma` (ER diagram + per-model tables), refreshed on push and by the lead
 
 ## Phase Details
 
@@ -762,6 +763,7 @@ Phases 1 → 5 executed in order. After Phase 5, lanes: Lane A 5.1 → 6 (its ow
 | 8. Sub-lead Ticket Assignment | 5/5 | Complete    | 2026-11-12 |
 | 9. Ticket Dependencies | 8/8 | Complete    | 2026-11-13 |
 | 10. Telegram Bot Queries | 6/7 | Executed — UAT deferred (10-07 after Phase 11) | - |
+| 11. DB Schema View | 8/8 | Complete    | 2026-11-15 |
 
 ### Phase 9: Ticket Dependencies
 
@@ -812,3 +814,28 @@ Plans:
 - [x] 10-05-PLAN.md — Wave 3: pacing queue and per-minute limits (D-07, D-18), `setMyCommands` menu, read-only sweep, Monday boundary, failure isolation, log sweep, layering locks
 - [x] 10-06-PLAN.md — Wave 4: ADR 0028 (amends ADR 0023 D-18), ARCHITECTURE flow 31 / rule 36, CLAUDE.md, deploy/README "Telegram" (menu, asking, the entity probe), CHANGELOG, the Settings → Telegram hint; the phase's full local gate
 - [ ] 10-07-PLAN.md — **Deferred by the lead 2026-11-14 until after Phase 11 (10-UAT.md); do not deploy Phase 10 before it passes.** Wave 5 (not autonomous): with the lead's yes, the dev-bot check in a test group and the D-24 entity probe; the fallback neutraliser if it fails
+
+### Phase 11: DB Schema View
+
+**Goal:** As a teammate reviewing the product's database, I want ` ```mermaid ` diagrams to render in the tracker's Docs and a read-only page generated from planktonic's real `schema.prisma` (an ER diagram plus a table per model), so that the team discusses one always-current picture of the schema in the tracker instead of a pasted draft.
+**Depends on:** Phase 10 (stacked branch; no functional dependency)
+**Requirements**: DBV-01, DBV-02, DBV-03, DBV-04, DBV-05, DBV-06
+**Context:** Research 2026-11-13 (session notes `db-schema-view-notes.md`); the lead chose A + B in one phase (2026-11-14), refresh on push + a lead Resync, the draft review as the team page `product/db-schema` (the lead pastes it) and the generated page separate and read-only. planktonic's schema has no models yet (UL-125), so B is built against a fixture and shows an empty state. MCP cap 37 is full: no new tool, `get_doc` covers MCP.
+**Success Criteria** (what must be TRUE):
+
+  1. A ` ```mermaid ` block on any Docs page (repo or team) renders as a diagram in light and dark theme, from a lazily loaded, bundled chunk (no CDN, CSP unchanged or tightened, no `unsafe-eval`), with `securityLevel: 'strict'` and no HTML labels; a block that fails to parse falls back to the plain code block; at 320 px the diagram scrolls inside its own box, never the page.
+  2. A pure Prisma parser turns `schema.prisma` into models, fields (name, type, optional/list, attributes such as `@id`, `@unique`, `@default`, `@relation`), enums and relations; a generator renders one Markdown page: an `erDiagram` of all models and relations plus one table per model and per enum, deterministic for the same input; a schema with no models renders a clear empty state.
+  3. The worker refreshes the generated page when a push to planktonic's default branch touches the schema path, nightly, and when a lead presses Resync; the fetch uses the GitHub contents API with no session open and no network call inside a transaction; an unchanged schema writes nothing; a fetch or parse failure keeps the last good page and is visible to the lead.
+  4. The generated page is read-only in the app (writes refused like repo pages), team-visible, searchable, commentable and readable through MCP `get_doc` / `list_docs`; it shows its source commit and time; no new MCP tool, the cap stays 37.
+  5. ADR, ARCHITECTURE (flow, rule), CLAUDE.md, deploy/README, CHANGELOG updated; OpenAPI + codegen committed if any route changed; full api and ui suites green locally; UAT at 320 px.
+**Plans:** 8/8 plans executed in 4 waves
+
+Plans:
+- [x] 11-01-PLAN.md — Wave 1 (not autonomous: the package legitimacy gate first): mermaid 12.2.0 exactly pinned (`--before=2026-10-31`), `MermaidBlock` + `mermaidLoader` behind `MdPre` for every Markdown mode, strict config, dark mode, loading/error/size fallbacks, 320 px scroll box, real-parser sample, build with no eval and nginx.conf unchanged (tracer: a fence on a Docs page renders)
+- [x] 11-02-PLAN.md — Wave 1: pure `core/prisma_schema` parser and `core/schema_doc` generator (erDiagram + tables, escaping, empty state, size fallback), fixture and goldens, `db-schema-preview --file` (tracer: the CLI previews the fixture)
+- [x] 11-03-PLAN.md — Wave 1: migration 0023 (`doc_pages` rebuild for `source='generated'`, `db_schema_state`), `docs_service.write_generated_page`, read-only on every REST and MCP write path, reserved `generated/` root, MCP labels, visibility sweep (tracer: a member reads the page, a lead's save is 409)
+- [x] 11-04-PLAN.md — Wave 2: token-optional GitHub reads (commits then contents), `DB_SCHEMA_*` settings, `db_schema_service`, the `db_schema_refresh` network job (nightly + requests), failure codes with the last good page kept, the push trigger, `db-schema-refresh [--file]` (tracer: the nightly job writes the page)
+- [x] 11-05-PLAN.md — Wave 2: the generated page in the Docs UI (Generated tag and meta, no edit actions, tree group, `Generator` history), the reserved root in the UI, the goldens parsed by the real mermaid
+- [x] 11-06-PLAN.md — Wave 3: lead-only `POST /github/schema/resync` (202; 409 `db_schema_off`; 429 floor) and the `db_schema` status block, OpenAPI + codegen, the `/github` DB schema line with Resync schema and the jobs copy (tracer: Resync → worker → status)
+- [x] 11-07-PLAN.md — Wave 4: ADR 0029, ARCHITECTURE flow 32 / rule 37, CLAUDE.md, deploy/README, MIGRATIONS, MCP-SETUP, CHANGELOG, .env.example; the phase's full local gate
+- [x] 11-08-PLAN.md — Wave 4: no-network UAT smoke on a temp DB and the runbook; six end-of-phase human checks (320 px, dark, draft page, fallbacks and XSS probes, /github Resync, the optional real planktonic check)

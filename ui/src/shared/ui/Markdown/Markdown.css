@@ -27,3 +27,29 @@
   border-top: 1px solid
     var(--ant-color-border-secondary, rgba(127, 127, 127, 0.25));
 }
+
+/* Mermaid diagrams, every mode (D-06): the SVG keeps its natural width and scrolls inside its own
+   box, so a wide ER diagram never makes the page scroll sideways at 320 px (Pitfall 6). Colours
+   come from mermaid's own light or dark theme. */
+.markdown-body .md-diagram {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 0 0 8px;
+}
+.markdown-body .md-diagram svg {
+  display: block;
+  max-width: none;
+  height: auto;
+}
+.markdown-body .md-diagram-source,
+.markdown-body .md-diagram-fallback {
+  margin: 0 0 8px;
+}
+.markdown-body .md-diagram-source > summary {
+  margin-top: 4px;
+  cursor: pointer;
+}
+.markdown-body .md-diagram-source > pre {
+  margin-top: 8px;
+}

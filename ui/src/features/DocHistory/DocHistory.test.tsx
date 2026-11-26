@@ -201,6 +201,42 @@ describe('DocHistoryDrawer', () => {
     expect(screen.queryByText('This is the first version.')).toBeNull()
   })
 
+  it('credits the generator, not the repo, on a generated page (D-10)', async () => {
+    renderWith(
+      <DocHistoryDrawer
+        page={page({ source: 'generated', path: 'generated/db-schema', author: null })}
+        open
+        onClose={() => {}}
+      />,
+      {
+        [VERSIONS]: () =>
+          json(
+            200,
+            history(
+              [
+                row({ version: 2, author: null, source_ref: 'f00dfacecafe1234', created_at: '2026-11-14T03:10:00Z' }),
+                row({ version: 1, author: null, source_ref: null, created_at: '2026-11-13T03:10:00Z' }),
+              ],
+              2,
+            ),
+          ),
+      },
+    )
+    const rows = await screen.findAllByTestId('doc-version-row')
+    expect(rows).toHaveLength(2)
+    expect(within(rows[0]).getByText('Generator')).toBeInTheDocument()
+    expect(within(rows[0]).getByText('f00dfac')).toBeInTheDocument()
+    expect(within(rows[0]).getByText('Generated from the schema')).toBeInTheDocument()
+    // A local generation (the dev CLI) has no commit: the label alone.
+    expect(within(rows[1]).getByText('Generator')).toBeInTheDocument()
+    expect(within(rows[1]).getByText('Generated from the schema')).toBeInTheDocument()
+    for (const r of rows) {
+      expect(within(r).queryByText('Repo')).toBeNull()
+      expect(within(r).queryByText('Synced from the repo')).toBeNull()
+      expect(within(r).queryByText('No note')).toBeNull()
+    }
+  })
+
   it('titles the drawer History with the page title under it', async () => {
     renderWith(<DocHistoryDrawer page={page()} open onClose={() => {}} />, {
       [VERSIONS]: () => json(200, history([row({ version: 3 })])),
@@ -288,6 +324,21 @@ describe('VersionBanner', () => {
       screen.getByText(`Synced from the repo on ${formatTimestamp('2026-11-01T10:00:00Z')}.`),
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Back to the current version' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Restore this version' })).toBeNull()
+  })
+
+  it('on a generated page says it was generated and offers no Restore', () => {
+    renderWith(
+      <VersionBanner
+        page={page({ source: 'generated', path: 'generated/db-schema', author: null })}
+        version={version({ author: null, source: 'generated', source_ref: 'f00dfacecafe1234' })}
+      />,
+      {},
+    )
+    expect(
+      screen.getByText(`Generated from the schema on ${formatTimestamp('2026-11-01T10:00:00Z')}.`),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Synced from the repo/)).toBeNull()
     expect(screen.queryByRole('button', { name: 'Restore this version' })).toBeNull()
   })
 

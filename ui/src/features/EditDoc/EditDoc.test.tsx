@@ -194,7 +194,11 @@ describe('docForm', () => {
     expect(validateDocForm({ ...base, path: 'a/b/c/d/e' }, 'create').path).toMatch(/up to 4 parts/)
     expect(validateDocForm({ ...base, path: 'product/' }, 'create').path).toMatch(/up to 4 parts/)
     expect(validateDocForm({ ...base, path: 'tracker/x' }, 'create').path).toBe(
-      'conventions/, tracker/ and guides/ are kept for the repo docs. Pick another path, like product/…',
+      'conventions/, tracker/, guides/ and generated/ are kept for the repo and generated docs. Pick another path, like product/…',
+    )
+    // The generated root is reserved too (D-12), with the same message naming it.
+    expect(validateDocForm({ ...base, path: 'generated/notes' }, 'create').path).toBe(
+      'conventions/, tracker/, guides/ and generated/ are kept for the repo and generated docs. Pick another path, like product/…',
     )
     // Edit never checks the (read-only) path.
     expect(validateDocForm({ ...base, path: 'tracker/x' }, 'edit')).toEqual({})
@@ -557,13 +561,18 @@ describe('DocEditor edit', () => {
     expect((writes()[1].body as { revision: number }).revision).toBe(5)
   })
 
-  it('doc_read_only shows the repo alert and only Back to page', async () => {
-    routes[SAVE] = () => json(409, { detail: 'repo', code: 'doc_read_only' })
+  it.each([
+    ['a repo page', 'repo'],
+    ['a generated page', 'generated'],
+  ])('doc_read_only on %s shows the read-only alert and only Back to page', async (_what, detail) => {
+    // One copy for both sources (review IN-06): it never sends a generated page's reader to a
+    // pull request, and the server's detail is not shown.
+    routes[SAVE] = () => json(409, { detail, code: 'doc_read_only' })
     const { onCancel } = renderEditor({ mode: 'edit', page: docPage() })
     fireEvent.change(content(), { target: { value: 'Changed' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save page' }))
     expect(
-      await screen.findByText('This page is maintained in the repo. Change it with a pull request.'),
+      await screen.findByText('This page is read-only here: it is maintained in a repository.'),
     ).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Save page' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Stop editing' })).toBeNull()
@@ -738,7 +747,7 @@ describe('ArchiveMenu', () => {
     const dialog = await openArchiveConfirm()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Archive page' }))
     expect(
-      await screen.findByText('This page is maintained in the repo. Change it with a pull request.'),
+      await screen.findByText('This page is read-only here: it is maintained in a repository.'),
     ).toBeInTheDocument()
   })
 })

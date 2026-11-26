@@ -316,3 +316,43 @@ def test_a_push_outside_the_org_is_ignored():
     assert github_service.inbox_row(event="push", delivery_id="y", raw=raw, org=ORG)["status"] == (
         "ignored"
     )
+
+
+# ── push_touches: does a push change the DB schema file (Phase 11, D-02) ─────────────────────
+
+SCHEMA = "apps/api/prisma/schema.prisma"
+
+
+def _commit(*, modified=(), added=(), removed=()) -> dict:
+    return {"id": "x", "modified": list(modified), "added": list(added), "removed": list(removed)}
+
+
+def _push(commits, **extra) -> dict:
+    return {"ref": "refs/heads/main", "commits": commits, **extra}
+
+
+@pytest.mark.parametrize(
+    ("payload", "expected"),
+    [
+        pytest.param(_push([_commit(modified=[SCHEMA])]), "yes", id="modified"),
+        pytest.param(_push([_commit(added=[SCHEMA])]), "yes", id="added"),
+        pytest.param(_push([_commit(), _commit(removed=[SCHEMA])]), "yes", id="removed-later"),
+        pytest.param(_push([_commit(modified=["README.md"])]), "no", id="other-paths"),
+        pytest.param(_push([_commit(modified=[SCHEMA])], deleted=True), "no", id="deleted"),
+        pytest.param(_push([_commit(modified=["a"])], forced=True), "unknown", id="forced"),
+        pytest.param({"ref": "refs/heads/main"}, "unknown", id="no-commits"),
+        pytest.param(_push("not a list"), "unknown", id="commits-not-a-list"),
+        pytest.param(_push([]), "unknown", id="empty"),
+        pytest.param(_push([_commit()] * 2048), "unknown", id="2048-commits"),
+        pytest.param(_push([{"id": "x", "added": [], "removed": []}]), "unknown", id="no-modified"),
+        pytest.param(_push(["not a commit"]), "unknown", id="not-a-commit"),
+    ],
+)
+def test_push_touches(payload: dict, expected: str):
+    assert github_parser.push_touches(payload, path=SCHEMA) == expected
+
+
+def test_push_touches_on_the_real_squash_fixture_is_unknown():
+    """Real deliveries of this kind carry no file lists in the fixture: `unknown`, a refresh."""
+    payload = load_fixture("push_default_branch_squash")["payload"]
+    assert github_parser.push_touches(payload, path=SCHEMA) == "unknown"
