@@ -179,7 +179,9 @@ async def _inflight_outcome(db: AsyncSession, dedupe_key: str, *, now: datetime)
     ).one_or_none()
     if row is None or row.status == "sent":
         return "sent"
-    if row.status in _UNSETTLED and (row.expires_at is None or row.expires_at > now):
+    # `queue_publication` always sets `expires_at`; a row without one (a hand edit) is treated
+    # as past it rather than holding the subscription forever.
+    if row.status in _UNSETTLED and row.expires_at is not None and row.expires_at > now:
         return "held"
     return "dropped"  # failed, skipped, or a pending row past its expiry
 

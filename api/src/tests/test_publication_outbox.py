@@ -75,7 +75,8 @@ async def _publish(
             body_html=body,
             dedupe_key=key or f"p:{item.subscription.id}:{uuid.uuid4().hex}",
             now=now,
-            expires_at=expires_at,
+            # The DM rules under test, not the expiry: a day unless the test names one.
+            expires_at=expires_at or now + timedelta(days=1),
         )
         await db.commit()
         return written
@@ -213,7 +214,7 @@ async def test_queue_publication_refuses_a_chat_destination(linked_lead, kind):
                 body_html=BODY,
                 dedupe_key=f"p:{sub_id}:x",
                 now=T,
-                expires_at=None,
+                expires_at=T + timedelta(days=1),
             )
         await db.commit()
     assert await outbound_rows() == []
@@ -233,7 +234,7 @@ async def test_queue_publication_refuses_an_unknown_topic(linked_lead):
                 body_html=BODY,
                 dedupe_key=f"p:{sub.id}:x",
                 now=T,
-                expires_at=None,
+                expires_at=T + timedelta(days=1),
             )
         await db.commit()
     assert await outbound_rows() == []

@@ -958,13 +958,14 @@ async def queue_publication(
     body_html: str,
     dedupe_key: str,
     now: datetime,
-    expires_at: datetime | None,
+    expires_at: datetime,
 ) -> bool:
     """Queue one publication of `subscription`'s topic to `destination`; the only way a
     publication enters the outbox. For a `user_dm` destination: one `dm` row for its user with
     `destination_id`, `topic`, no notification, due at `dm_not_before` (the interval and the
-    quiet hours) and never sent at or after `expires_at`. Insert-or-ignore on `dedupe_key`, so
-    the same key twice writes one row. True when a row was written.
+    quiet hours) and never sent at or after `expires_at` (required: every publication has one, so
+    none can wait forever). Insert-or-ignore on `dedupe_key`, so the same key twice writes one
+    row. True when a row was written.
 
     Raises ValueError, writing nothing, for a topic outside `publication_service.TOPICS`, a
     destination kind the topic may not reach, a destination that is not the subscription's, or
