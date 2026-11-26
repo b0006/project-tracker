@@ -684,6 +684,8 @@ _PIPE_INPUTS = {
     "RESEND_API_KEY": "re_test_only_value",
     "TELEGRAM_BOT_TOKEN": FAKE_TG_TOKEN,
 }
+# Recipes that write a fixed value instead of a piped secret (Phase 12: the PR digest's switch).
+_FIXED_VALUES = {"PR_DIGEST_ENABLED": "false"}
 
 
 def _pipe_recipes() -> list[tuple[str, str, str | None]]:
@@ -718,9 +720,15 @@ def _run_pipe(tmp_path: Path, remote: str, stdin: str | None, *, release: str, e
     return r, env_file, calls
 
 
-def test_the_runbook_has_the_four_pipe_recipes():
+def test_the_runbook_has_the_five_pipe_recipes():
     keys = sorted(k for k, _, _ in _pipe_recipes())
-    assert keys == ["GITHUB_TOKEN", "RESEND_API_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_BOT_TOKEN"]
+    assert keys == [
+        "GITHUB_TOKEN",
+        "PR_DIGEST_ENABLED",
+        "RESEND_API_KEY",
+        "TELEGRAM_BOT_TOKEN",
+        "TELEGRAM_BOT_TOKEN",
+    ]
 
 
 @needs_tools
@@ -753,7 +761,8 @@ def test_a_pipe_recipe_replaces_the_line_and_recreates_with_the_release(tmp_path
     lines = env_file.read_text(encoding="utf-8").splitlines()
     assert f"{key}=old_value" not in lines
     assert lines[:2] == ["JWT_SECRET=x", "GITHUB_ORG=o"]
-    assert lines[2:] == ([f"{key}={stdin}"] if stdin else [])
+    value = stdin or _FIXED_VALUES.get(key)
+    assert lines[2:] == ([f"{key}={value}"] if value else [])
     assert any("up -d --no-build --force-recreate api worker" in c for c in calls), calls
     assert any(c.endswith("restart ui") for c in calls), calls
     assert all(c.startswith("RELEASE=20261109-120000-abc1234 ") for c in calls), calls
@@ -763,7 +772,7 @@ def test_a_pipe_recipe_replaces_the_line_and_recreates_with_the_release(tmp_path
 @needs_tools
 @pytest.mark.parametrize(
     "case",
-    [c for c in _pipe_recipes() if c[2]],
+    [c for c in _pipe_recipes() if c[2] or c[0] in _FIXED_VALUES],
     ids=lambda c: c[0],
 )
 def test_a_pipe_recipe_never_glues_the_key_onto_a_last_line_without_a_newline(tmp_path: Path, case):
@@ -779,18 +788,18 @@ def test_a_pipe_recipe_never_glues_the_key_onto_a_last_line_without_a_newline(tm
     assert env_file.read_text(encoding="utf-8").splitlines() == [
         "JWT_SECRET=x",
         "GITHUB_HOOK_ID=708979257",
-        f"{key}={stdin}",
+        f"{key}={stdin or _FIXED_VALUES[key]}",
     ]
 
 
 def test_every_pipe_recipe_guards_the_final_newline_before_it_appends():
     appends = 0
     for key, remote, _stdin in _pipe_recipes():
-        for m in re.finditer(r'printf "\w+=%s\\n" "\$t" >> "\$f"', remote):
+        for m in re.finditer(r'printf "\w+=(?:%s\\n" "\$t"|\w+\\n") >> "\$f"', remote):
             appends += 1
             guard = '[ -z "$(tail -c 1 "$f")" ] || printf "\\n" >> "$f"; '
             assert remote[: m.start()].endswith(guard), (key, remote)
-    assert appends == 3, appends
+    assert appends == 4, appends
 
 
 def _telegram_pipe() -> str:
