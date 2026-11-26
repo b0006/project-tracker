@@ -119,6 +119,7 @@ class Job:
             "daily_reminder_enabled",
             "meeting_notify_enabled",
             "db_schema_enabled",
+            "pr_digest_enabled",
         ]
         | None
     ) = None
@@ -233,6 +234,11 @@ async def _run_pr_digest(db: AsyncSession, *, period_key: str, now: datetime) ->
     if period_key != pr_digest_service.hour_key(now):
         return
     await jobs.pr_digest(db, now=now)
+
+
+def _pr_digest_on(_client: Any) -> bool:
+    """The one runtime check of `PR_DIGEST_ENABLED` (`run_due` skips the job when it is off)."""
+    return settings.PR_DIGEST_ENABLED
 
 
 def _has_client(client: Any) -> bool:
@@ -373,7 +379,13 @@ JOBS: dict[str, Job] = {
     ),
     # Phase 12, hourly, listed last.
     "pr_digest": Job(
-        name="pr_digest", kind="db", run=_run_pr_digest, periods=_hour_keys, quiet=True
+        name="pr_digest",
+        kind="db",
+        run=_run_pr_digest,
+        periods=_hour_keys,
+        enabled=_pr_digest_on,
+        needs="pr_digest_enabled",
+        quiet=True,
     ),
 }
 

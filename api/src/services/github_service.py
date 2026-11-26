@@ -2665,7 +2665,8 @@ class JobSpec:
 
     name: str
     # "token" | "token_and_hook" | "daily_reminder_enabled" | "meeting_notify_enabled" |
-    # "db_schema_enabled" (Phase 11: `DB_SCHEMA_REPO` set; no token needed)
+    # "db_schema_enabled" (Phase 11: `DB_SCHEMA_REPO` set; no token needed) |
+    # "pr_digest_enabled" (Phase 12: `PR_DIGEST_ENABLED`)
     needs: str | None = None
 
 
@@ -2682,6 +2683,8 @@ def _off_reason(needs: str | None) -> str | None:
     if needs == "meeting_notify_enabled" and not settings.MEETING_NOTIFY_ENABLED:
         return "turned_off"
     if needs == "db_schema_enabled" and not settings.DB_SCHEMA_REPO:
+        return "turned_off"
+    if needs == "pr_digest_enabled" and not settings.PR_DIGEST_ENABLED:
         return "turned_off"
     return None
 
