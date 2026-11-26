@@ -3,14 +3,14 @@ gsd_state_version: "1.0"
 current_phase: 12
 current_phase_name: PR Digest
 status: executing
-stopped_at: Completed 12-02-PLAN.md
-last_updated: "2026-11-26T00:56:03.409Z"
-state_head: 5b652c51a66e1121fe41b1edf4429bf4467e4016
+stopped_at: Completed 12-03-PLAN.md
+last_updated: "2026-11-26T01:08:53.908Z"
+state_head: bc5066c02cfe991a9273566f829dfdefd26f30b8
 progress:
   total_phases: 16
   completed_phases: 14
   total_plans: 191
-  completed_plans: 185
+  completed_plans: 186
   percent: 88
 last_activity: 2026-11-10
 last_activity_desc: Phase 7 (Meeting Calendar and Time Zones) complete — deployed in release 20261110-114314-6c1afadd and verified (production public checks + signed-in walk-through on a local copy of the same commit)
@@ -203,6 +203,7 @@ Decided 2026-11-08 (lead): phases 5.1–5.4 inserted (5.1 = sign-in and registra
 | Phase 11 P08 | 10 min | 2 tasks | 2 files |
 | Phase 12 P01 | 8min | 2 tasks | 7 files |
 | Phase 12 P02 | 15min | 3 tasks | 14 files |
+| Phase 12 P03 | 10min | 3 tasks | 3 files |
 
 ## Accumulated Context
 
@@ -441,6 +442,7 @@ Recent decisions affecting current work:
 - [Phase 12]: 12-01: telegram_destinations stores a chat id only on a channel row (ck_telegram_destinations_chat); user DM and team chat ids stay in users / telegram_state and are read at claim time
 - [Phase 12]: 12-01: a user_dm publication is a dm outbox row with destination_id and topic; kind pub is reserved for chat destinations and no code writes it yet
 - [Phase 12]: 12-02: a user_dm publication is a dm outbox row with destination_id and topic, claimed alone; subscriptions baselined at the current store
+- [Phase 12]: 12-03: record_pr_snapshot writes nothing (updated_at included) when a snapshot changes no field; record_pr_review keeps the newest review per reviewer for every org PR
 
 ### Pending Todos
 
@@ -465,6 +467,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-26T00:56:01.562Z
-Stopped at: Completed 12-02-PLAN.md
+Last session: 2026-11-26T01:08:52.193Z
+Stopped at: Completed 12-03-PLAN.md
 Resume file: None
