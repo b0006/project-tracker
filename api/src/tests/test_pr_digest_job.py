@@ -37,6 +37,7 @@ from .pr_digest_helpers import (  # noqa: F401  (pr_digest_worker is a fixture)
     pr_digest_worker,
     seed_state,
     send_messages,
+    set_review_state,
     set_role,
     store_pr,
     stored_prs,
@@ -794,3 +795,47 @@ async def test_a_stale_open_pr_leaves_the_waiting_list(lead, member, monkeypatch
     inflight = (await subscription_of(lead)).state_json["inflight"]
     assert inflight["waiting"] == [newer]
     assert "Change 103" not in again.body_html
+
+
+async def test_a_pr_that_leaves_waiting_and_comes_back_triggers_a_digest(lead, member, monkeypatch):
+    # Review IN-03 (D-03: "a PR that entered Waiting since then").
+    await _setup(lead, member, monkeypatch)
+    await _run(msk(11, 12, 0, 30))
+    pr = await _pr(106, at=msk(11, 12, 10))
+    await _run(msk(11, 13, 0, 30))
+    (row,) = await _topic_rows()
+    async with SessionLocal() as db:
+        await db.execute(
+            update(OutboundTelegram).where(OutboundTelegram.id == row.id).values(status="sent")
+        )
+        await db.commit()
+    await _run(msk(11, 14, 0, 30))
+    assert (await subscription_of(lead)).state_json["committed"]["waiting"] == [pr]
+
+    await set_review_state(REPO, 106, "approved")
+    await _run(msk(11, 15, 0, 30))
+    state = (await subscription_of(lead)).state_json
+    assert state["committed"] == {"seq": pr, "waiting": []}
+    assert len(await _topic_rows()) == 1
+
+    await set_review_state(REPO, 106, "review_required")  # the approval was dismissed
+    await _run(msk(11, 16, 0, 30))
+    rows = await _topic_rows()
+    assert len(rows) == 2 and rows[-1].status == "pending"
+    assert (await subscription_of(lead)).state_json["inflight"]["waiting"] == [pr]
+
+
+async def test_a_nothing_new_run_never_adds_to_the_committed_waiting_set(lead, member, monkeypatch):
+    await _setup(lead, member, monkeypatch)
+    await _run(msk(11, 12, 0, 30))
+    sub = await subscription_of(lead)
+    async with SessionLocal() as db:
+        await db.execute(
+            update(TelegramSubscription)
+            .where(TelegramSubscription.id == sub.id)
+            .values(state_json={**sub.state_json, "committed": {"seq": 0, "waiting": [999]}})
+        )
+        await db.commit()
+    await _run(msk(11, 13, 0, 30))
+    assert (await subscription_of(lead)).state_json["committed"] == {"seq": 0, "waiting": []}
+    assert await _topic_rows() == []

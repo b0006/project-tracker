@@ -33,7 +33,10 @@ The rules of one run, per subscription, in order (D-03, D-05 revised, D-06, D-17
 3. **Only to someone who can read it.** A lead who cannot get DMs now (Telegram off, unlinked,
    DMs off) gets no row; the committed state moves to the current one (the highest stored id,
    the PRs waiting now), so linking later replays nothing (D-16).
-4. **Only when something is new.** Nothing is queued when the selection has no trigger.
+4. **Only when something is new.** Nothing is queued when the selection has no trigger. Such
+   a run drops from `committed.waiting` the PRs that no longer wait, so a PR that leaves
+   Waiting and comes back between two digests triggers one (review IN-03; checked hourly, so
+   a PR that leaves and comes back within the same hour does not).
 5. **Counts only in the log.** Each run writes one line, `pr digest: queued N, nothing new N,
    held N, not deliverable N, disabled N, errors N` (INFO when something was queued, turned off
    or raised, else DEBUG), and never a title, login, repo, PR number, chat id or user id (D-08).
@@ -271,6 +274,15 @@ async def _run_one(
         since=since,
     )
     if not selection.trigger:
+        # A PR that left Waiting since the last digest (approved, back to draft, closed) leaves
+        # `committed.waiting` too, so if it comes back (a dismissal, ready again) the next run
+        # sees it as having entered Waiting and sends a digest (review IN-03, D-03). The set
+        # only shrinks here: nothing that waits now is ever marked as seen without a digest.
+        still = sorted(set(committed["waiting"]) & set(selection.waiting_ids))
+        if still != committed["waiting"]:
+            committed = {**committed, "waiting": still}
+            state = {**state, "committed": committed, "inflight": None}
+            await publication_service.record_state(db, sub, state, now=now, queued=False)
         return "nothing_new"
     body = pr_digest_format.render(
         selection, org=settings.GITHUB_ORG, now=now, budget=settings.TELEGRAM_TEXT_BUDGET
