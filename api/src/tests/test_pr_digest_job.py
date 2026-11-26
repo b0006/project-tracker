@@ -553,7 +553,10 @@ async def test_each_run_logs_one_counts_only_line(
     assert record.getMessage() == (
         "pr digest: queued 1, nothing new 1, held 1, not deliverable 0, disabled 0"
     )
-    assert all(type(a) is int for a in record.args)
+    # Once an earlier test has run the worker's configure_logging, its TokenRedactingFilter on the
+    # root handlers folds the args into the message (args None); the exact message above pins
+    # the counts either way.
+    assert record.args is None or all(type(a) is int for a in record.args)
 
     await set_role(third, "member")
     seen += caplog.records
