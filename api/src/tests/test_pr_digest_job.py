@@ -7,14 +7,17 @@ Every Telegram call goes through the fake Bot API; time is passed explicitly (`p
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import func, select
 
+from src.core.config import settings
 from src.core.db import SessionLocal
 from src.integrations.telegram_format import esc
-from src.models import TicketGitLink
+from src.models import ScheduledRun, TicketGitLink
+from src.services import pr_digest_service
+from src.worker import scheduler
 
 from .pr_digest_helpers import (  # noqa: F401  (pr_digest_worker is a fixture)
     LEAD_CHAT,
@@ -22,6 +25,7 @@ from .pr_digest_helpers import (  # noqa: F401  (pr_digest_worker is a fixture)
     REPO,
     TOPIC,
     deliver,
+    destinations,
     enable_telegram,
     link,
     msk,
@@ -119,3 +123,46 @@ async def test_a_hostile_title_reaches_the_dm_escaped(client, lead, member, monk
     assert "Fix &lt;script&gt; &amp;" in text
     assert "<script>" not in text
     assert send_messages(api, MEMBER_CHAT) == []
+
+
+# ── The switch and the period (Task 2) ────────────────────────────────────────
+
+
+async def test_with_the_switch_off_the_job_writes_nothing(client, lead, member, monkeypatch):
+    api = await _setup(lead, member, monkeypatch)
+    monkeypatch.setattr(settings, "PR_DIGEST_ENABLED", False)
+    assert (await tick(api, now=msk(11, 12, 0, 30))).ok is True
+    async with SessionLocal() as db:
+        runs = (
+            await db.execute(
+                select(func.count())
+                .select_from(ScheduledRun)
+                .where(ScheduledRun.job == "pr_digest")
+            )
+        ).scalar_one()
+    assert runs == 0
+    assert await destinations() == []
+    assert await subscription_of(lead) is None
+    assert await outbound_rows() == []
+
+
+def test_the_period_is_the_team_hour():
+    assert pr_digest_service.hour_key(datetime(2026, 11, 11, 9, 0, 30, tzinfo=UTC)) == (
+        "h:2026-11-11T12"
+    )
+
+
+async def test_a_stale_period_does_nothing(lead, member, monkeypatch):
+    enable_telegram(monkeypatch)
+    await link(lead, LEAD_CHAT)
+    now = msk(11, 13, 0, 30)
+    stale = pr_digest_service.hour_key(now - timedelta(hours=1))
+    async with SessionLocal() as db:
+        await scheduler._run_pr_digest(db, period_key=stale, now=now)
+        await db.commit()
+    assert await subscription_of(lead) is None
+    assert await outbound_rows() == []
+    async with SessionLocal() as db:
+        await scheduler._run_pr_digest(db, period_key=pr_digest_service.hour_key(now), now=now)
+        await db.commit()
+    assert await subscription_of(lead) is not None
