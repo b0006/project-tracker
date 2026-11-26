@@ -177,6 +177,11 @@ async def _inflight_outcome(db: AsyncSession, dedupe_key: str, *, now: datetime)
             )
         )
     ).one_or_none()
+    # No row: the outbox prune removed it, which happens only when the job did not run for
+    # `OUTBOX_RETENTION` (7 days, `PR_DIGEST_ENABLED=false`). A row queued just before the pause
+    # was most likely sent within its hour, so it counts as sent: the rarer failed one loses its
+    # New PRs (its waiting PRs still show while they wait) rather than every sent one coming
+    # twice (review IN-04, accepted).
     if row is None or row.status == "sent":
         return "sent"
     # `queue_publication` always sets `expires_at`; a row without one (a hand edit) is treated
@@ -271,7 +276,7 @@ async def _run_one(
         selection, org=settings.GITHUB_ORG, now=now, budget=settings.TELEGRAM_TEXT_BUDGET
     )
     dedupe_key = f"p:{sub.id}:{key}"
-    await telegram_outbox_service.queue_publication(
+    queued = await telegram_outbox_service.queue_publication(
         db,
         subscription=sub,
         destination=item.destination,
@@ -280,6 +285,10 @@ async def _run_one(
         now=now,
         expires_at=now + DIGEST_EXPIRY,
     )
+    if not queued:
+        # This hour's key is already taken (review IN-04; not reachable while each period runs
+        # once): nothing was written, so the state is left as it is and the next hour tries.
+        return "held"
     state = {
         **state,
         "committed": committed,

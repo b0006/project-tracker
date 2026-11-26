@@ -342,6 +342,34 @@ async def test_a_next_hour_run_a_few_seconds_early_still_sends(lead, member, mon
     assert (await subscription_of(lead)).state_json["inflight"]["seq"] == first
 
 
+async def test_a_taken_dedupe_key_records_no_inflight(lead, member, monkeypatch):
+    # Review IN-04: `queue_publication` wrote nothing, so the state must not point at a row
+    # that is not this digest.
+    await _setup(lead, member, monkeypatch)
+    await _run(msk(11, 12, 0, 30))
+    sub = await subscription_of(lead)
+    before = sub.state_json
+    await _pr(105, at=msk(11, 12, 10))
+    async with SessionLocal() as db:
+        db.add(
+            OutboundTelegram(
+                kind="dm",
+                user_id=lead.id,
+                destination_id=sub.destination_id,
+                topic=TOPIC,
+                dedupe_key=f"p:{sub.id}:h:2026-11-11T13",
+                status="sent",
+                created_at=msk(11, 13),
+                not_before=msk(11, 13),
+                expires_at=msk(11, 13, 55),
+            )
+        )
+        await db.commit()
+    await _run(msk(11, 13, 0, 30))
+    assert len(await _topic_rows()) == 1
+    assert (await subscription_of(lead)).state_json == before
+
+
 async def test_a_sent_digest_the_prune_removed_counts_as_sent(lead, member, monkeypatch):
     first, row = await _queued_once(lead, member, monkeypatch)
     async with SessionLocal() as db:
