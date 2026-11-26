@@ -869,6 +869,80 @@ def test_the_no_chat_publication_rule_sees_the_user_dm_writer():
     assert _chat_publications(ast.parse(source.replace('kind="user_dm"', 'kind="channel"')))
 
 
+# Rule 38 (security audit flag 1): only `telegram_outbox_service.queue_publication` queues a
+# publication, so its topic, kind and destination checks can never be bypassed. A publication row
+# is an outbox row that carries a `topic` or a `destination_id` (anything but the constant None).
+
+PUBLICATION_QUEUE = SRC / "services" / "telegram_outbox_service.py"
+_OUTBOX_NAMES = ("OutboundTelegram", "outbound_telegram")
+
+
+def _publication_rows(tree: ast.AST) -> list[int]:
+    lines: list[int] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        f = node.func
+        name = f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else None
+        receiver = f.value if isinstance(f, ast.Attribute) else None
+        outbox = name == "OutboundTelegram" or (
+            name == "values" and receiver is not None and _mentions(receiver, _OUTBOX_NAMES)
+        )
+        if not outbox:
+            continue
+        for k in node.keywords:
+            if k.arg in ("topic", "destination_id") and not _is_constant_none(k.value):
+                lines.append(node.lineno)
+    return sorted(set(lines))
+
+
+def _is_constant_none(node: ast.expr) -> bool:
+    return isinstance(node, ast.Constant) and node.value is None
+
+
+_PUBLICATION_ROW_FORMS = {
+    "row": "db.add(OutboundTelegram(kind='dm', user_id=1, topic='pr_digest'))",
+    "row-destination": "db.add(models.OutboundTelegram(kind='dm', destination_id=d))",
+    "insert": "await db.execute(sqlite_insert(OutboundTelegram).values(kind='dm', topic=t))",
+    "update": "await db.execute(update(OutboundTelegram).values(destination_id=3))",
+}
+
+
+@pytest.mark.parametrize("source", _PUBLICATION_ROW_FORMS.values(), ids=_PUBLICATION_ROW_FORMS)
+def test_the_publication_queue_rule_catches_every_form(source: str):
+    assert _publication_rows(ast.parse(source)), source
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "db.add(OutboundTelegram(kind='dm', user_id=1))",
+        "await db.execute(update(OutboundTelegram).values(destination_id=None))",
+        "await db.execute(select(OutboundTelegram).where(OutboundTelegram.topic == 'pr_digest'))",
+        "await db.execute(sqlite_insert(TelegramSubscription).values(topic=t, destination_id=d))",
+        "await telegram_outbox_service.queue_publication(db, subscription=s, body=b, now=now)",
+    ],
+    ids=["dm-row", "set-null", "read", "subscription", "call"],
+)
+def test_the_publication_queue_rule_lets_dms_reads_and_calls_pass(source: str):
+    assert not _publication_rows(ast.parse(source)), source
+
+
+@pytest.mark.parametrize("path", APP_FILES, ids=_rel)
+def test_only_the_outbox_service_queues_a_publication(path: Path):
+    """CLAUDE.md rule 38: a publication (an outbox row with a topic or a destination) is queued
+    only by `telegram_outbox_service.queue_publication`."""
+    if path == PUBLICATION_QUEUE:
+        return
+    bad = _publication_rows(ast.parse(path.read_text(encoding="utf-8")))
+    assert not bad, f"{_rel(path)} writes an outbox row with a topic or destination at {bad}"
+
+
+def test_the_publication_queue_rule_sees_the_writer():
+    tree = ast.parse(PUBLICATION_QUEUE.read_text(encoding="utf-8"))
+    assert _publication_rows(tree), "queue_publication no longer writes a topic row"
+
+
 def _named_app_modules(name: str) -> set[tuple[str, ...]]:
     """`_app_and_stdlib`'s app modules without the bare package of a `from ..pkg import x`
     (its `x` is listed on its own)."""
