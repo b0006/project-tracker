@@ -13,6 +13,10 @@ no Telegram call and stores no chat id for a `user_dm` destination (the chat is 
 user at claim time, like every DM). A publication enters the outbox only through
 `telegram_outbox_service.queue_publication`. A future channel adds a bind flow, rows and code,
 never a schema change.
+
+Telegram code never writes subscriptions (D-16): unlinking, `/stop`, a 403 or DMs off keep the
+row as it is, and the topic's job moves its state on while the user cannot receive (so linking
+later replays nothing). The outbox's claim only reads them (`_stale_publications`).
 """
 
 from __future__ import annotations
@@ -31,6 +35,10 @@ from ..models import TelegramDestination, TelegramSubscription, User
 # Topic -> the destination kinds it may reach. Only `user_dm` has a sender in this phase.
 TOPICS: dict[str, frozenset[str]] = {"pr_digest": frozenset({"user_dm"})}
 
+# `state_json.off`: why the sync turned a subscription off. Only a subscription with this marker
+# is turned on again by the sync; one disabled any other way stays off (D-13).
+NOT_ELIGIBLE = "not_eligible"
+
 
 @dataclass(frozen=True)
 class Subscribed:
@@ -39,6 +47,15 @@ class Subscribed:
     subscription: TelegramSubscription
     destination: TelegramDestination
     user: User
+
+
+@dataclass(frozen=True)
+class Synced:
+    """The sync's answer: the enabled subscriptions of the eligible users, and how many
+    subscriptions it turned off in this run."""
+
+    subscribed: list[Subscribed]
+    disabled: int
 
 
 async def ensure_user_dm(db: AsyncSession, *, user_id: int, now: datetime) -> TelegramDestination:
@@ -66,18 +83,30 @@ async def sync_user_subscriptions(
     user_ids: Sequence[int],
     baseline: Callable[[User], Awaitable[dict[str, Any]]],
     now: datetime,
-) -> list[Subscribed]:
-    """The enabled `topic` subscriptions of `user_ids`' DMs, in user id order. A missing
-    destination or subscription is created; a new subscription starts from `await
-    baseline(user)` (the current state: nothing old is ever sent, D-17). An existing
-    subscription is never re-enabled here (`enabled` is left for a later control, D-13). Only
-    flushes."""
+) -> Synced:
+    """Make the `topic` subscriptions of user DMs match `user_ids`, the users eligible now
+    (D-01, D-13, D-16). Only flushes.
+
+    - For each eligible user, a missing destination or subscription is created; a new
+      subscription starts from `await baseline(user)` (the current state: nothing old is ever
+      sent, D-17).
+    - An enabled subscription of a user no longer in `user_ids` (demoted, deactivated) is turned
+      off: `enabled` false, `state_json.off` `NOT_ELIGIBLE`, no in-flight digest. Its waiting
+      outbox row is skipped at claim (`telegram_outbox_service._stale_publications`).
+    - A subscription turned off that way is turned on again when its user is eligible again,
+      with a fresh baseline, so nothing from the time in between is sent. One disabled without
+      the marker (a later control) is never turned on here.
+
+    Returns the enabled subscriptions of `user_ids` in user id order and the number turned off.
+    """
     if topic not in TOPICS or "user_dm" not in TOPICS[topic]:
         raise ValueError(f"unknown topic for user DMs: {topic!r}")
-    if not user_ids:
-        return []
+    eligible = sorted({int(i) for i in user_ids})
+    disabled = await _disable_others(db, topic=topic, user_ids=eligible, now=now)
+    if not eligible:
+        return Synced(subscribed=[], disabled=disabled)
     users = (
-        (await db.execute(select(User).where(User.id.in_(list(user_ids))).order_by(User.id)))
+        (await db.execute(select(User).where(User.id.in_(eligible)).order_by(User.id)))
         .scalars()
         .all()
     )
@@ -103,9 +132,47 @@ async def sync_user_subscriptions(
             )
             db.add(sub)
             await db.flush()
+        elif not sub.enabled and (sub.state_json or {}).get("off") == NOT_ELIGIBLE:
+            sub.enabled = True
+            sub.state_json = await baseline(user)
+            sub.updated_at = now
+            await db.flush()
         if sub.enabled:
             out.append(Subscribed(subscription=sub, destination=destination, user=user))
-    return out
+    return Synced(subscribed=out, disabled=disabled)
+
+
+async def _disable_others(
+    db: AsyncSession, *, topic: str, user_ids: list[int], now: datetime
+) -> int:
+    """Turn off the enabled `topic` subscriptions of DMs whose user is not in `user_ids`."""
+    stale = (
+        (
+            await db.execute(
+                select(TelegramSubscription)
+                .join(
+                    TelegramDestination,
+                    TelegramDestination.id == TelegramSubscription.destination_id,
+                )
+                .where(
+                    TelegramDestination.kind == "user_dm",
+                    TelegramDestination.user_id.not_in(user_ids),
+                    TelegramSubscription.topic == topic,
+                    TelegramSubscription.enabled.is_(True),
+                )
+                .order_by(TelegramSubscription.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for sub in stale:
+        sub.enabled = False
+        sub.state_json = {**(sub.state_json or {}), "off": NOT_ELIGIBLE, "inflight": None}
+        sub.updated_at = now
+    if stale:
+        await db.flush()
+    return len(stale)
 
 
 async def record_state(

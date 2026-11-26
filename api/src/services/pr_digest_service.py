@@ -30,15 +30,22 @@ The rules of one run, per subscription, in order (D-03, D-05 revised, D-06, D-17
    row (the prune removed it), makes `inflight` the new `committed`; `failed`, `skipped`, or
    `pending` at or past its `expires_at` (the next claim fails it `expired`) drops `inflight`
    and keeps `committed`, so its PRs come back in the next digest: nothing is lost.
-3. **Only when something is new.** Nothing is queued when the selection has no trigger.
+3. **Only to someone who can read it.** A lead who cannot get DMs now (Telegram off, unlinked,
+   DMs off) gets no row; the committed state moves to the current one (the highest stored id,
+   the PRs waiting now), so linking later replays nothing (D-16).
+4. **Only when something is new.** Nothing is queued when the selection has no trigger.
+5. **Counts only in the log.** Each run writes one line, `pr digest: queued N, nothing new N,
+   held N, not deliverable N, disabled N` (INFO when something was queued or turned off, else
+   DEBUG), and never a title, login, repo, PR number, chat id or user id (D-08).
 
-A lead who cannot get DMs now (Telegram off, unlinked, DMs off) is skipped. The rules for
-undeliverable leads, demotion and the counts log line (12-05) live in this module too. No bell
-notice, no event and no network call here.
+Demotion and re-promotion are the sync's (`publication_service.sync_user_subscriptions`): a
+lead who is no longer one has the subscription turned off by the next run, and turned on again
+with a fresh baseline if promoted again. No bell notice, no event and no network call here.
 """
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -51,6 +58,8 @@ from ..core.config import settings
 from ..integrations import pr_digest_format
 from ..models import OutboundTelegram, User
 from . import github_service, publication_service, telegram_outbox_service, telegram_service
+
+log = logging.getLogger("tracker.worker")
 
 TOPIC = "pr_digest"
 DIGEST_EXPIRY = timedelta(hours=1)
@@ -117,56 +126,90 @@ async def run(db: AsyncSession, *, now: datetime) -> None:
             current = await _current(db)
         return {"since": now.isoformat(), "committed": dict(current), "inflight": None}
 
-    subscribed = await publication_service.sync_user_subscriptions(
+    synced = await publication_service.sync_user_subscriptions(
         db, topic=TOPIC, user_ids=await _eligible_user_ids(db), baseline=baseline, now=now
     )
+    counts = dict.fromkeys(("queued", "nothing_new", "held", "not_deliverable"), 0)
     key = hour_key(now)
-    for item in subscribed:
-        sub, user = item.subscription, item.user
-        if _held(item.destination.kind, now):
-            continue  # rule 1: the state is left as it is
-        state = dict(sub.state_json or {})
-        committed = dict(state.get("committed") or _state(0, []))
-        inflight = state.get("inflight")
-        if inflight:
-            outcome = await _inflight_outcome(db, str(inflight.get("dedupe_key")), now=now)
-            if outcome == "held":
-                continue  # one digest in flight per subscription
-            if outcome == "sent":
-                committed = _state(inflight.get("seq", 0), inflight.get("waiting") or [])
-            state = {**state, "committed": committed, "inflight": None}
+    for item in synced.subscribed:
+        counts[await _run_one(db, item, key=key, now=now)] += 1
+    _log_counts(counts, disabled=synced.disabled)
+
+
+async def _run_one(
+    db: AsyncSession, item: publication_service.Subscribed, *, key: str, now: datetime
+) -> str:
+    """The rules for one subscription; returns the count it falls under."""
+    sub, user = item.subscription, item.user
+    if _held(item.destination.kind, now):
+        return "held"  # rule 1: the state is left as it is
+    state = dict(sub.state_json or {})
+    committed = dict(state.get("committed") or _state(0, []))
+    inflight = state.get("inflight")
+    if inflight:
+        outcome = await _inflight_outcome(db, str(inflight.get("dedupe_key")), now=now)
+        if outcome == "held":
+            return "held"  # one digest in flight per subscription
+        if outcome == "sent":
+            committed = _state(inflight.get("seq", 0), inflight.get("waiting") or [])
+        state = {**state, "committed": committed, "inflight": None}
+        await publication_service.record_state(db, sub, state, now=now, queued=False)
+    committed_seq = int(committed.get("seq", 0))
+    prs = await github_service.digest_prs(db, since_id=committed_seq)
+    if not (telegram_service.telegram_enabled() and telegram_outbox_service.may_get_dms(user)):
+        # Rule 3: nobody can read it now, so the state moves on without a row (D-16).
+        moved = _state(
+            max([committed_seq, *(p.id for p in prs)]),
+            [p.id for p in prs if pr_digest.is_waiting(p)],
+        )
+        if moved != committed:
+            state = {**state, "committed": moved, "inflight": None}
             await publication_service.record_state(db, sub, state, now=now, queued=False)
-        if not (telegram_service.telegram_enabled() and telegram_outbox_service.may_get_dms(user)):
-            continue
-        since_raw = state.get("since")
-        since = datetime.fromisoformat(since_raw) if since_raw else sub.created_at
-        selection = pr_digest.select(
-            await github_service.digest_prs(db, since_id=int(committed.get("seq", 0))),
-            recipient=pr_digest.Recipient(
-                github_user_id=user.github_user_id, github_login=user.github_login
-            ),
-            committed_seq=int(committed.get("seq", 0)),
-            committed_waiting=[int(i) for i in committed.get("waiting") or []],
-            since=since,
-        )
-        if not selection.trigger:
-            continue
-        body = pr_digest_format.render(
-            selection, org=settings.GITHUB_ORG, now=now, budget=settings.TELEGRAM_TEXT_BUDGET
-        )
-        dedupe_key = f"p:{sub.id}:{key}"
-        await telegram_outbox_service.queue_publication(
-            db,
-            subscription=sub,
-            destination=item.destination,
-            body_html=body,
-            dedupe_key=dedupe_key,
-            now=now,
-            expires_at=now + DIGEST_EXPIRY,
-        )
-        state = {
-            **state,
-            "committed": committed,
-            "inflight": {"dedupe_key": dedupe_key, **_state(selection.seq, selection.waiting_ids)},
-        }
-        await publication_service.record_state(db, sub, state, now=now, queued=True)
+        return "not_deliverable"
+    since_raw = state.get("since")
+    since = datetime.fromisoformat(since_raw) if since_raw else sub.created_at
+    selection = pr_digest.select(
+        prs,
+        recipient=pr_digest.Recipient(
+            github_user_id=user.github_user_id, github_login=user.github_login
+        ),
+        committed_seq=committed_seq,
+        committed_waiting=[int(i) for i in committed.get("waiting") or []],
+        since=since,
+    )
+    if not selection.trigger:
+        return "nothing_new"
+    body = pr_digest_format.render(
+        selection, org=settings.GITHUB_ORG, now=now, budget=settings.TELEGRAM_TEXT_BUDGET
+    )
+    dedupe_key = f"p:{sub.id}:{key}"
+    await telegram_outbox_service.queue_publication(
+        db,
+        subscription=sub,
+        destination=item.destination,
+        body_html=body,
+        dedupe_key=dedupe_key,
+        now=now,
+        expires_at=now + DIGEST_EXPIRY,
+    )
+    state = {
+        **state,
+        "committed": committed,
+        "inflight": {"dedupe_key": dedupe_key, **_state(selection.seq, selection.waiting_ids)},
+    }
+    await publication_service.record_state(db, sub, state, now=now, queued=True)
+    return "queued"
+
+
+def _log_counts(counts: dict[str, int], *, disabled: int) -> None:
+    """The run's one log line (rule 5, D-08): counts only, never a title, login, repo, number,
+    chat id or user id. INFO when something was queued or turned off, else DEBUG."""
+    log.log(
+        logging.INFO if counts["queued"] or disabled else logging.DEBUG,
+        "pr digest: queued %d, nothing new %d, held %d, not deliverable %d, disabled %d",
+        counts["queued"],
+        counts["nothing_new"],
+        counts["held"],
+        counts["not_deliverable"],
+        disabled,
+    )

@@ -1,6 +1,8 @@
 """A publication rides the DM path alone (Phase 12, D-05 revised, D-12, D-17): a topic row is
 never merged into the per-chat bell digest, and every DM rule still applies to it (the interval
-it shares with the bell DMs, quiet hours, expiry, unlink on 403). `queue_publication` refuses
+it shares with the bell DMs, quiet hours, expiry, unlink on 403). A waiting row whose
+subscription is gone or turned off, or whose destination is gone, is skipped `unsubscribed` at
+claim (12-05, D-16). `queue_publication` refuses
 every destination kind but `user_dm` and every unknown topic.
 
 Rows are built through `queue_publication` and, for the bell, through `queue_test_dm` (an
@@ -14,9 +16,10 @@ import uuid
 from datetime import datetime, timedelta
 
 import pytest
+from sqlalchemy import delete, select, update
 
 from src.core.db import SessionLocal
-from src.models import TelegramDestination, TelegramSubscription, User
+from src.models import OutboundTelegram, TelegramDestination, TelegramSubscription, User
 from src.services import publication_service, telegram_outbox_service
 
 from .pr_digest_helpers import (  # noqa: F401  (pr_digest_worker is a fixture)
@@ -57,9 +60,11 @@ async def _publish(
     expires_at: datetime | None = None,
 ) -> bool:
     async with SessionLocal() as db:
-        (item,) = await publication_service.sync_user_subscriptions(
-            db, topic=TOPIC, user_ids=[user.id], baseline=_empty, now=now
-        )
+        (item,) = (
+            await publication_service.sync_user_subscriptions(
+                db, topic=TOPIC, user_ids=[user.id], baseline=_empty, now=now
+            )
+        ).subscribed
         written = await telegram_outbox_service.queue_publication(
             db,
             subscription=item.subscription,
@@ -235,3 +240,64 @@ async def test_the_same_dedupe_key_twice_writes_one_row(linked_lead):
     assert await _publish(linked_lead, now=T, key="p:1:h:2026-11-11T12") is True
     assert await _publish(linked_lead, now=T, key="p:1:h:2026-11-11T12") is False
     assert len(await outbound_rows()) == 1
+
+
+# ── Stale publications at claim (12-05, D-13, D-16) ──────────────────────────────
+
+
+async def _turn_off(how: str) -> None:
+    async with SessionLocal() as db:
+        if how == "no_destination":
+            await db.execute(update(OutboundTelegram).values(destination_id=None))
+        elif how == "no_subscription":
+            await db.execute(delete(TelegramSubscription))
+        else:
+            await db.execute(update(TelegramSubscription).values(enabled=False))
+        await db.commit()
+
+
+@pytest.mark.parametrize("how", ["no_destination", "no_subscription", "disabled"])
+async def test_a_waiting_publication_nobody_subscribes_to_is_skipped_at_claim(linked_lead, how):
+    await _publish(linked_lead, now=T)
+    await _bell(linked_lead, 1, now=T)
+    await _turn_off(how)
+    api = FakeBotApi()
+
+    await tick(api, now=T + timedelta(seconds=5))
+    topic_row, bell_row = await outbound_rows()
+    assert (topic_row.status, topic_row.last_error, topic_row.body_html) == (
+        "skipped",
+        "unsubscribed",
+        None,
+    )
+    assert topic_row.lease_until is None
+    assert bell_row.status == "sent"  # the bell DM is not touched
+    (msg,) = send_messages(api, LEAD_CHAT)
+    assert "PR digest" not in msg["text"]
+
+
+async def test_a_held_publication_nobody_subscribes_to_is_skipped_too(linked_lead):
+    await _publish(linked_lead, now=msk(11, 22, 30))  # held until 09:00
+    await _turn_off("disabled")
+    await tick(FakeBotApi(), now=msk(11, 23))
+    (row,) = await outbound_rows()
+    assert (row.status, row.last_error) == ("skipped", "unsubscribed")
+
+
+def _subscription_rows():
+    return select(
+        TelegramSubscription.id,
+        TelegramSubscription.enabled,
+        TelegramSubscription.state_json,
+        TelegramSubscription.updated_at,
+    )
+
+
+async def test_the_claim_never_writes_a_subscription(linked_lead):
+    await _publish(linked_lead, now=T)
+    async with SessionLocal() as db:
+        (before,) = (await db.execute(_subscription_rows())).all()
+    await tick(FakeBotApi(), now=T + timedelta(seconds=5))
+    async with SessionLocal() as db:
+        (after,) = (await db.execute(_subscription_rows())).all()
+    assert after == before

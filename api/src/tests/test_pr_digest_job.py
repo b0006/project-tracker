@@ -7,6 +7,8 @@ Every Telegram call goes through the fake Bot API; time is passed explicitly (`p
 
 from __future__ import annotations
 
+import logging
+import re
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -15,7 +17,7 @@ from sqlalchemy import delete, func, select, update
 from src.core.config import settings
 from src.core.db import SessionLocal
 from src.integrations.telegram_format import esc
-from src.models import OutboundTelegram, ScheduledRun, TicketGitLink
+from src.models import OutboundTelegram, ScheduledRun, TelegramSubscription, TicketGitLink
 from src.services import pr_digest_service
 from src.worker import scheduler
 
@@ -24,6 +26,7 @@ from .pr_digest_helpers import (  # noqa: F401  (pr_digest_worker is a fixture)
     MEMBER_CHAT,
     REPO,
     TOPIC,
+    deactivate,
     deliver,
     destinations,
     enable_telegram,
@@ -34,12 +37,14 @@ from .pr_digest_helpers import (  # noqa: F401  (pr_digest_worker is a fixture)
     pr_digest_worker,
     seed_state,
     send_messages,
+    set_role,
     store_pr,
     stored_prs,
     subscription_of,
     tick,
+    unlink,
 )
-from .telegram_helpers import FakeBotApi, err
+from .telegram_helpers import FAKE_TOKEN, FakeBotApi, err
 from .test_telegram_outbox import HOSTILE
 
 pytestmark = pytest.mark.usefixtures("pr_digest_worker")
@@ -335,3 +340,246 @@ async def test_a_sent_digest_the_prune_removed_counts_as_sent(lead, member, monk
     state = (await subscription_of(lead)).state_json
     assert state["committed"]["seq"] == first
     assert state["inflight"] is None
+
+
+# ── No backlog after relinking, demotion, the counts log (12-05, D-01, D-08, D-13, D-16) ──────
+
+
+async def _cut_off(lead, mode: str, monkeypatch) -> None:
+    if mode == "unlinked":
+        await unlink(lead)
+    elif mode == "dms_off":
+        await link(lead, LEAD_CHAT, notify=False)
+    else:
+        monkeypatch.setattr(settings, "TELEGRAM_BOT_TOKEN", "")
+
+
+async def _reconnect(lead, mode: str, monkeypatch) -> None:
+    if mode == "no_token":
+        monkeypatch.setattr(settings, "TELEGRAM_BOT_TOKEN", FAKE_TOKEN)
+    else:
+        await link(lead, LEAD_CHAT)
+
+
+@pytest.mark.parametrize("mode", ["unlinked", "dms_off", "no_token"])
+async def test_an_undeliverable_lead_gets_no_backlog_after_relinking(
+    lead, member, monkeypatch, mode
+):
+    await _setup(lead, member, monkeypatch)
+    await _run(msk(11, 12, 0, 30))
+    await _cut_off(lead, mode, monkeypatch)
+
+    first = await _pr(71, at=msk(11, 12, 10))
+    await _run(msk(11, 13, 0, 30))
+    assert await _topic_rows() == []
+    assert (await subscription_of(lead)).state_json["committed"] == {
+        "seq": first,
+        "waiting": [first],
+    }
+    second = await _pr(72, at=msk(11, 13, 10))
+    await _run(msk(11, 14, 0, 30))
+    assert await _topic_rows() == []
+    state = (await subscription_of(lead)).state_json
+    assert state["committed"] == {"seq": second, "waiting": [first, second]}
+    assert state["inflight"] is None
+
+    await _reconnect(lead, mode, monkeypatch)
+    await _run(msk(11, 15, 0, 30))
+    assert await _topic_rows() == []
+    third = await _pr(73, at=msk(11, 15, 10))
+    await _run(msk(11, 16, 0, 30))
+    (row,) = await _topic_rows()
+    assert (await subscription_of(lead)).state_json["inflight"]["seq"] == third
+    assert row.user_id == lead.id
+
+
+@pytest.mark.parametrize("how", ["demoted", "deactivated"])
+async def test_a_former_lead_is_unsubscribed_and_their_waiting_digest_never_sent(
+    client, lead, member, monkeypatch, how
+):
+    api = await _setup(lead, member, monkeypatch)
+    await _run(msk(11, 12, 0, 30))
+    await _pr(81, at=msk(11, 12, 10))
+    await _run(msk(11, 13, 0, 30))
+    (row,) = await _topic_rows()
+    assert row.status == "pending"
+
+    if how == "demoted":
+        await set_role(lead, "member")
+    else:
+        await deactivate(lead)
+    await _run(msk(11, 13, 0, 20) + timedelta(minutes=5))
+    sub = await subscription_of(lead)
+    assert sub.enabled is False
+    assert sub.state_json["off"] == "not_eligible"
+    assert sub.state_json["inflight"] is None
+
+    assert (await tick(api, now=msk(11, 13, 30))).ok is True
+    (row,) = await _topic_rows()
+    assert (row.status, row.last_error, row.body_html) == ("skipped", "unsubscribed", None)
+    assert send_messages(api, LEAD_CHAT) == []
+
+
+async def test_a_lead_promoted_again_starts_from_a_fresh_baseline(lead, member, monkeypatch):
+    await _setup(lead, member, monkeypatch)
+    await _run(msk(11, 12, 0, 30))
+    await set_role(lead, "member")
+    await _run(msk(11, 13, 0, 30))
+    assert (await subscription_of(lead)).enabled is False
+
+    between = await _pr(91, at=msk(11, 13, 10))
+    await _run(msk(11, 14, 0, 30))
+    await set_role(lead, "lead")
+    back = msk(11, 15, 0, 30)
+    await _run(back)
+    sub = await subscription_of(lead)
+    assert sub.enabled is True
+    assert "off" not in sub.state_json
+    assert sub.state_json["since"] == back.isoformat()
+    assert sub.state_json["committed"] == {"seq": between, "waiting": [between]}
+    assert await _topic_rows() == []
+
+    after = await _pr(92, at=msk(11, 15, 10))
+    await _run(msk(11, 16, 0, 30))
+    (row,) = await _topic_rows()
+    assert (row.user_id, row.status) == (lead.id, "pending")
+    assert (await subscription_of(lead)).state_json["inflight"]["seq"] == after
+
+
+async def test_a_subscription_turned_off_without_the_marker_stays_off(lead, member, monkeypatch):
+    await _setup(lead, member, monkeypatch)
+    await _run(msk(11, 12, 0, 30))
+    sub = await subscription_of(lead)
+    async with SessionLocal() as db:
+        await db.execute(
+            update(TelegramSubscription)
+            .where(TelegramSubscription.id == sub.id)
+            .values(enabled=False)
+        )
+        await db.commit()
+    await _pr(93, at=msk(11, 12, 10))
+    await _run(msk(11, 13, 0, 30))
+    await set_role(lead, "member")
+    await _run(msk(11, 14, 0, 30))
+    await set_role(lead, "lead")
+    await _run(msk(11, 15, 0, 30))
+    sub = await subscription_of(lead)
+    assert sub.enabled is False
+    assert "off" not in sub.state_json
+    assert await _topic_rows() == []
+
+
+async def test_one_leads_digest_in_flight_never_holds_another_leads(
+    lead, member, mk_user, monkeypatch
+):
+    await _setup(lead, member, monkeypatch)
+    other = await mk_user("lead_two", role="lead")
+    await link(other, LEAD_CHAT + 1)
+    await _run(msk(11, 12, 0, 30))
+    await _pr(94, at=msk(11, 12, 10))
+    await _run(msk(11, 13, 0, 30))
+    mine, theirs = await _topic_rows()
+    assert (mine.user_id, theirs.user_id) == (lead.id, other.id)
+    async with SessionLocal() as db:
+        await db.execute(
+            update(OutboundTelegram).where(OutboundTelegram.id == theirs.id).values(status="sent")
+        )
+        await db.commit()
+
+    newer = await _pr(95, at=msk(11, 13, 10))
+    await _run(msk(11, 14, 0, 20))  # the lead's 13:00 row is still pending and not expired
+    rows = await _topic_rows()
+    assert [r.user_id for r in rows] == [lead.id, other.id, other.id]
+    assert rows[-1].status == "pending"
+    assert (await subscription_of(other)).state_json["inflight"]["seq"] == newer
+
+
+_TITLE = "Quietly rotate secrets 48213"
+_LOGIN = "night-owl-dev"
+
+
+def _digest_records(caplog) -> list[logging.LogRecord]:
+    return [r for r in caplog.records if r.getMessage().startswith("pr digest:")]
+
+
+async def test_each_run_logs_one_counts_only_line(
+    client, lead, member, mk_user, monkeypatch, caplog
+):
+    for name in ("markdown_it", "aiosqlite"):
+        logging.getLogger(name).setLevel(logging.INFO)
+    caplog.set_level(logging.DEBUG)
+    api = await _setup(lead, member, monkeypatch)
+    second = await mk_user("lead_two", role="lead")
+    third = await mk_user("lead_three", role="lead")
+    await link(second, 61_717)
+    await link(third, 61_718)
+
+    await _run(msk(11, 12, 0, 30))  # three new subscriptions, nothing new
+    (record,) = _digest_records(caplog)
+    assert record.levelno == logging.DEBUG
+    assert record.getMessage() == (
+        "pr digest: queued 0, nothing new 3, held 0, not deliverable 0, disabled 0"
+    )
+
+    await store_pr(
+        48_213,
+        title=_TITLE,
+        author_login=_LOGIN,
+        author_github_id=48_214,
+        created_at=msk(11, 12, 10),
+    )
+    await _run(msk(11, 13, 0, 30))
+    rows = {r.user_id: r for r in await _topic_rows()}
+    assert set(rows) == {lead.id, second.id, third.id}
+    async with SessionLocal() as db:
+        await db.execute(
+            update(OutboundTelegram)
+            .where(OutboundTelegram.id == rows[lead.id].id)
+            .values(status="failed", body_html=None, last_error="http_400")
+        )
+        await db.execute(
+            update(OutboundTelegram)
+            .where(OutboundTelegram.id == rows[third.id].id)
+            .values(status="sent")
+        )
+        await db.commit()
+
+    seen = list(caplog.records)
+    caplog.clear()
+    await _run(msk(11, 14, 0, 20))  # the lead again, the second lead held, the third nothing new
+    (record,) = _digest_records(caplog)
+    assert record.levelno == logging.INFO
+    assert record.name == "tracker.worker"
+    assert record.getMessage() == (
+        "pr digest: queued 1, nothing new 1, held 1, not deliverable 0, disabled 0"
+    )
+    assert all(type(a) is int for a in record.args)
+
+    await set_role(third, "member")
+    seen += caplog.records
+    caplog.clear()
+    await _run(msk(11, 14, 0, 25))
+    (record,) = _digest_records(caplog)
+    assert record.levelno == logging.INFO
+    assert record.getMessage().endswith("disabled 1")
+
+    seen += caplog.records
+    runs = list(seen)  # the digest runs alone
+    caplog.clear()
+    assert (await tick(api, now=msk(11, 14, 1))).ok is True  # the send step and the job log too
+    assert send_messages(api, LEAD_CHAT)
+    seen += caplog.records
+
+    secrets = [_TITLE, _LOGIN, REPO, "48213", "48214", FAKE_TOKEN, str(LEAD_CHAT), "61717"]
+    for rec in seen:
+        text = " ".join([rec.getMessage(), str(rec.msg), repr(rec.args)])
+        for secret in secrets:
+            assert secret not in text, (rec.name, rec.getMessage())
+    # The send step's own `DM to user <id> sent` line (Phase 6) is not the digest's; the digest
+    # runs name nobody.
+    ids = {lead.id, member.id, second.id, third.id}
+    assert runs
+    for rec in runs:
+        text = " ".join([rec.getMessage(), str(rec.msg), repr(rec.args)])
+        for uid in ids:
+            assert not re.search(rf"\b(user|user_id|uid)\W*{uid}\b", text), rec.getMessage()

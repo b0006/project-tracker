@@ -170,6 +170,8 @@ MEETING_CHANGED = "meeting_changed"
 # not have arrived (a read timeout after the send, or a worker that died mid-send).
 PREVIOUS_PART_FAILED = "previous_part_failed"
 UNKNOWN_OUTCOME = "unknown_outcome"
+# A waiting publication whose subscription is gone or turned off (Phase 12, D-16).
+UNSUBSCRIBED = "unsubscribed"
 # `telegram_state.team_last_error` when Telegram refused a part with 403 (the binding is broken).
 TEAM_FORBIDDEN = "http_403"
 # The client's error code for a 400 "chat not found": the chat is gone, handled like a 403.
@@ -694,14 +696,46 @@ async def _stale_meeting_dms(db: AsyncSession, *, now: datetime) -> None:
         await db.flush()
 
 
+async def _stale_publications(db: AsyncSession, *, now: datetime) -> None:
+    """Skip the waiting publications nobody subscribes to any more (Phase 12, D-13, D-16): a
+    pending `dm` row with a `topic` whose `destination_id` is NULL (the destination is gone) or
+    whose `(destination_id, topic)` subscription is missing or disabled (e.g. a lead demoted
+    after the digest was queued) is `skipped` `unsubscribed`, body nulled, lease cleared, due or
+    still held. It reads `telegram_subscriptions` and never writes it. Only flushes."""
+    del now  # every waiting row is checked, due or held
+    subscribed = (
+        select(TelegramSubscription.id)
+        .where(
+            TelegramSubscription.destination_id == OutboundTelegram.destination_id,
+            TelegramSubscription.topic == OutboundTelegram.topic,
+            TelegramSubscription.enabled.is_(True),
+        )
+        .correlate(OutboundTelegram)
+        .exists()
+    )
+    await db.execute(
+        update(OutboundTelegram)
+        .where(
+            (OutboundTelegram.kind == "dm")
+            & (OutboundTelegram.status == "pending")
+            & OutboundTelegram.topic.is_not(None)
+            & (OutboundTelegram.destination_id.is_(None) | ~subscribed)
+        )
+        .values(status="skipped", body_html=None, lease_until=None, last_error=UNSUBSCRIBED)
+    )
+    await db.flush()
+
+
 async def claim_next_dm(db: AsyncSession, *, now: datetime) -> DmClaim | None:
     """Claim the due `dm` rows of the user with the oldest due row: `sending`, a lease, one more
     attempt. Rows that have been due longer than `TELEGRAM_DM_MAX_AGE` fail `expired` first
     (deploy WR-03), and due meeting DMs whose notice no longer holds fail `meeting_changed` (R1
-    WR-02). A user who may no longer get DMs has their pending rows `skipped` (Pitfall 19) and
-    the search goes on. None when nothing is due. Only flushes."""
+    WR-02). Waiting publications whose subscription is gone or off are `skipped` `unsubscribed`
+    (Phase 12, D-16). A user who may no longer get DMs has their pending rows `skipped`
+    (Pitfall 19) and the search goes on. None when nothing is due. Only flushes."""
     await _expire_dms(db, now=now)
     await _stale_meeting_dms(db, now=now)
+    await _stale_publications(db, now=now)
     while True:
         first = (
             await db.execute(
