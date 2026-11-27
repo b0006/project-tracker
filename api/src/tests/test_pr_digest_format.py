@@ -94,8 +94,7 @@ def test_the_english_copy_is_exact():
                     14,
                     title="Fix the cycle close",
                     author_login="bob",
-                    state="merged",
-                    review_state="none",
+                    review_state="approved",
                     gh_created_at=NOW - timedelta(minutes=20),
                 ),
                 pr(15, title="Ready one", gh_created_at=NOW - timedelta(hours=1, minutes=1)),
@@ -119,7 +118,7 @@ def test_the_english_copy_is_exact():
             '<a href="https://github.com/org/api/pull/12">api#12</a> Add login rate limit'
             " \N{EM DASH} alice (3h) \N{MIDDLE DOT} draft",
             '<a href="https://github.com/org/api/pull/14">api#14</a> Fix the cycle close'
-            " \N{EM DASH} bob (&lt;1h) \N{MIDDLE DOT} merged",
+            " \N{EM DASH} bob (&lt;1h)",
             '<a href="https://github.com/org/api/pull/15">api#15</a> Ready one'
             " \N{EM DASH} alice (1h) \N{MIDDLE DOT} waiting for review",
             "<b>Waiting for review</b>",
