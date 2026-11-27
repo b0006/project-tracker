@@ -8,7 +8,7 @@ subscription is baselined at the store as it is now (`committed.seq` = the highe
 `committed.waiting` = the PRs waiting now, `since` = now), so a deploy sends nothing (D-17).
 
 What: `core.pr_digest.select` over `github_service.digest_prs` (New since the committed state,
-and Waiting for review), rendered by `integrations.pr_digest_format` and queued through
+and Waiting for review; open PRs only, a merged or closed one is in neither), rendered by `integrations.pr_digest_format` and queued through
 `telegram_outbox_service.queue_publication` as one `dm` row per subscription and hour
 (`dedupe_key` `p:<subscription id>:<hour key>`, expiring 55 minutes later), so every DM rule
 applies. Nothing is queued when nothing is new (D-03).

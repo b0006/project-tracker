@@ -1,10 +1,14 @@
 """The PR digest's selection rule (Phase 12, D-02, D-03, D-08, D-17). Pure: no settings, no
 database, no clock; every instant is an input.
 
-A digest has two sections. **New**: the PRs the store got since the subscription's committed
-state (`id` above `committed_seq`, the store's AUTOINCREMENT id, so a delivery processed after
-the last digest is never missed) that GitHub says were opened at or after the subscription's
-`since` (so a deploy, or an old PR first seen now, floods nothing). **Waiting for review**: the
+A digest lists only PRs that are open when it is built: a merged or closed PR is finished and
+is in no section, so one opened and merged (or closed) between two digests is never listed and
+never triggers one.
+
+A digest has two sections. **New**: the open PRs the store got since the subscription's
+committed state (`id` above `committed_seq`, the store's AUTOINCREMENT id, so a delivery
+processed after the last digest is never missed) that GitHub says were opened at or after the
+subscription's `since` (so a deploy, or an old PR first seen now, floods nothing). **Waiting for review**: the
 open, ready PRs whose review state is `review_required` (`is_waiting`, the rule of
 `github_service.prs_waiting_review`) and whose reviews the store can vouch for (`review_known`:
 the store first saw the PR soon after GitHub opened it, so no review of it can predate the
@@ -17,15 +21,16 @@ missed; review WR-03). A PR in New is not repeated in Waiting.
 Both sections leave out the recipient's own PRs (`is_own`: by the bound numeric GitHub id, else
 the login ignoring case, the `github_service.review_requests_for` rule; a lead with neither
 excludes nothing) and bot authors (D-14; `INCLUDE_BOTS` brings them back). Drafts are New and
-tagged `draft`; a PR merged or closed since is tagged `merged` / `closed`; a New PR that also
-waits is tagged `waiting for review` (`tags_of`). New is ordered by GitHub's `created_at`,
-Waiting oldest first by `ready_at` (opened or last marked ready); ages are `age_label`.
+tagged `draft`; a New PR that also waits is tagged `waiting for review` (`tags_of`). New is
+ordered by GitHub's `created_at`, Waiting oldest first by `ready_at` (opened or last marked
+ready); ages are `age_label`.
 
 A digest is due (`trigger`) only when something is new since the committed state: a PR in New,
 or a waiting PR that was not waiting then. Otherwise nothing is sent, so the same list never
 goes out twice. When it is sent it shows the whole Waiting list; `waiting_ids` counts every
 waiting PR the recipient may see (the header's number), the ones shown in New included. `seq`
-covers every PR read, the excluded ones too, so an own or a bot PR never comes back as New.
+covers every PR read, the excluded ones too, so an own, a bot or a finished PR never comes back
+as New.
 
 `org_pr_url` is the only way a digest link is built (D-08): `https://github.com/<repo>/pull/<n>`
 for a repo of the configured org only; the stored `html_url` is never rendered.
@@ -45,8 +50,6 @@ _REPO_RE = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
 INCLUDE_BOTS = False
 
 TAG_DRAFT = "draft"
-TAG_MERGED = "merged"
-TAG_CLOSED = "closed"
 TAG_WAITING = "waiting for review"
 
 _HOUR = 3600
@@ -99,6 +102,11 @@ class Selection:
     waiting_ids: tuple[int, ...]
 
 
+def is_open(pr: PrRow) -> bool:
+    """Not finished: neither merged nor closed. Only an open PR is ever listed."""
+    return pr.state == "open"
+
+
 def is_waiting(pr: PrRow) -> bool:
     """Open, ready, nobody approved or asked for changes (`prs_waiting_review`), the store
     knows the PR's reviews (`review_known`, review WR-02) and it is not stale (WR-03)."""
@@ -143,14 +151,10 @@ def waiting_since(pr: PrRow) -> datetime:
 
 
 def tags_of(pr: PrRow) -> tuple[str, ...]:
-    """A New row's tags: `draft` (open drafts), `merged`, `closed`, `waiting for review`."""
+    """A New row's tags: `draft`, `waiting for review` (New rows are open PRs only)."""
     tags: list[str] = []
-    if pr.draft and pr.state == "open":
+    if pr.draft and is_open(pr):
         tags.append(TAG_DRAFT)
-    if pr.state == "merged":
-        tags.append(TAG_MERGED)
-    elif pr.state == "closed":
-        tags.append(TAG_CLOSED)
     if is_waiting(pr):
         tags.append(TAG_WAITING)
     return tuple(tags)
@@ -169,7 +173,11 @@ def select(
     visible = [p for p in rows if _shown_to(p, recipient)]
     new = tuple(
         sorted(
-            (p for p in visible if p.id > committed_seq and p.gh_created_at >= since),
+            (
+                p
+                for p in visible
+                if is_open(p) and p.id > committed_seq and p.gh_created_at >= since
+            ),
             key=lambda p: (p.gh_created_at, p.id),
         )
     )
