@@ -1,5 +1,9 @@
 # SkuTickr Changelog
 
+## Unreleased — PR digest: finished PRs are left out
+
+- **The PR digest lists only open PRs:** a PR that is already merged or closed when the hourly digest is built is no longer listed. Before, **New** showed every PR opened since the last digest in any state, tagged `merged` or `closed`, so a PR the lead had reviewed and merged within the hour still came in the next digest. Now such a PR is in no section and does not cause a digest: an hour in which every new PR is already finished sends nothing. **Waiting for review** is unchanged (it was already open PRs only), and drafts are still listed in New tagged `draft`. No migration, REST, OpenAPI or MCP change.
+
 ## Unreleased — DB schema page: multi-file Prisma schemas
 
 - **The DB schema page reads a schema folder:** planktonic moved its Prisma schema to `apps/api/prisma/schema/`, so the page stopped updating (`schema_not_found`). `DB_SCHEMA_PATH` now defaults to that folder; the worker reads every `.prisma` file directly in it at the same commit, in name order, as one schema (at most 50 files under the one 512 KB cap), and the page's source line links the folder. A file path still works. No migration, REST, OpenAPI or MCP change.

@@ -120,6 +120,40 @@ def test_closed_merged_draft_or_reviewed_prs_never_wait(row):
     assert run([row], seq=1).waiting == ()
 
 
+# ── Finished PRs: merged or closed ones are in no section ────────────────────
+
+
+@pytest.mark.parametrize("state", ["merged", "closed"])
+def test_a_pr_opened_and_finished_since_the_last_digest_is_not_listed_and_never_triggers(state):
+    s = run([pr(1, state=state, review_state="none")])
+    assert (s.new, s.waiting, s.waiting_ids, s.trigger) == ((), (), (), False)
+    # The seq still covers it, so it never comes back as New.
+    assert s.seq == 1
+    assert run([pr(1, state=state)], seq=s.seq).trigger is False
+
+
+@pytest.mark.parametrize("state", ["merged", "closed"])
+def test_a_finished_pr_is_left_out_beside_the_open_ones(state):
+    rows = [
+        pr(1, gh_created_at=SINCE - timedelta(days=1)),  # waiting since before
+        pr(2, state=state),  # new and already finished
+        pr(3, draft=True, review_state="none"),  # new, an open draft
+        pr(4),  # new, open and ready
+        pr(5, state=state, gh_created_at=SINCE - timedelta(days=1)),  # old and finished
+    ]
+    s = run(rows)
+    assert [p.id for p in s.new] == [3, 4]
+    assert [p.id for p in s.waiting] == [1]
+    assert s.waiting_ids == (1, 4)
+    assert (s.trigger, s.seq) == (True, 5)
+
+
+def test_a_waiting_pr_that_was_merged_leaves_the_digest():
+    # PR 1 waited at the last digest and is merged now; nothing else changed.
+    s = run([pr(1, state="merged")], seq=1, waiting=(1,))
+    assert (s.new, s.waiting, s.waiting_ids, s.trigger) == ((), (), (), False)
+
+
 # ── Own PRs and bots (D-02, D-14) ────────────────────────────────────────────
 
 
@@ -200,8 +234,10 @@ def test_new_is_in_creation_order_and_waiting_oldest_ready_first():
 def test_tags():
     assert tags_of(pr(1)) == ("waiting for review",)
     assert tags_of(pr(1, draft=True, review_state="none")) == ("draft",)
-    assert tags_of(pr(1, state="merged", review_state="none")) == ("merged",)
-    assert tags_of(pr(1, state="closed", review_state="approved")) == ("closed",)
+    # A finished PR is never listed, so it has no tag of its own.
+    assert tags_of(pr(1, state="merged", review_state="none")) == ()
+    assert tags_of(pr(1, state="closed", draft=True, review_state="approved")) == ()
+    assert not hasattr(pr_digest, "TAG_MERGED") and not hasattr(pr_digest, "TAG_CLOSED")
     assert tags_of(pr(1, review_state="approved")) == ()
     assert pr_digest.TAG_WAITING == "waiting for review"
 
