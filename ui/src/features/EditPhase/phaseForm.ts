@@ -36,6 +36,9 @@ export interface PhaseFormValues {
   area: string | undefined
   status: string
   schedule: string
+  /** `YYYY-MM-DD` from the native date input, `''` for none (ADR 0031). */
+  start_date: string
+  due_date: string
   optional: boolean
   goal: string
   success_criteria: string[]
@@ -94,6 +97,8 @@ export const createDefaults = (phases: readonly { num: string }[]): PhaseFormVal
   area: undefined,
   status: 'TODO',
   schedule: '',
+  start_date: '',
+  due_date: '',
   optional: false,
   goal: '',
   success_criteria: [],
@@ -118,6 +123,8 @@ export const toCreateBody = (values: PhaseFormValues): PhaseCreate => {
     depends_on: [...values.depends_on],
     spec_labels: [...values.spec_labels],
     schedule: values.schedule.trim() || null,
+    start_date: values.start_date || null,
+    due_date: values.due_date || null,
     optional: values.optional,
     notes_md: values.notes_md.trim() ? values.notes_md : null,
   }
@@ -134,6 +141,8 @@ export type PhaseFieldErrors = Partial<
     | 'goal'
     | 'notes_md'
     | 'schedule'
+    | 'start_date'
+    | 'due_date'
     | 'success_criteria'
     | 'depends_on'
     | 'spec_labels',
@@ -156,6 +165,9 @@ export const COPY = {
   goalTooLong: 'Keep the goal under 4,000 characters.',
   notesTooLong: 'Keep the notes under 4,000 characters.',
   scheduleTooLong: 'Keep the schedule under 100 characters.',
+  datesBoth: 'Set both dates, or clear both.',
+  datesOrder: "The due date can't be before the start date.",
+  datesRule: 'Pick a start date and a due date, the start first.',
   specLabelRule:
     'Spec labels use lowercase letters, numbers and dashes after spec:, like spec:login.',
   specLabelsMax: 'A phase can have up to 10 spec labels.',
@@ -218,6 +230,14 @@ export const validatePhaseForm = (
   if (size(values.notes_md) > LIMITS.notes) errors.notes_md = COPY.notesTooLong
   if (size(values.schedule.trim()) > LIMITS.schedule) errors.schedule = COPY.scheduleTooLong
 
+  // Both dates or neither, the start first (`core/phase_track.check_window`). `YYYY-MM-DD`
+  // strings compare as dates. The message lands on the empty field, or on the due date.
+  const start = values.start_date
+  const due = values.due_date
+  if (start && !due) errors.due_date = COPY.datesBoth
+  else if (!start && due) errors.start_date = COPY.datesBoth
+  else if (start && due && start > due) errors.due_date = COPY.datesOrder
+
   if (values.spec_labels.some((label) => !SPEC_LABEL_RE.test(label))) {
     errors.spec_labels = COPY.specLabelRule
   } else if (values.spec_labels.length > LIMITS.specLabels) {
@@ -272,6 +292,8 @@ export const formValuesOf = (phase: PhaseDetail): PhaseFormValues => {
     area: phase.area,
     status: phase.status,
     schedule: phase.schedule ?? '',
+    start_date: phase.start_date ?? '',
+    due_date: phase.due_date ?? '',
     optional: phase.optional,
     goal: phase.goal,
     success_criteria: [...phase.success_criteria],
@@ -295,6 +317,15 @@ export const bodyDiff = (base: PhaseCreate, next: PhaseCreate): PhasePatch => {
   const scalar = ['num', 'title', 'area', 'status', 'goal', 'schedule', 'optional', 'notes_md'] as const
   for (const key of scalar) {
     if (base[key] !== next[key]) Object.assign(patch, { [key]: next[key] })
+  }
+  // The dates travel as a pair: the server checks the window on the result, and a first window
+  // or a clear needs both in one request.
+  if (
+    (base.start_date ?? null) !== (next.start_date ?? null) ||
+    (base.due_date ?? null) !== (next.due_date ?? null)
+  ) {
+    patch.start_date = next.start_date ?? null
+    patch.due_date = next.due_date ?? null
   }
   if (!sameList(base.success_criteria ?? [], next.success_criteria ?? [])) {
     patch.success_criteria = next.success_criteria

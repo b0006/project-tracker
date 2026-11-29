@@ -35,6 +35,9 @@ const phase = (over: Partial<PhaseDetailData> = {}): PhaseDetailData => ({
   status: 'TODO',
   optional: true,
   schedule: 'W3–W4 (демо 1)',
+  start_date: null,
+  due_date: null,
+  track: { state: 'no_dates', expected_pct: null, expected_done: null, days_left: null },
   spec_labels: ['spec:messaging'],
   notes_md: null,
   goal: 'Members chat in channels.',
@@ -125,6 +128,25 @@ describe('PhaseDetail', () => {
       'href',
       '/board?label=spec%3Amessaging',
     )
+  })
+
+  it('shows the planned dates with the on-track state and what the plan expects', () => {
+    renderDetail(
+      phase({
+        start_date: '2026-11-09',
+        due_date: '2026-11-20',
+        progress: { done: 5, total: 10, open_tickets: 5, by_status: {} },
+        track: { state: 'behind', expected_pct: 70, expected_done: 7, days_left: 2 },
+      }),
+    )
+    expect(screen.getByText('Nov 9 – Nov 20')).toBeInTheDocument()
+    expect(screen.getByText('Behind')).toBeInTheDocument()
+    expect(screen.getByText('plan: 7 of 10 done by today · 2 days left')).toBeInTheDocument()
+  })
+
+  it('shows no dates and no on-track tag for a phase without dates', () => {
+    renderDetail(phase())
+    expect(document.querySelector('[data-track]')).toBeNull()
   })
 
   it('lists only unfinished dependencies in the readiness line, and every one under Depends on', () => {

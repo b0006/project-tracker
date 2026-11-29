@@ -79,6 +79,8 @@ const INVALID_FIELD: Record<string, { name: keyof PhaseFormValues; text?: string
   goal: { name: 'goal', text: COPY.goalTooLong },
   notes_md: { name: 'notes_md', text: COPY.notesTooLong },
   schedule: { name: 'schedule', text: COPY.scheduleTooLong },
+  start_date: { name: 'start_date', text: COPY.datesRule },
+  due_date: { name: 'due_date', text: COPY.datesRule },
   area: { name: 'area', text: COPY.areaRequired },
   success_criteria: { name: 'success_criteria' },
   status: { name: 'status' },
@@ -575,6 +577,30 @@ const EditorDrawer = ({ mode, phase, phases: seed = [], open, onClose }: Props) 
         >
           <Input placeholder="W3–W4" />
         </Form.Item>
+
+        {/* The planned window (ADR 0031): two native date inputs, as the meeting form uses. Both
+            or neither; clearing both removes the phase's bar from the timeline. */}
+        <Flex gap={16} wrap>
+          <Form.Item
+            label="Start date (optional)"
+            name="start_date"
+            dependencies={['due_date']}
+            rules={[rule('start_date')]}
+            style={{ flex: '1 1 160px' }}
+          >
+            <Input type="date" allowClear />
+          </Form.Item>
+          <Form.Item
+            label="Due date (optional)"
+            name="due_date"
+            dependencies={['start_date']}
+            rules={[rule('due_date')]}
+            extra="The timeline draws the phase between these dates."
+            style={{ flex: '1 1 160px' }}
+          >
+            <Input type="date" allowClear />
+          </Form.Item>
+        </Flex>
 
         <Form.Item
           name="optional"

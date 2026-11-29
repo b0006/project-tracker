@@ -38,6 +38,9 @@ const row = (over: Partial<PhaseRow> = {}): PhaseRow => ({
   status: 'TODO',
   optional: false,
   schedule: 'W3–W4 (демо 1)',
+  start_date: null,
+  due_date: null,
+  track: { state: 'no_dates', expected_pct: null, expected_done: null, days_left: null },
   spec_labels: [],
   notes_md: null,
   depends_on: [],
@@ -65,6 +68,16 @@ const roadmap = (over: Partial<RoadmapResponse> = {}): RoadmapResponse => ({
   ],
   recently_closed: [],
   backlog: [],
+  track: {
+    state: 'no_dates',
+    today: '2026-11-18',
+    start_date: null,
+    due_date: null,
+    done: 0,
+    expected_done: 0,
+    total: 0,
+    phases: { no_dates: 0, upcoming: 0, on_track: 0, behind: 0, overdue: 0, done: 0 },
+  },
   ...over,
 })
 
@@ -100,6 +113,16 @@ const EMPTY: RoadmapResponse = {
   open: [],
   recently_closed: [],
   backlog: [],
+  track: {
+    state: 'no_dates',
+    today: '2026-11-18',
+    start_date: null,
+    due_date: null,
+    done: 0,
+    expected_done: 0,
+    total: 0,
+    phases: { no_dates: 0, upcoming: 0, on_track: 0, behind: 0, overdue: 0, done: 0 },
+  },
 }
 
 const makeStore = (role: 'lead' | 'member' = 'member') => {
@@ -117,6 +140,9 @@ const renderPage = (
   replies: Reply | Reply[] = roadmap(),
   role: 'lead' | 'member' = 'member',
   imports: ImportReport[] = [],
+  // Answers GET /phases?view=all (the timeline's rows); without it the request fails and the
+  // timeline falls back to the overview's phases.
+  phaseList?: PhaseRow[],
 ) => {
   const queue = Array.isArray(replies) ? [...replies] : [replies]
   const importQueue = [...imports]
@@ -135,6 +161,7 @@ const renderPage = (
       if (reply === 500) return json(500, { detail: 'boom', code: 'internal_error' })
       return json(200, reply)
     }
+    if (path === '/phases' && phaseList) return json(200, { phases: phaseList })
     return json(404, { detail: 'nope', code: 'not_found' })
   })
   return render(
@@ -155,6 +182,51 @@ const tile = (title: string) =>
   screen.getByText(title, { selector: '.ant-statistic-title' }).closest('.ant-card') as HTMLElement
 
 describe('RoadmapPage: overview', () => {
+  it('draws the timeline from the full phase list and the server track', async () => {
+    const dated = (num: string, id: number, over: Partial<PhaseRow> = {}) =>
+      row({
+        id,
+        num,
+        start_date: '2026-11-09',
+        due_date: '2026-11-20',
+        progress: { done: 5, total: 10, open_tickets: 5, by_status: {} },
+        track: { state: 'behind', expected_pct: 70, expected_done: 7, days_left: 2 },
+        ...over,
+      })
+    const track = {
+      state: 'behind',
+      today: '2026-11-18',
+      start_date: '2026-11-09',
+      due_date: '2026-11-20',
+      done: 5,
+      expected_done: 7,
+      total: 10,
+      phases: { no_dates: 1, upcoming: 0, on_track: 0, behind: 1, overdue: 0, done: 1 },
+    } as RoadmapResponse['track']
+    // The overview holds phase 5 only; the full list adds a closed phase and a backlog item.
+    renderPage(roadmap({ open: [dated('5', 5)], track }), 'member', [], [
+      row({ id: 1, num: '1', status: 'DONE', track: { ...row().track, state: 'done' } }),
+      dated('5', 5),
+      row({ id: 90, num: '999.1', is_backlog: true, theme: null, title: 'Потом' }),
+    ])
+    const list = await screen.findByRole('list', { name: 'Roadmap timeline' })
+    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(2))
+    expect(requests).toContain('/phases')
+    expect(within(list).queryByText('Потом')).toBeNull()
+    expect(within(list).getByRole('img')).toHaveAccessibleName(
+      'Phase 5: Nov 9 – Nov 20, 5 of 10 tickets done, Behind',
+    )
+    expect(screen.getByTestId('timeline-overall')).toHaveTextContent(
+      'By today the plan expects 7 of 10 tickets done; 5 are done.',
+    )
+  })
+
+  it('says no phase has dates when none does, and still shows the overview', async () => {
+    renderPage()
+    expect(await screen.findByText(/No phase has dates yet\./)).toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'Open phases' })).toBeInTheDocument()
+  })
+
   it('fetches the roadmap and shows the four status tiles', async () => {
     renderPage()
     expect(await screen.findByRole('list', { name: 'Open phases' })).toBeInTheDocument()

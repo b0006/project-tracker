@@ -52,6 +52,9 @@ const row = (num: string, over: Partial<PhaseRow> = {}): PhaseRow => {
     status: 'TODO',
     optional: false,
     schedule: null,
+    start_date: null,
+    due_date: null,
+    track: { state: 'no_dates', expected_pct: null, expected_done: null, days_left: null },
     spec_labels: [],
     notes_md: null,
     depends_on: [],
@@ -75,6 +78,9 @@ const detail = (over: Partial<PhaseDetail> = {}): PhaseDetail => ({
   status: 'TODO',
   optional: false,
   schedule: null,
+  start_date: null,
+  due_date: null,
+  track: { state: 'no_dates', expected_pct: null, expected_done: null, days_left: null },
   spec_labels: [],
   notes_md: null,
   goal: 'Members chat.',
@@ -288,6 +294,8 @@ describe('PhaseEditor: create (tracer)', () => {
           depends_on: [],
           spec_labels: [],
           schedule: null,
+          start_date: null,
+          due_date: null,
           optional: false,
           notes_md: null,
         },
@@ -766,6 +774,55 @@ describe('PhaseEditor: edit', () => {
       { method: 'PATCH', path: '/phases/5', body: { goal: 'New goal', revision: 7 } },
     ])
     await drawerClosed()
+  })
+
+  it('sets both dates in one PATCH and clears them as a pair', async () => {
+    const dated = detail({ start_date: '2026-11-09', due_date: '2026-11-20', revision: 8 })
+    renderEdit(detail(), { write: { status: 200, body: dated } })
+    const dialog = await openEdit()
+    expect(screen.getByLabelText('Start date (optional)')).toHaveValue('')
+    type('Start date (optional)', '2026-11-09')
+    type('Due date (optional)', '2026-11-20')
+    save(dialog)
+    expect(await screen.findByText('Saved phase 5.')).toBeInTheDocument()
+    expect(writes).toEqual([
+      {
+        method: 'PATCH',
+        path: '/phases/5',
+        body: { start_date: '2026-11-09', due_date: '2026-11-20', revision: 7 },
+      },
+    ])
+    await drawerClosed()
+  })
+
+  it('loads the dates and clears both with nulls', async () => {
+    const dated = detail({ start_date: '2026-11-09', due_date: '2026-11-20' })
+    renderEdit(dated, { write: { status: 200, body: detail({ revision: 8 }) } })
+    const dialog = await openEdit()
+    expect(screen.getByLabelText('Start date (optional)')).toHaveValue('2026-11-09')
+    expect(screen.getByLabelText('Due date (optional)')).toHaveValue('2026-11-20')
+    type('Start date (optional)', '')
+    type('Due date (optional)', '')
+    save(dialog)
+    expect(await screen.findByText('Saved phase 5.')).toBeInTheDocument()
+    expect(writes).toEqual([
+      { method: 'PATCH', path: '/phases/5', body: { start_date: null, due_date: null, revision: 7 } },
+    ])
+    await drawerClosed()
+  })
+
+  it('refuses one date alone and a due date before the start, sending nothing', async () => {
+    renderEdit(detail())
+    const dialog = await openEdit()
+    type('Start date (optional)', '2026-11-20')
+    save(dialog)
+    expect(await screen.findByText('Set both dates, or clear both.')).toBeInTheDocument()
+    type('Due date (optional)', '2026-11-09')
+    save(dialog)
+    expect(
+      await screen.findByText("The due date can't be before the start date."),
+    ).toBeInTheDocument()
+    expect(writes).toEqual([])
   })
 
   it('saving with no change sends nothing, says so and closes', async () => {

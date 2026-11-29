@@ -18,7 +18,10 @@ import {
   isBacklogNum,
   OptionalTag,
   PhaseNum,
+  PhaseDates,
   PhaseProgress,
+  PhaseTrackTag,
+  trackLine,
   PhaseReadiness,
   PhaseStatusTag,
   sortByNum,
@@ -175,6 +178,18 @@ export const PhaseDetail = ({ phase, isLead, ticketsSlot }: Props) => {
                 {phase.schedule}
               </Text>
             </Flex>
+          )}
+          {phase.start_date && phase.due_date && (
+            <>
+              <PhaseDates phase={phase} />
+              {/* A closed phase already says Done in its status. */}
+              {phase.track.state !== 'done' && <PhaseTrackTag state={phase.track.state} />}
+              {trackLine(phase) && (
+                <Text type="secondary" style={{ ...small, overflowWrap: 'anywhere' }}>
+                  {trackLine(phase)}
+                </Text>
+              )}
+            </>
           )}
           {phase.spec_labels.map((label) => (
             <Link key={label} to={boardForLabel(label)} aria-label={`Board filtered by ${label}`}>

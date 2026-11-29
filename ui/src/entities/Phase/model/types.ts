@@ -7,6 +7,8 @@ export type {
   PhaseDetail,
   PhaseLinkRef,
   PhaseProgress,
+  PhaseTrack,
+  RoadmapTrack,
   PhaseCreate,
   PhasePatch,
   ImportReport,

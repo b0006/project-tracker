@@ -2275,11 +2275,18 @@ export type PhaseProgress = {
   open_tickets: number;
   total: number;
 };
+export type PhaseTrack = {
+  days_left: number | null;
+  expected_done: number | null;
+  expected_pct: number | null;
+  state: "no_dates" | "upcoming" | "on_track" | "behind" | "overdue" | "done";
+};
 export type PhaseRow = {
   area: string;
   blocks: PhaseLinkRef[];
   closed_at: string | null;
   depends_on: PhaseLinkRef[];
+  due_date: string | null;
   id: number;
   is_backlog: boolean;
   notes_md: string | null;
@@ -2291,9 +2298,11 @@ export type PhaseRow = {
   schedule: string | null;
   scope: string[];
   spec_labels: string[];
+  start_date: string | null;
   status: string;
   theme: string | null;
   title: string;
+  track: PhaseTrack;
 };
 export type PhaseListResponse = {
   phases: PhaseRow[];
@@ -2304,6 +2313,7 @@ export type PhaseDetail = {
   closed_at: string | null;
   created_at: string;
   depends_on: PhaseLinkRef[];
+  due_date: string | null;
   goal: string;
   id: number;
   is_backlog: boolean;
@@ -2316,22 +2326,26 @@ export type PhaseDetail = {
   schedule: string | null;
   scope: string[];
   spec_labels: string[];
+  start_date: string | null;
   status: string;
   success_criteria: string[];
   theme: string | null;
   tickets: TicketResponse[];
   title: string;
+  track: PhaseTrack;
   updated_at: string;
 };
 export type PhaseCreate = {
   area: string;
   depends_on?: string[];
+  due_date?: string | null;
   goal?: string;
   notes_md?: string | null;
   num: string;
   optional?: boolean;
   schedule?: string | null;
   spec_labels?: string[];
+  start_date?: string | null;
   status?: string;
   success_criteria?: string[];
   title: string;
@@ -2339,6 +2353,7 @@ export type PhaseCreate = {
 export type PhasePatch = {
   area?: string | null;
   depends_on?: string[] | null;
+  due_date?: string | null;
   goal?: string | null;
   notes_md?: string | null;
   num?: string | null;
@@ -2346,6 +2361,7 @@ export type PhasePatch = {
   revision?: number | null;
   schedule?: string | null;
   spec_labels?: string[] | null;
+  start_date?: string | null;
   status?: string | null;
   success_criteria?: string[] | null;
   title?: string | null;
@@ -2495,11 +2511,24 @@ export type RoadmapCounts = {
   TODO: number;
   backlog: number;
 };
+export type RoadmapTrack = {
+  done: number;
+  due_date: string | null;
+  expected_done: number;
+  phases: {
+    [key: string]: number;
+  };
+  start_date: string | null;
+  state: "no_dates" | "on_track" | "behind" | "overdue" | "done";
+  today: string;
+  total: number;
+};
 export type RoadmapResponse = {
   backlog: PhaseRow[];
   counts: RoadmapCounts;
   open: PhaseRow[];
   recently_closed: PhaseRow[];
+  track: RoadmapTrack;
 };
 export type ImportPhaseCounts = {
   create: number;

@@ -61,6 +61,9 @@ const row = (over: Partial<PhaseRow> = {}): PhaseRow => ({
   status: 'TODO',
   optional: false,
   schedule: 'W3–W4 (демо 1)',
+  start_date: null,
+  due_date: null,
+  track: { state: 'no_dates', expected_pct: null, expected_done: null, days_left: null },
   spec_labels: [],
   notes_md: null,
   depends_on: [],
@@ -77,6 +80,16 @@ const roadmap = (over: Partial<RoadmapResponse> = {}): RoadmapResponse => ({
   open: [row()],
   recently_closed: [],
   backlog: [],
+  track: {
+    state: 'no_dates',
+    today: '2026-11-18',
+    start_date: null,
+    due_date: null,
+    done: 0,
+    expected_done: 0,
+    total: 0,
+    phases: { no_dates: 0, upcoming: 0, on_track: 0, behind: 0, overdue: 0, done: 0 },
+  },
   ...over,
 })
 
@@ -314,6 +327,9 @@ const backlogItem = (num: string, over: Partial<PhaseRow> = {}): PhaseRow =>
     scope: [],
     is_backlog: true,
     schedule: null,
+    start_date: null,
+    due_date: null,
+    track: { state: 'no_dates', expected_pct: null, expected_done: null, days_left: null },
     ...over,
   })
 
