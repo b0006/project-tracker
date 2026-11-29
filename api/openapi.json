@@ -5532,7 +5532,7 @@
         "type": "object"
       },
       "PhaseCreate": {
-        "description": "A new phase. `num` is a string like \"5.2\"; `depends_on` lists phase numbers that exist\nalready. Limits (422 with a code, checked after the role check): title at most 200\ncharacters and «Theme — a, b, c» unless the number is 999.x (`invalid_phase_title`); goal and\nnotes at most 4000, at most 20 success criteria of at most 500, schedule at most 100, area one\nof the ticket areas, status TODO, IN_PROGRESS or DONE, a 999.x phase always TODO\n(`invalid_phase`, `field` names the field); at most 10 spec labels like spec:login\n(`invalid_spec_labels`).",
+        "description": "A new phase. `num` is a string like \"5.2\"; `depends_on` lists phase numbers that exist\nalready. Limits (422 with a code, checked after the role check): title at most 200\ncharacters and «Theme — a, b, c» unless the number is 999.x (`invalid_phase_title`); goal and\nnotes at most 4000, at most 20 success criteria of at most 500, schedule at most 100,\n`start_date` and `due_date` as `YYYY-MM-DD`, both or neither, the start not after the due\ndate, area one\nof the ticket areas, status TODO, IN_PROGRESS or DONE, a 999.x phase always TODO\n(`invalid_phase`, `field` names the field); at most 10 spec labels like spec:login\n(`invalid_spec_labels`).",
         "properties": {
           "area": {
             "title": "Area",
@@ -5544,6 +5544,18 @@
             },
             "title": "Depends On",
             "type": "array"
+          },
+          "due_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Date"
           },
           "goal": {
             "default": "",
@@ -5587,6 +5599,18 @@
             },
             "title": "Spec Labels",
             "type": "array"
+          },
+          "start_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Date"
           },
           "status": {
             "default": "TODO",
@@ -5649,6 +5673,18 @@
             },
             "title": "Depends On",
             "type": "array"
+          },
+          "due_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Date"
           },
           "goal": {
             "title": "Goal",
@@ -5717,6 +5753,18 @@
             "title": "Spec Labels",
             "type": "array"
           },
+          "start_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Date"
+          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -5750,6 +5798,9 @@
             "title": "Title",
             "type": "string"
           },
+          "track": {
+            "$ref": "#/components/schemas/PhaseTrack"
+          },
           "updated_at": {
             "format": "date-time",
             "title": "Updated At",
@@ -5767,6 +5818,9 @@
           "status",
           "optional",
           "schedule",
+          "start_date",
+          "due_date",
+          "track",
           "spec_labels",
           "notes_md",
           "depends_on",
@@ -5970,7 +6024,7 @@
         "type": "object"
       },
       "PhasePatch": {
-        "description": "An edit of one phase (D-08): send only the fields that change, plus the `revision` you\nloaded (422 `revision_required` without it, 409 `stale_phase` when it is old; the body adds\nthe current `revision`). A patch that changes nothing writes nothing and keeps the revision.\n`num` renumbers the phase (its tickets and links follow it; 409 `phase_num_taken`); a 999.x\nnumber needs status TODO. `depends_on` replaces the whole dependency list (422\n`unknown_phases`, or `phase_cycle` with `path` when it would make a loop). Limits as on\ncreate.",
+        "description": "An edit of one phase (D-08): send only the fields that change, plus the `revision` you\nloaded (422 `revision_required` without it, 409 `stale_phase` when it is old; the body adds\nthe current `revision`). A patch that changes nothing writes nothing and keeps the revision.\n`num` renumbers the phase (its tickets and links follow it; 409 `phase_num_taken`); a 999.x\nnumber needs status TODO. `depends_on` replaces the whole dependency list (422\n`unknown_phases`, or `phase_cycle` with `path` when it would make a loop). `start_date` and\n`due_date` are `YYYY-MM-DD` or null: the result must have both or neither (a date left out\nkeeps its stored value), so the first window and a clear send both. Limits as on create.",
         "properties": {
           "area": {
             "anyOf": [
@@ -5996,6 +6050,18 @@
               }
             ],
             "title": "Depends On"
+          },
+          "due_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Date"
           },
           "goal": {
             "anyOf": [
@@ -6076,6 +6142,18 @@
               }
             ],
             "title": "Spec Labels"
+          },
+          "start_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Date"
           },
           "status": {
             "anyOf": [
@@ -6205,6 +6283,18 @@
             "title": "Depends On",
             "type": "array"
           },
+          "due_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Date"
+          },
           "id": {
             "title": "Id",
             "type": "integer"
@@ -6268,6 +6358,18 @@
             "title": "Spec Labels",
             "type": "array"
           },
+          "start_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Date"
+          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -6286,6 +6388,9 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "track": {
+            "$ref": "#/components/schemas/PhaseTrack"
           }
         },
         "required": [
@@ -6299,6 +6404,9 @@
           "status",
           "optional",
           "schedule",
+          "start_date",
+          "due_date",
+          "track",
           "spec_labels",
           "notes_md",
           "depends_on",
@@ -6309,6 +6417,64 @@
           "revision"
         ],
         "title": "PhaseRow",
+        "type": "object"
+      },
+      "PhaseTrack": {
+        "description": "The on-track signal of one phase (ADR 0031), computed on read against today's team day.\n`state`: `done` (the phase is DONE), `no_dates` (no planned window), `upcoming` (today is\nbefore `start_date`), `overdue` (`due_date` has passed and the phase is not DONE), `behind`\n(inside the window, the done share of its tickets trails the expected share by more than 10\npoints) or `on_track`. The expected share is linear over the window's Monday-to-Friday days\nthat ended before today.",
+        "properties": {
+          "days_left": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days Left"
+          },
+          "expected_done": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Done"
+          },
+          "expected_pct": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Pct"
+          },
+          "state": {
+            "enum": [
+              "no_dates",
+              "upcoming",
+              "on_track",
+              "behind",
+              "overdue",
+              "done"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "expected_pct",
+          "expected_done",
+          "days_left"
+        ],
+        "title": "PhaseTrack",
         "type": "object"
       },
       "PlanItem": {
@@ -7230,15 +7396,95 @@
             },
             "title": "Recently Closed",
             "type": "array"
+          },
+          "track": {
+            "$ref": "#/components/schemas/RoadmapTrack"
           }
         },
         "required": [
           "counts",
           "open",
           "recently_closed",
-          "backlog"
+          "backlog",
+          "track"
         ],
         "title": "RoadmapResponse",
+        "type": "object"
+      },
+      "RoadmapTrack": {
+        "description": "The whole roadmap's on-track line over its numbered phases (the 999.x backlog has no\nplan): `state` is `no_dates` (no phase has dates), `done` (every dated phase is DONE),\n`overdue` (some phase is), `behind` (the tickets done in the dated phases trail the plan by\nmore than a tenth of them) or `on_track`. `done` of `total` tickets in the dated phases are\ndone; the plan says `expected_done` by `today` (the team's day). `start_date` and `due_date`\nspan the dated phases. `phases` counts the numbered phases by their own state.",
+        "properties": {
+          "done": {
+            "title": "Done",
+            "type": "integer"
+          },
+          "due_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Date"
+          },
+          "expected_done": {
+            "title": "Expected Done",
+            "type": "integer"
+          },
+          "phases": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Phases",
+            "type": "object"
+          },
+          "start_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Date"
+          },
+          "state": {
+            "enum": [
+              "no_dates",
+              "on_track",
+              "behind",
+              "overdue",
+              "done"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "today": {
+            "format": "date",
+            "title": "Today",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "state",
+          "today",
+          "start_date",
+          "due_date",
+          "done",
+          "expected_done",
+          "total",
+          "phases"
+        ],
+        "title": "RoadmapTrack",
         "type": "object"
       },
       "RoleChangeRequest": {

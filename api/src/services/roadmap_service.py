@@ -23,13 +23,16 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError as PydanticValidationError
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..core import phase_track
+from ..core.config import settings
 from ..core.dep_graph import find_cycle
 from ..core.enums import AREAS, PRIORITIES, STATUSES, TYPES
 from ..core.errors import (
@@ -79,6 +82,12 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
+def team_today(now: datetime | None = None) -> date:
+    """Today's `TEAM_TZ` day: the day the on-track rule measures against (team logic never
+    reads a person's zone)."""
+    return (now or _now()).astimezone(ZoneInfo(settings.TEAM_TZ)).date()
+
+
 # ── Views (the schemas' converters turn these into REST / MCP shapes) ─────────
 
 
@@ -109,6 +118,9 @@ class PhaseView:
     status: str
     optional: bool
     schedule: str | None
+    start_date: date | None
+    due_date: date | None
+    track: phase_track.PhaseTrack
     spec_labels: list[str]
     notes_md: str | None
     depends_on: list[LinkView]
@@ -129,6 +141,8 @@ class RoadmapView:
     open: list[PhaseView]
     recently_closed: list[PhaseView]
     backlog: list[PhaseView]
+    # The overall on-track line over the numbered phases (ADR 0031).
+    track: phase_track.OverallTrack
 
 
 @dataclass(frozen=True)
@@ -200,8 +214,10 @@ async def _progress_by_phase(db: AsyncSession) -> dict[int, ProgressView]:
     return out
 
 
-async def _views(db: AsyncSession) -> list[PhaseView]:
-    """Every phase as a view, in number order."""
+async def _views(db: AsyncSession, *, today: date | None = None) -> list[PhaseView]:
+    """Every phase as a view, in number order. `track` is the on-track signal against `today`
+    (the `TEAM_TZ` day by default), computed on read by `core/phase_track`."""
+    today = today or team_today()
     phases = list((await db.execute(select(Phase))).scalars())
     links = (await db.execute(select(PhaseLink.phase_id, PhaseLink.depends_on_id))).all()
     progress = await _progress_by_phase(db)
@@ -224,6 +240,7 @@ async def _views(db: AsyncSession) -> list[PhaseView]:
         backlog = is_backlog(p.num)
         theme, scope = _split_title(p, backlog)
         depends_on = refs(deps.get(p.id, []))
+        phase_progress = progress.get(p.id) or _empty_progress()
         views.append(
             PhaseView(
                 id=p.id,
@@ -236,12 +253,22 @@ async def _views(db: AsyncSession) -> list[PhaseView]:
                 status=p.status,
                 optional=p.optional,
                 schedule=p.schedule,
+                start_date=p.start_date,
+                due_date=p.due_date,
+                track=phase_track.phase_track(
+                    status=p.status,
+                    start=p.start_date,
+                    due=p.due_date,
+                    done=phase_progress.done,
+                    total=phase_progress.total,
+                    today=today,
+                ),
                 spec_labels=list(p.spec_labels or []),
                 notes_md=p.notes_md,
                 depends_on=depends_on,
                 blocks=refs(dependants.get(p.id, [])),
                 ready=all(d.status == "DONE" for d in depends_on),
-                progress=progress.get(p.id) or _empty_progress(),
+                progress=phase_progress,
                 closed_at=p.closed_at,
                 revision=p.revision,
                 goal=p.goal,
@@ -260,10 +287,11 @@ def _recently_closed(done: list[PhaseView]) -> list[PhaseView]:
     return sorted(by_number, key=lambda v: v.closed_at or floor, reverse=True)[:RECENTLY_CLOSED]
 
 
-async def overview(db: AsyncSession) -> RoadmapView:
-    """The roadmap page (D-10): counts, the open phases, the recently closed ones and the
-    backlog."""
-    views = await _views(db)
+async def overview(db: AsyncSession, *, today: date | None = None) -> RoadmapView:
+    """The roadmap page (D-10): counts, the open phases, the recently closed ones, the backlog
+    and the overall on-track line over the numbered phases (the backlog has no plan)."""
+    today = today or team_today()
+    views = await _views(db, today=today)
     numbered = [v for v in views if not v.is_backlog]
     backlog = [v for v in views if v.is_backlog]
     counts = {s: sum(1 for v in numbered if v.status == s) for s in ("TODO", "IN_PROGRESS", "DONE")}
@@ -273,6 +301,19 @@ async def overview(db: AsyncSession) -> RoadmapView:
         open=[v for v in numbered if v.status in OPEN_STATUSES],
         recently_closed=_recently_closed([v for v in numbered if v.status == "DONE"]),
         backlog=backlog,
+        track=phase_track.overall_track(
+            (
+                phase_track.TrackInput(
+                    status=v.status,
+                    start=v.start_date,
+                    due=v.due_date,
+                    done=v.progress.done,
+                    total=v.progress.total,
+                )
+                for v in numbered
+            ),
+            today=today,
+        ),
     )
 
 
@@ -353,12 +394,24 @@ def _text(fields: dict[str, Any], name: str, limit: int, *, optional: bool) -> s
     return value
 
 
+_DATE_FIELDS = ("start_date", "due_date")
+
+
+def _check_window(start: date | None, due: date | None, *, field: str = "due_date") -> None:
+    """The window rule (`phase_track.check_window`) as 422 `invalid_phase` with `field`."""
+    try:
+        phase_track.check_window(start, due, field=field)
+    except phase_track.PhaseDateError as e:
+        raise _invalid(e.field, e.detail) from None
+
+
 def _validate_fields(fields: dict[str, Any], *, backlog: bool) -> dict[str, Any]:
     """Check and normalise the phase fields present in `fields` (all of them on create, the
     changed ones on update), for a backlog (999.x) phase or a numbered one. Returns the values to
     store. Codes: `invalid_phase_title` for the title; `invalid_phase` with `field` naming the
-    field for goal, success criteria, schedule, notes, area, status (a backlog phase is always
-    TODO) and optional; `invalid_spec_labels` for the spec labels."""
+    field for goal, success criteria, schedule, the dates (each one alone: the window rule is
+    `_check_window`, which needs both), notes, area, status (a backlog phase is always TODO) and
+    optional; `invalid_spec_labels` for the spec labels."""
     out: dict[str, Any] = {}
     if "title" in fields:
         title = fields["title"]
@@ -390,6 +443,12 @@ def _validate_fields(fields: dict[str, Any], *, backlog: bool) -> dict[str, Any]
     if "schedule" in fields:
         schedule = _text(fields, "schedule", MAX_SCHEDULE, optional=True)
         out["schedule"] = (schedule or "").strip() or None
+    for name in _DATE_FIELDS:
+        if name in fields:
+            try:
+                out[name] = phase_track.parse_date(fields[name], name)
+            except phase_track.PhaseDateError as e:
+                raise _invalid(e.field, e.detail) from None
     if "notes_md" in fields:
         notes = _text(fields, "notes_md", MAX_NOTES, optional=True)
         out["notes_md"] = notes if notes and notes.strip() else None
@@ -432,6 +491,8 @@ _CREATE_DEFAULTS: dict[str, Any] = {
     "success_criteria": [],
     "spec_labels": [],
     "schedule": None,
+    "start_date": None,
+    "due_date": None,
     "optional": False,
     "notes_md": None,
 }
@@ -440,7 +501,8 @@ _FIELDS = ("title", "area", *_CREATE_DEFAULTS)
 
 async def create_phase(db: AsyncSession, *, actor: Actor, data: dict[str, Any]) -> Phase:
     """A lead adds a phase (D-01, D-08). Order: role (403), number (422 `invalid_phase_num`),
-    title and fields (422), number taken (409 `phase_num_taken`), dependencies (422
+    title and fields (422; the dates are both set or both null, `start_date` not after
+    `due_date`), number taken (409 `phase_num_taken`), dependencies (422
     `unknown_phases`, body field `nums`), insert. Created DONE sets `closed_at`. Only flushes."""
     require_lead(actor)
     num = normalise_num(data.get("num"))
@@ -448,6 +510,7 @@ async def create_phase(db: AsyncSession, *, actor: Actor, data: dict[str, Any]) 
     fields.setdefault("title", None)
     fields.setdefault("area", None)
     clean = _validate_fields(fields, backlog=is_backlog(num))
+    _check_window(clean["start_date"], clean["due_date"])
     if await find_by_num(db, num) is not None:
         raise ConflictError("phase_num_taken", "A phase already has this number.")
     depends_on = await _resolve_nums(db, data.get("depends_on") or [])
@@ -551,6 +614,14 @@ async def update_phase(db: AsyncSession, *, actor: Actor, num: object, patch: di
         fields.setdefault("title", phase.title)
         fields.setdefault("status", phase.status)
     clean = _validate_fields(fields, backlog=is_backlog(new_num))
+    if "start_date" in clean or "due_date" in clean:
+        # The window is checked on the result: a date left out keeps its stored value, so one
+        # date alone moves an existing window, and a first window or a clear sends both.
+        _check_window(
+            clean.get("start_date", phase.start_date),
+            clean.get("due_date", phase.due_date),
+            field="due_date" if "due_date" in clean else "start_date",
+        )
     if renumber and await find_by_num(db, new_num) is not None:
         raise ConflictError("phase_num_taken", "Another phase already has this number.")
     new_deps: set[int] | None = None
@@ -869,6 +940,8 @@ async def _check_file(db: AsyncSession, parsed: RoadmapFile) -> tuple[list[_File
                 "goal": fp.goal,
                 "success_criteria": fp.success_criteria,
                 "schedule": fp.weeks,
+                "start_date": fp.start_date,
+                "due_date": fp.due_date,
                 "optional": fp.optional,
                 "spec_labels": fp.spec_labels,
                 "notes_md": None,
@@ -877,6 +950,11 @@ async def _check_file(db: AsyncSession, parsed: RoadmapFile) -> tuple[list[_File
             path=path,
             errors=errors,
         )
+        if "start_date" in clean and "due_date" in clean:
+            try:
+                phase_track.check_window(clean["start_date"], clean["due_date"])
+            except phase_track.PhaseDateError as e:
+                errors.append({"path": f"{path}.{e.field}", "message": e.detail})
         entry = _FilePhase(path=path, num=num, backlog=False, title=fp.title, clean=clean)
         keys: set[str] = set()
         for j, ft in enumerate(fp.tickets):
@@ -908,6 +986,7 @@ async def _check_file(db: AsyncSession, parsed: RoadmapFile) -> tuple[list[_File
             errors=errors,
         )
         clean.update(status="TODO", goal="", success_criteria=[], schedule=None, optional=False)
+        clean.update(start_date=None, due_date=None)
         clean["spec_labels"] = []
         entries.append(_FilePhase(path=path, num=num, backlog=True, title=fb.title, clean=clean))
 
@@ -1073,7 +1152,10 @@ async def import_roadmap(
         tracker_num = None
         if existing is not None:
             targets[entry.num] = existing
-            fields = [f for f in _PHASE_COMPARE if getattr(existing, f) != entry.clean[f]]
+            # The dates compare only when the file carries a window: a file without one says
+            # nothing about the dates the lead set in the app.
+            compare = _PHASE_COMPARE + (_DATE_FIELDS if entry.clean["due_date"] else ())
+            fields = [f for f in compare if getattr(existing, f) != entry.clean[f]]
             if existing.num != entry.num:
                 tracker_num = existing.num
                 fields.insert(0, "num")

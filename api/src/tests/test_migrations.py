@@ -72,7 +72,9 @@ _SUB = _sub_lead_migration()
 _DEPS = _deps_migration()
 _DBS = _db_schema_migration()
 _PRD = _pr_digest_migration()
-HEAD = _PRD.revision
+# The phase-dates migration (ADR 0031), found by its `*_phase_dates.py` slug.
+_PDATES = _load_migration("phase_dates", "phase_dates_migration")
+HEAD = _PDATES.revision
 # The PR-digest migration (Phase 12) and the revision before it.
 PRD_REV = _PRD.revision
 PRD_PREV = _PRD.down_revision
@@ -3159,3 +3161,76 @@ def test_pr_digest_migration_round_trip_restores_the_same_schema(db: Path):
 
     assert _schema_clauses(db) == schema
     assert _q(db, "PRAGMA foreign_key_check") == []
+
+
+# ── Phase dates (ADR 0031): phases.start_date, phases.due_date ───────────────────────────────
+# These tests use only the phase-dates revision and its down revision (read from
+# `*_phase_dates.py`), so they do not move when HEAD does.
+
+PDATES_REV = _PDATES.revision
+PDATES_PREV = _PDATES.down_revision
+
+
+def _phases_column(db: Path, name: str) -> tuple | None:
+    return next((c for c in _q(db, "PRAGMA table_info(phases)") if c[1] == name), None)
+
+
+def test_phase_dates_migration_adds_and_drops_the_two_dates(db: Path):
+    _ok(db, "upgrade", PDATES_PREV)
+    _exec(
+        db,
+        (_INSERT_USER, ("andrew", "Andrew")),
+        (_INSERT_TICKET, ("Kept ticket",)),
+        (_INSERT_PHASE, ("1", "TODO")),
+        (_INSERT_PHASE, ("2", "DONE")),
+        ("UPDATE phases SET schedule = 'W1-W2' WHERE num = '1'", ()),
+        ("UPDATE tickets SET phase_id = 1", ()),
+        ("INSERT INTO phase_links (phase_id, depends_on_id) VALUES (2, 1)", ()),
+    )
+    assert _phases_column(db, "start_date") is None
+    assert _phases_column(db, "due_date") is None
+    triggers = _names(db, "trigger")
+    indexes = _names(db, "index")
+    before = _q(db, "SELECT id, num, title, area, status, schedule, revision FROM phases")
+
+    _ok(db, "upgrade", PDATES_REV)
+
+    assert _version(db) == PDATES_REV
+    for name in ("start_date", "due_date"):
+        col = _phases_column(db, name)
+        # (cid, name, type, notnull, dflt_value, pk): DATE, nullable, no default.
+        assert col is not None and (col[2], col[3], col[4]) == ("DATE", 0, None), col
+    # Every phase kept as it was, with no dates; the free-text schedule is untouched.
+    assert _q(db, "SELECT id, num, title, area, status, schedule, revision FROM phases") == before
+    assert _q(db, "SELECT start_date, due_date FROM phases") == [(None, None), (None, None)]
+    # A plain ADD COLUMN: no rebuild, so ids, links, the ticket's phase and every trigger stay.
+    assert _q(db, "SELECT phase_id, depends_on_id FROM phase_links") == [(2, 1)]
+    assert _q(db, "SELECT phase_id FROM tickets") == [(1,)]
+    assert _names(db, "trigger") == triggers
+    assert _names(db, "index") == indexes
+    assert _q(db, "SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH 'Kept'") == [(1,)]
+    assert "AUTOINCREMENT" in _q(db, "SELECT sql FROM sqlite_master WHERE name = 'phases'")[0][0]
+    # The previous release's insert (no date columns) still works: deploy-safe.
+    _exec(
+        db,
+        (_INSERT_PHASE, ("3", "TODO")),
+        ("UPDATE phases SET start_date = '2026-11-09', due_date = '2026-11-20' WHERE id = 1", ()),
+    )
+    assert _q(db, "SELECT start_date, due_date FROM phases WHERE id = 3") == [(None, None)]
+
+    _ok(db, "downgrade", PDATES_PREV)
+
+    assert _version(db) == PDATES_PREV
+    assert _phases_column(db, "start_date") is None
+    assert _phases_column(db, "due_date") is None
+    assert _q(db, "SELECT id, num, schedule FROM phases ORDER BY id") == [
+        (1, "1", "W1-W2"),
+        (2, "2", None),
+        (3, "3", None),
+    ]
+    assert _q(db, "SELECT phase_id, depends_on_id FROM phase_links") == [(2, 1)]
+    assert _q(db, "SELECT phase_id FROM tickets") == [(1,)]
+    assert _names(db, "trigger") == triggers
+
+    _ok(db, "upgrade", PDATES_REV)
+    assert _q(db, "SELECT start_date, due_date FROM phases WHERE id = 1") == [(None, None)]

@@ -12,8 +12,8 @@ nothing about any phase (ADR 0010).
 
 from __future__ import annotations
 
-from datetime import datetime
-from typing import TYPE_CHECKING, Annotated, Any
+from datetime import date, datetime
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, WithJsonSchema
 
@@ -31,6 +31,13 @@ if TYPE_CHECKING:
 # A phase number exactly as the client sent it. `roadmap_service` parses it after its role check
 # (`phase_nums.normalise_num`: strings only, so `5.10` can never arrive as the float 5.1).
 PhaseNumInput = Annotated[Any, WithJsonSchema({"type": "string"})]
+
+# A phase date exactly as the client sent it: `YYYY-MM-DD` or null. Loose for the same reason as
+# the number: `roadmap_service` checks it after its role check (`phase_track.parse_date`), so a
+# malformed date is 422 `invalid_phase` with `field`, never a framework 422 ahead of the 403.
+PhaseDateInput = Annotated[
+    Any, WithJsonSchema({"anyOf": [{"type": "string", "format": "date"}, {"type": "null"}]})
+]
 
 
 class PhaseLinkRef(BaseModel):
@@ -51,6 +58,41 @@ class PhaseProgress(BaseModel):
     by_status: dict[str, int]
 
 
+class PhaseTrack(BaseModel):
+    """The on-track signal of one phase (ADR 0031), computed on read against today's team day.
+    `state`: `done` (the phase is DONE), `no_dates` (no planned window), `upcoming` (today is
+    before `start_date`), `overdue` (`due_date` has passed and the phase is not DONE), `behind`
+    (inside the window, the done share of its tickets trails the expected share by more than 10
+    points) or `on_track`. The expected share is linear over the window's Monday-to-Friday days
+    that ended before today."""
+
+    state: Literal["no_dates", "upcoming", "on_track", "behind", "overdue", "done"]
+    # Floor of the expected share in percent, and that share of `progress.total` rounded down;
+    # null without dates.
+    expected_pct: int | None
+    expected_done: int | None
+    # Calendar days from today to `due_date` (0 on the day, negative after it); null without dates.
+    days_left: int | None
+
+
+class RoadmapTrack(BaseModel):
+    """The whole roadmap's on-track line over its numbered phases (the 999.x backlog has no
+    plan): `state` is `no_dates` (no phase has dates), `done` (every dated phase is DONE),
+    `overdue` (some phase is), `behind` (the tickets done in the dated phases trail the plan by
+    more than a tenth of them) or `on_track`. `done` of `total` tickets in the dated phases are
+    done; the plan says `expected_done` by `today` (the team's day). `start_date` and `due_date`
+    span the dated phases. `phases` counts the numbered phases by their own state."""
+
+    state: Literal["no_dates", "on_track", "behind", "overdue", "done"]
+    today: date
+    start_date: date | None
+    due_date: date | None
+    done: int
+    expected_done: int
+    total: int
+    phases: dict[str, int]
+
+
 class PhaseRow(BaseModel):
     id: int
     num: str
@@ -63,6 +105,10 @@ class PhaseRow(BaseModel):
     status: str
     optional: bool
     schedule: str | None
+    # The planned window (ADR 0031): inclusive calendar days, both set or both null.
+    start_date: date | None
+    due_date: date | None
+    track: PhaseTrack
     spec_labels: list[str]
     notes_md: str | None
     depends_on: list[PhaseLinkRef]
@@ -91,6 +137,7 @@ class RoadmapResponse(BaseModel):
     recently_closed: list[PhaseRow]
     # Every 999.x phase in number order, unpaged.
     backlog: list[PhaseRow]
+    track: RoadmapTrack
 
 
 class PhaseListResponse(BaseModel):
@@ -147,7 +194,9 @@ class PhaseCreate(BaseModel):
     """A new phase. `num` is a string like "5.2"; `depends_on` lists phase numbers that exist
     already. Limits (422 with a code, checked after the role check): title at most 200
     characters and «Theme — a, b, c» unless the number is 999.x (`invalid_phase_title`); goal and
-    notes at most 4000, at most 20 success criteria of at most 500, schedule at most 100, area one
+    notes at most 4000, at most 20 success criteria of at most 500, schedule at most 100,
+    `start_date` and `due_date` as `YYYY-MM-DD`, both or neither, the start not after the due
+    date, area one
     of the ticket areas, status TODO, IN_PROGRESS or DONE, a 999.x phase always TODO
     (`invalid_phase`, `field` names the field); at most 10 spec labels like spec:login
     (`invalid_spec_labels`)."""
@@ -161,6 +210,8 @@ class PhaseCreate(BaseModel):
     depends_on: list[PhaseNumInput] = Field(default_factory=list)
     spec_labels: list[str] = Field(default_factory=list)
     schedule: str | None = None
+    start_date: PhaseDateInput = None
+    due_date: PhaseDateInput = None
     optional: bool = False
     notes_md: str | None = None
 
@@ -171,8 +222,9 @@ class PhasePatch(BaseModel):
     the current `revision`). A patch that changes nothing writes nothing and keeps the revision.
     `num` renumbers the phase (its tickets and links follow it; 409 `phase_num_taken`); a 999.x
     number needs status TODO. `depends_on` replaces the whole dependency list (422
-    `unknown_phases`, or `phase_cycle` with `path` when it would make a loop). Limits as on
-    create."""
+    `unknown_phases`, or `phase_cycle` with `path` when it would make a loop). `start_date` and
+    `due_date` are `YYYY-MM-DD` or null: the result must have both or neither (a date left out
+    keeps its stored value), so the first window and a clear send both. Limits as on create."""
 
     num: PhaseNumInput | None = None
     title: str | None = None
@@ -183,6 +235,8 @@ class PhasePatch(BaseModel):
     depends_on: list[PhaseNumInput] | None = None
     spec_labels: list[str] | None = None
     schedule: str | None = None
+    start_date: PhaseDateInput = None
+    due_date: PhaseDateInput = None
     optional: bool | None = None
     notes_md: str | None = None
     revision: int | None = None
@@ -213,6 +267,14 @@ def _row_fields(view: PhaseView) -> dict[str, Any]:
         "status": view.status,
         "optional": view.optional,
         "schedule": view.schedule,
+        "start_date": view.start_date,
+        "due_date": view.due_date,
+        "track": PhaseTrack(
+            state=view.track.state,
+            expected_pct=view.track.expected_pct,
+            expected_done=view.track.expected_done,
+            days_left=view.track.days_left,
+        ),
         "spec_labels": list(view.spec_labels),
         "notes_md": view.notes_md,
         "depends_on": [_link(x) for x in view.depends_on],
@@ -234,6 +296,16 @@ def roadmap_response(view: RoadmapView) -> RoadmapResponse:
         open=[phase_row(v) for v in view.open],
         recently_closed=[phase_row(v) for v in view.recently_closed],
         backlog=[phase_row(v) for v in view.backlog],
+        track=RoadmapTrack(
+            state=view.track.state,
+            today=view.track.today,
+            start_date=view.track.start_date,
+            due_date=view.track.due_date,
+            done=view.track.done,
+            expected_done=view.track.expected_done,
+            total=view.track.total,
+            phases=dict(view.track.phases),
+        ),
     )
 
 
