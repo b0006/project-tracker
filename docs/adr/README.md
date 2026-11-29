@@ -36,3 +36,4 @@ New deviations take the **next free number**: one above the last row of the tabl
 | 0028 | Read-only bot queries in the team chat | accepted | [0028](0028-read-only-bot-queries.md) |
 | 0029 | DB schema view: mermaid diagrams in Docs and a generated read-only schema page | accepted | [0029](0029-db-schema-view.md) |
 | 0030 | PR digest: an org-wide PR store and generic Telegram publications | accepted | [0030](0030-pr-digest-publications.md) |
+| 0031 | Phase dates and one on-track rule computed by the server | accepted | [0031](0031-phase-dates-on-track.md) |

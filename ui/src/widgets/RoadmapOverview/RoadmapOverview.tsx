@@ -14,6 +14,8 @@ interface Props {
   isLead: boolean
   /** The lead's empty-state buttons (05.2-08 New phase, 05.2-09 Import roadmap). Members: none. */
   emptyActions?: ReactNode
+  /** The timeline card, shown under the tiles (the page composes it: a widget imports none). */
+  timeline?: ReactNode
 }
 
 // The status tiles, in UI-SPEC order: counts only, no percentages or "complete" share (U3).
@@ -122,7 +124,7 @@ export const RoadmapOverviewSkeleton = () => {
  * Backlog from xl (one column below it), or the empty state.
  * Reads no role; the page passes `isLead` and the lead's empty-state actions.
  */
-export const RoadmapOverview = ({ data, isLead, emptyActions }: Props) => {
+export const RoadmapOverview = ({ data, isLead, emptyActions, timeline }: Props) => {
   const cardBody = useCardBody()
 
   if (isEmptyRoadmap(data)) return <EmptyRoadmap isLead={isLead} actions={emptyActions} />
@@ -141,6 +143,7 @@ export const RoadmapOverview = ({ data, isLead, emptyActions }: Props) => {
           </Col>
         ))}
       </Row>
+      {timeline}
       <Row gutter={[24, 16]}>
         <Col xs={24} xl={16}>
           <Card title={<CountTitle title="Open phases" count={open.length} unit="open phase" />} styles={cardBody}>

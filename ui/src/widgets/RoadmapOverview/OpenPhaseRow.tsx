@@ -3,11 +3,14 @@ import { CalendarOutlined } from '@ant-design/icons'
 import {
   OptionalTag,
   PhaseBlocks,
+  PhaseDates,
   PhaseNum,
   PhaseProgress,
   PhaseReadiness,
   PhaseStatusTag,
   PhaseTitle,
+  PhaseTrackTag,
+  trackLine,
   type PhaseRow,
 } from '@/entities/Phase'
 import { getRoutePhase } from '@/shared/const/router'
@@ -20,7 +23,8 @@ const INDENT = 64
 /**
  * One open phase (D-10, D-11, UI-SPEC Contract 2, U4, U6), three lines:
  * 1. number chip, the theme + scope link, the status tag and the Optional tag;
- * 2. (12px, wraps) the area tag, the schedule, readiness and blocks;
+ * 2. (12px, wraps) the area tag, the schedule, the dates with the on-track tag (ADR 0031; only
+ *    for a phase with dates), readiness and blocks;
  * 3. the ticket progress bar (at most 320px) and its count, or "No tickets yet".
  * From md lines 2-3 are indented under the title. Below md the chip and the tags take line 1 and
  * the title its own full-width line: a 100-character title next to them would get ~60px at 320px.
@@ -38,6 +42,7 @@ export const OpenPhaseRow = ({ phase, first }: { phase: PhaseRow; first: boolean
     </>
   )
   const indent = wide ? { paddingInlineStart: INDENT } : undefined
+  const planLine = trackLine(phase)
   return (
     <li
       style={{
@@ -70,6 +75,17 @@ export const OpenPhaseRow = ({ phase, first }: { phase: PhaseRow; first: boolean
                 {phase.schedule}
               </Text>
             </Flex>
+          ) : null}
+          {phase.start_date && phase.due_date ? (
+            <>
+              <PhaseDates phase={phase} />
+              <PhaseTrackTag state={phase.track.state} />
+              {planLine && (
+                <Text type="secondary" style={{ ...small, overflowWrap: 'anywhere' }}>
+                  {planLine}
+                </Text>
+              )}
+            </>
           ) : null}
           <PhaseReadiness phase={phase} />
           <PhaseBlocks phase={phase} />

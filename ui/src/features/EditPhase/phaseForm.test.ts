@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  bodyDiff,
   composeTitle,
   createDefaults,
   dependencyChoices,
@@ -187,5 +188,49 @@ describe('dependencyChoices', () => {
       '999.2',
       '999.10',
     ])
+  })
+})
+
+describe('phase dates', () => {
+  const window = { start_date: '2026-11-09', due_date: '2026-11-20' }
+
+  it('accepts both dates in order, one day, or none', () => {
+    expect(validatePhaseForm(values(window), create)).toEqual({})
+    expect(
+      validatePhaseForm(values({ start_date: '2026-11-09', due_date: '2026-11-09' }), create),
+    ).toEqual({})
+    expect(validatePhaseForm(values(), create)).toEqual({})
+  })
+
+  it('asks for the missing date on its own field', () => {
+    expect(validatePhaseForm(values({ start_date: '2026-11-09' }), create)).toEqual({
+      due_date: 'Set both dates, or clear both.',
+    })
+    expect(validatePhaseForm(values({ due_date: '2026-11-20' }), create)).toEqual({
+      start_date: 'Set both dates, or clear both.',
+    })
+  })
+
+  it('refuses a due date before the start', () => {
+    expect(
+      validatePhaseForm(values({ start_date: '2026-11-20', due_date: '2026-11-09' }), create),
+    ).toEqual({ due_date: "The due date can't be before the start date." })
+  })
+
+  it('sends the dates as YYYY-MM-DD, or null when empty', () => {
+    expect(toCreateBody(values(window))).toMatchObject(window)
+    expect(toCreateBody(values())).toMatchObject({ start_date: null, due_date: null })
+  })
+
+  it('patches the dates as a pair: set, move one, clear', () => {
+    const none = toCreateBody(values())
+    const set = toCreateBody(values(window))
+    expect(bodyDiff(none, set)).toEqual(window)
+    expect(bodyDiff(set, toCreateBody(values({ ...window, due_date: '2026-11-27' })))).toEqual({
+      start_date: '2026-11-09',
+      due_date: '2026-11-27',
+    })
+    expect(bodyDiff(set, none)).toEqual({ start_date: null, due_date: null })
+    expect(bodyDiff(set, set)).toEqual({})
   })
 })

@@ -16,12 +16,13 @@ stale after a ticket update, so the service reads phases and links in batched qu
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from sqlalchemy import (
     JSON,
     Boolean,
     CheckConstraint,
+    Date,
     ForeignKey,
     Index,
     Integer,
@@ -58,6 +59,10 @@ class Phase(Base):
         JSON, nullable=False, default=list, server_default="[]"
     )
     schedule: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    # The planned window (0025, ADR 0031): inclusive calendar days, both set or both NULL
+    # (`core/phase_track.check_window`, enforced by `roadmap_service`, the one writer).
+    start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     optional: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=false()
     )

@@ -56,6 +56,9 @@ class RoadmapFilePhase(BaseModel):
     # Checked against the inverse of depends_on (a mismatch is a warning), never stored (D-04).
     blocks: Annotated[list[StrictStr], Field(max_length=100)] = []
     weeks: Annotated[StrictStr, Field(max_length=100)] | None = None
+    # The planned window (ADR 0031), `YYYY-MM-DD`, both or neither; checked by the service.
+    start_date: Annotated[StrictStr, Field(max_length=10)] | None = None
+    due_date: Annotated[StrictStr, Field(max_length=10)] | None = None
     goal: Annotated[StrictStr, Field(max_length=4000)] = ""
     success_criteria: Annotated[
         list[Annotated[StrictStr, Field(max_length=500)]], Field(max_length=20)

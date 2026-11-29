@@ -2,13 +2,14 @@ import { useState } from 'react'
 import { Alert, Button, Flex, Typography } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
 import { useSelector } from 'react-redux'
-import { useGetRoadmapQuery } from '@/entities/Phase'
+import { useGetRoadmapQuery, useListPhasesQuery } from '@/entities/Phase'
 import { selectIsLead } from '@/entities/User'
 import { PhaseEditor } from '@/features/EditPhase'
 import { ImportRoadmapButton, ImportRoadmapModal } from '@/features/ImportRoadmap'
 import { APP_NAME } from '@/shared/const/app'
 import { useDocumentTitle } from '@/shared/lib/hooks'
 import { RoadmapOverview, RoadmapOverviewSkeleton } from '@/widgets/RoadmapOverview'
+import { RoadmapTimeline } from '@/widgets/RoadmapTimeline'
 
 const { Title, Text } = Typography
 
@@ -29,6 +30,13 @@ export const RoadmapPage = () => {
     refetchOnReconnect: true,
     refetchOnMountOrArgChange: true,
   })
+  // The timeline draws every numbered phase; the overview holds only the open ones and the last
+  // closed, so the full list is read too (the editor's Depends on options share its cache). Until
+  // it arrives, or if it fails, the timeline shows the phases the overview has.
+  const { data: list } = useListPhasesQuery(
+    { view: 'all' },
+    { refetchOnFocus: true, refetchOnReconnect: true, refetchOnMountOrArgChange: true },
+  )
   const [creating, setCreating] = useState(false)
   const [importing, setImporting] = useState(false)
   // The editor's default number and its Depends on options until the full list arrives.
@@ -58,6 +66,15 @@ export const RoadmapPage = () => {
       <RoadmapOverview
         data={data}
         isLead={isLead}
+        timeline={
+          <RoadmapTimeline
+            phases={(list?.phases ?? [...data.open, ...data.recently_closed]).filter(
+              (p) => !p.is_backlog,
+            )}
+            track={data.track}
+            isLead={isLead}
+          />
+        }
         emptyActions={
           isLead ? (
             <>

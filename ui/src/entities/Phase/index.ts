@@ -8,6 +8,8 @@ export type {
   PhaseLinkRef,
   // The component below owns the name PhaseProgress; the counts type is exported as this.
   PhaseProgress as PhaseProgressCounts,
+  PhaseTrack,
+  RoadmapTrack,
   PhaseCreate,
   PhasePatch,
   ImportReport,
@@ -42,3 +44,12 @@ export { PHASE_STATUS_WORD, phaseStatusWord } from './lib/statusWord'
 export { PhaseNum, PhaseStatusTag, OptionalTag, PhaseTitle } from './ui/PhaseParts'
 export { PhaseReadiness, PhaseBlocks, PhaseDepLink } from './ui/PhaseReadiness'
 export { PhaseProgress } from './ui/PhaseProgress'
+export { PhaseTrackTag, PhaseDates } from './ui/PhaseTrack'
+export {
+  TRACK_WORD,
+  trackWord,
+  trackLine,
+  formatPhaseDay,
+  formatPhaseDates,
+  type TrackState,
+} from './lib/track'
