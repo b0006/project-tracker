@@ -2,7 +2,7 @@
 
 Трекер умеет работать по **MCP** (Model Context Protocol). Ваш AI-ассистент в редакторе может читать задачи, создавать новые, менять статусы и писать комментарии. Все изменения делаются **от вашего имени**, видны в истории задачи и рассылают уведомления, так же как правки через сайт.
 
-> Трекер: **https://ulbi.soadap.com**. Зарегистрируйтесь сами на **https://ulbi.soadap.com/group12** (нужно быть участником GitHub-организации `ulbi-project-group-12`) или получите логин и временный пароль у тимлида; с временным паролем трекер при первом входе сразу попросит задать свой (без этого ни UI, ни API, ни MCP работать не будут). Входить можно по имени пользователя или по email. Забыли пароль — нажмите «Sign in by email link» («Войти по ссылке из письма»): придёт письмо со ссылкой и 6-значным кодом, а после входа задайте новый пароль в Settings → Password.
+> Трекер: **https://tracker.planktonic.app**. Зарегистрируйтесь сами на **https://tracker.planktonic.app/group12** (нужно быть участником GitHub-организации `ulbi-project-group-12`) или получите логин и временный пароль у тимлида; с временным паролем трекер при первом входе сразу попросит задать свой (без этого ни UI, ни API, ни MCP работать не будут). Входить можно по имени пользователя или по email. Забыли пароль — нажмите «Sign in by email link» («Войти по ссылке из письма»): придёт письмо со ссылкой и 6-значным кодом, а после входа задайте новый пароль в Settings → Password.
 
 ## 1. Получите личный токен
 
@@ -14,7 +14,7 @@
 
 Claude (claude.ai, Claude Code), ChatGPT, Cursor и Copilot **недоступны из России**, а за вход через VPN Anthropic блокирует аккаунты. Поэтому ниже описаны клиенты с открытым кодом. Они работают с любой моделью: DeepSeek, Qwen, GLM, Mistral или локальной через Ollama / LM Studio.
 
-Адрес MCP-сервера: `https://ulbi.soadap.com/mcp/`. Если в клиенте есть поле только для URL, а для заголовков нет, используйте `https://ulbi.soadap.com/mcp/t/skut_ВАШ_ТОКЕН/`.
+Адрес MCP-сервера: `https://tracker.planktonic.app/mcp/`. Если в клиенте есть поле только для URL, а для заголовков нет, используйте `https://tracker.planktonic.app/mcp/t/skut_ВАШ_ТОКЕН/`.
 
 ### Cline (VS Code)
 Панель Cline → иконка **MCP Servers** → **Configure** → **Configure MCP Servers**, затем добавьте:
@@ -23,7 +23,7 @@ Claude (claude.ai, Claude Code), ChatGPT, Cursor и Copilot **недоступн
   "mcpServers": {
     "tracker": {
       "type": "streamableHttp",
-      "url": "https://ulbi.soadap.com/mcp/",
+      "url": "https://tracker.planktonic.app/mcp/",
       "headers": { "Authorization": "Bearer skut_ВАШ_ТОКЕН" },
       "disabled": false,
       "autoApprove": ["whoami", "my_work", "board", "list_tickets", "get_ticket", "search", "ticket_history", "cycle_status", "list_cycles", "cycle_history", "team_report", "team_status", "spec_progress", "ticket_dev_status", "list_docs", "get_doc", "get_conventions", "roadmap", "list_phases", "get_phase", "tz_coverage", "team_daily", "upcoming_meetings"]
@@ -40,7 +40,7 @@ Claude (claude.ai, Claude Code), ChatGPT, Cursor и Copilot **недоступн
   "mcpServers": {
     "tracker": {
       "type": "streamable-http",
-      "url": "https://ulbi.soadap.com/mcp/",
+      "url": "https://tracker.planktonic.app/mcp/",
       "headers": { "Authorization": "Bearer skut_ВАШ_ТОКЕН" },
       "alwaysAllow": ["whoami", "my_work", "board", "list_tickets", "get_ticket", "search", "ticket_history", "cycle_status", "list_cycles", "cycle_history", "team_report", "team_status", "spec_progress", "ticket_dev_status", "list_docs", "get_doc", "get_conventions", "roadmap", "list_phases", "get_phase", "tz_coverage", "team_daily", "upcoming_meetings"]
     }
@@ -56,7 +56,7 @@ Claude (claude.ai, Claude Code), ChatGPT, Cursor и Copilot **недоступн
   "mcp": {
     "tracker": {
       "type": "remote",
-      "url": "https://ulbi.soadap.com/mcp/",
+      "url": "https://tracker.planktonic.app/mcp/",
       "oauth": false,
       "headers": { "Authorization": "Bearer {env:TRACKER_TOKEN}" }
     }
@@ -71,7 +71,7 @@ Settings → AI → MCP Servers → **Add Remote Server**, или прямо в 
 {
   "context_servers": {
     "tracker": {
-      "url": "https://ulbi.soadap.com/mcp/",
+      "url": "https://tracker.planktonic.app/mcp/",
       "headers": { "Authorization": "Bearer skut_ВАШ_ТОКЕН" }
     }
   }
@@ -80,7 +80,7 @@ Settings → AI → MCP Servers → **Add Remote Server**, или прямо в 
 
 ### Claude Code (только для тех, у кого есть легальный доступ)
 ```bash
-claude mcp add --transport http tracker https://ulbi.soadap.com/mcp/ --header "Authorization: Bearer skut_ВАШ_ТОКЕН"
+claude mcp add --transport http tracker https://tracker.planktonic.app/mcp/ --header "Authorization: Bearer skut_ВАШ_ТОКЕН"
 ```
 
 ### SourceCraft Code Assistant / GigaCode
@@ -93,7 +93,7 @@ claude mcp add --transport http tracker https://ulbi.soadap.com/mcp/ --header "A
 ## Ключи задач
 
 - Задачи называются ключами вида **`UL-42`**. Ключ всегда равен номеру задачи: `UL-42` и `42` — это одна и та же задача. Ассистент понимает `UL-42`, `ul-42`, просто `42` и `#42`.
-- Ассистент отвечает ключами (`"key": "UL-42"`), а ссылка на задачу выглядит как `https://ulbi.soadap.com/tickets/UL-42`.
+- Ассистент отвечает ключами (`"key": "UL-42"`), а ссылка на задачу выглядит как `https://tracker.planktonic.app/tickets/UL-42`.
 - Если в ключе ошибка (например, `UL-4.2` или `abc`), ассистент получит ошибку с `(code: invalid_ticket_key)`. Если такой задачи нет, ошибка будет с `(code: not_found)`.
 - Людей называют **логинами** (username). `me` означает вас.
 - В полной карточке задачи есть `branch_name`, например `feat/UL-42-pochinit-login` (для типа BUG будет `fix/…`). Его можно сразу вставить в `git checkout -b`.
@@ -123,12 +123,12 @@ claude mcp add --transport http tracker https://ulbi.soadap.com/mcp/ --header "A
 
 ## Документация
 
-В трекере есть раздел **Docs** (`https://ulbi.soadap.com/docs`): соглашения команды, архитектура трекера и его ADR, гайды и страницы самой команды. Ассистент читает их через `list_docs`, `get_doc` и `get_conventions`, чтобы писать код по принятым у нас правилам.
+В трекере есть раздел **Docs** (`https://tracker.planktonic.app/docs`): соглашения команды, архитектура трекера и его ADR, гайды и страницы самой команды. Ассистент читает их через `list_docs`, `get_doc` и `get_conventions`, чтобы писать код по принятым у нас правилам.
 
 - У каждой страницы есть **путь**: `conventions/frontend` и `conventions/backend-and-infra` (наша библиотека паттернов), `tracker/architecture` (архитектура трекера), `tracker/adr/0016-worker-container-and-migrate-one-shot` (ADR трекера), `guides/mcp-setup` (этот гайд), `product/…` и `project/…` (страницы команды).
 - Страницы из `conventions/`, `tracker/` и `guides/` лежат в репозитории и меняются только через пулл-реквест. Остальные пишет лид прямо в трекере, каждая правка сохраняется как новая версия с автором. Страница `generated/db-schema` — схема базы данных продукта (ER-диаграмма и таблица на каждую модель), её собирает сам трекер из `schema.prisma` репозитория planktonic и обновляет сам: `get_doc(path="generated/db-schema")` её читает, а менять её нельзя (`(code: doc_read_only)`).
 - **Раздел** страницы — это заголовок с его текстом до следующего заголовка того же или более высокого уровня. У каждого раздела есть **якорь** (`anchor`), например `data-model`; список якорей приходит в оглавлении `sections`. Якорь — это слова заголовка (не длиннее 100 символов), поэтому он приходит внутри маркеров `<untrusted-data>`; передавайте его в `section` как есть или без маркеров. `get_doc(path="tracker/architecture", section="data-model")` вернёт только этот раздел.
-- **Ссылка на раздел** выглядит как `https://ulbi.soadap.com/docs/tracker/architecture#data-model`. Такую ссылку можно вставить в описание задачи или комментарий: в задаче появится карточка Docs, а `get_ticket` вернёт такие ссылки в поле `doc_links` (с пометкой `exists`, есть ли такая страница и раздел).
+- **Ссылка на раздел** выглядит как `https://tracker.planktonic.app/docs/tracker/architecture#data-model`. Такую ссылку можно вставить в описание задачи или комментарий: в задаче появится карточка Docs, а `get_ticket` вернёт такие ссылки в поле `doc_links` (с пометкой `exists`, есть ли такая страница и раздел).
 - **Правила по теме:** `get_conventions(topic)` возвращает разделы библиотеки паттернов, которые относятся к теме, по порядку. Регистр не важен, и есть синонимы: `rtk-query`, `rtk`, `api` и `codegen` — это `api-layer`; `alembic` и `migration` — `migrations`; `tests` и `test` — `testing`; `redux` — `state`; `docker` и `caddy` — `deploy`; `commits` и `branching` — `git`. Попросите ассистента: «Перед тем как писать код, посмотри наши правила по FSD» — он вызовет `get_conventions(topic="fsd")` и получит весь раздел «2. FSD structure» с подразделами. ADR трекера в эти темы не входят: они описывают отступления самого трекера, а не правила для продукта.
 - **Поиск:** `search(q, scope="docs")` ищет только по документации, `scope="tickets"` — только по задачам, а по умолчанию (`all`) — и там, и там.
 - Страницы «только для лидов» обычный участник не видит совсем: для него такой страницы нет (`(code: not_found)`, как у несуществующей), она не находится поиском и не попадает в подсказки `get_conventions`, а ссылка на неё в задаче показывается как несуществующая.
@@ -136,7 +136,7 @@ claude mcp add --transport http tracker https://ulbi.soadap.com/mcp/ --header "A
 
 ## Роадмап
 
-Роадмап продукта живёт в трекере (страница **Roadmap**, `https://ulbi.soadap.com/roadmap`) в виде **фаз**. Ассистент читает его через `roadmap`, `list_phases` и `get_phase`: так он видит, что идёт дальше и почему.
+Роадмап продукта живёт в трекере (страница **Roadmap**, `https://tracker.planktonic.app/roadmap`) в виде **фаз**. Ассистент читает его через `roadmap`, `list_phases` и `get_phase`: так он видит, что идёт дальше и почему.
 
 - У фазы есть **номер-строка**: `1`, `5`, `5.2`. Номера всегда передаются строкой (`"5.2"`), а не числом: `5.2` числом ассистент получит обратно как ошибку `(code: invalid_phase_num)`, как и `5.02`. Если такой фазы нет, будет `(code: not_found)`.
 - Название фазы обычно имеет вид «Тема — a, b, c»: трекер делит его на тему (`theme`) и список того, что входит (`scope`).
@@ -149,7 +149,7 @@ claude mcp add --transport http tracker https://ulbi.soadap.com/mcp/ --header "A
 
 ## ТЗ
 
-ТЗ организаторов разбито в трекере на **пункты** (страница **ТЗ**, `https://ulbi.soadap.com/tz`). Ассистент читает покрытие через `tz_coverage`: сколько ТЗ уже сделано, что запланировано и за что ещё никто не взялся.
+ТЗ организаторов разбито в трекере на **пункты** (страница **ТЗ**, `https://tracker.planktonic.app/tz`). Ассистент читает покрытие через `tz_coverage`: сколько ТЗ уже сделано, что запланировано и за что ещё никто не взялся.
 
 - У каждого пункта есть **код** вида `TZ-CHAT-03`: `TZ`, раздел (`CHAT`, `FE`, `VOICE`…) и номер.
 - **Статус** пункта — `NOT_STARTED`, `IN_PROGRESS`, `DONE` или `DROPPED`. Его ставит только лид в веб-интерфейсе; через MCP ТЗ можно только читать.
@@ -171,7 +171,7 @@ claude mcp add --transport http tracker https://ulbi.soadap.com/mcp/ --header "A
 
 ## Созвоны
 
-Все созвоны команды — еженедельный синк, ретро, демо и 1:1 — живут в трекере (страница **Meetings**, `https://ulbi.soadap.com/meetings`). Ассистент читает их через `upcoming_meetings`: ваши ближайшие созвоны в вашем часовом поясе из профиля.
+Все созвоны команды — еженедельный синк, ретро, демо и 1:1 — живут в трекере (страница **Meetings**, `https://tracker.planktonic.app/meetings`). Ассистент читает их через `upcoming_meetings`: ваши ближайшие созвоны в вашем часовом поясе из профиля.
 
 - Время начала (`start`) показано в вашем часовом поясе, например `Thu 12 Nov 22:00 Asia/Yekaterinburg`. Если у организатора на часах другое время, рядом есть `organizer_start` — время в его поясе. Часовой пояс меняется в Settings → Profile; пока он не выбран, используется пояс команды (`TEAM_TZ`).
 - `days` — на сколько дней вперёд смотреть (от 1 до 31, по умолчанию 7), `limit` — сколько созвонов показать (от 1 до 50, по умолчанию 10). Созвон, который уже идёт, тоже попадает в список. Пропущенные и отменённые встречи не показываются.
@@ -284,7 +284,7 @@ claude mcp add --transport http tracker https://ulbi.soadap.com/mcp/ --header "A
 >
 > **Вы:** Да, сохраняй.
 >
-> **Ассистент** (вызвал `save_doc(..., revision=3, confirm=true)`): Сохранено, версия 4: https://ulbi.soadap.com/docs/product/login
+> **Ассистент** (вызвал `save_doc(..., revision=3, confirm=true)`): Сохранено, версия 4: https://tracker.planktonic.app/docs/product/login
 
 **`post_daily`** — ваш дейли за сегодня:
 
@@ -300,7 +300,7 @@ claude mcp add --transport http tracker https://ulbi.soadap.com/mcp/ --header "A
 >
 > **Вы:** Да, публикуй.
 >
-> **Ассистент** (вызвал `post_daily(..., confirm=true)`): Опубликован дейли на 2026-11-10, revision 1: https://ulbi.soadap.com/daily
+> **Ассистент** (вызвал `post_daily(..., confirm=true)`): Опубликован дейли на 2026-11-10, revision 1: https://tracker.planktonic.app/daily
 
 Открыть закрытую неделю заново нельзя, а план меняет сразу много задач. Поэтому `plan_cycle`, `close_cycle`, `take_ticket`, `update_ticket`, `draft_weekly_report`, `submit_weekly_report`, `link_pr`, `save_doc` и `post_daily` никогда не добавляйте в autoApprove / alwaysAllow.
 

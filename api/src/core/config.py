@@ -152,6 +152,11 @@ class Settings(BaseSettings):
     PUBLIC_API_URL: str = "http://localhost:8100"
     # Public URL of the web UI, used for ticket links returned by MCP tools.
     PUBLIC_UI_URL: str = "http://localhost:5173"
+    # Comma-separated origins the UI was served from before (2026-11-30: https://ulbi.soadap.com,
+    # which now redirects to the new host). Ticket text written then links docs as absolute URLs
+    # on that origin; the doc-link scan (`docs_service._doc_link_re`) still accepts them, so the
+    # Docs card and "Linked from" keep those links. Empty = only PUBLIC_UI_URL.
+    PUBLIC_UI_FORMER_URLS: str = ""
     # DNS-rebinding protection: comma-separated Host values and Origin values the
     # MCP endpoint accepts. Add your domain in prod (e.g. "tracker.example.com").
     MCP_ALLOWED_HOSTS: str = "localhost:8100,127.0.0.1:8100,test"
@@ -244,7 +249,7 @@ class Settings(BaseSettings):
     # and queued mail waits in the outbox. It travels only in the Authorization header of the
     # worker's Resend client and is never logged, stored or echoed.
     RESEND_API_KEY: str = ""
-    EMAIL_FROM: str = "Ulbi Tracker <noreply@ulbi.soadap.com>"
+    EMAIL_FROM: str = "Ulbi Tracker <noreply@tracker.planktonic.app>"
     # `resend`, `console` (the worker logs each message, links included: development only) or
     # `disabled` (rows stay pending). Unset means "follow the environment", see `email_backend`.
     EMAIL_BACKEND: Literal["resend", "console", "disabled"] | None = None

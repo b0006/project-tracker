@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # Remote half of deploy.sh. Runs as root on the droplet from the shipped release:
-#   remote-install.sh <release> <public-host>
+#   remote-install.sh <release> <public-host> [caddy|traefik]
+# The edge kind (default caddy, the old shared droplet): `caddy` installs this project's Caddy site
+# file; `traefik` (the Planktonic VPS) only checks that /opt/app/edge/.env routes the public host to
+# the ui's alias `tracker-web` and never edits the edge.
 # Changes nothing host-wide (no ufw, sshd, Docker daemon or prune changes).
 # Never run it with `bash -x` to debug: the env-file checks would trace secrets (they switch
 # xtrace off for themselves, see "no xtrace" below; keep it that way).
 set -euo pipefail
-REL="${1:?release}"; PUBLIC_HOST="${2:?public host}"
+REL="${1:?release}"; PUBLIC_HOST="${2:?public host}"; EDGE_KIND="${3:-caddy}"
 BASE=/opt/ulbi-tracker; RDIR="$BASE/releases/$REL"
 ENV_DIR=/etc/ulbi-tracker; ENV_FILE=$ENV_DIR/ulbi-tracker.env
 DATA=/var/lib/ulbi-tracker/data
@@ -14,7 +17,8 @@ log() { printf 'remote: %s\n' "$*"; }
 die() { printf 'remote: ERROR: %s\n' "$*" >&2; exit 1; }
 
 # --- preflight ---------------------------------------------------------------
-[ "$(docker inspect -f '{{.State.Running}}' edge 2>/dev/null || true)" = "true" ] || die "the shared edge container is not running"
+case "$EDGE_KIND" in caddy) EDGE_CONTAINER=edge ;; traefik) EDGE_CONTAINER=edge-traefik-1 ;; *) die "edge kind must be caddy or traefik" ;; esac
+[ "$(docker inspect -f '{{.State.Running}}' "$EDGE_CONTAINER" 2>/dev/null || true)" = "true" ] || die "the edge container $EDGE_CONTAINER is not running"
 docker network inspect edge >/dev/null 2>&1 || die "the docker network 'edge' does not exist"
 
 # --- first deploy: env file (secret generated here, never leaves the box) -----
@@ -302,8 +306,17 @@ docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}}:{{join $v.
   || die_current "the ui container does not carry the ulbi-web alias on the edge network"
 
 # --- edge site -----------------------------------------------------------------------
-log "installing the edge site file"
-bash "$RDIR/deploy/scripts/install-edge-site.sh" --host "$PUBLIC_HOST"
+if [ "$EDGE_KIND" = caddy ]; then
+  log "installing the edge site file"
+  bash "$RDIR/deploy/scripts/install-edge-site.sh" --host "$PUBLIC_HOST"
+else
+  # The Traefik edge belongs to the Planktonic repo (/opt/app/edge): its .env lists the stacks
+  # and hosts. This script never edits it; it only says when the route is missing.
+  grep -Eq "^TRACKER_HOSTS=.*\b${PUBLIC_HOST//./\\.}\b" /opt/app/edge/.env 2>/dev/null \
+    && grep -q '^TRACKER_UPSTREAM=http://tracker-web:80$' /opt/app/edge/.env 2>/dev/null \
+    && grep -Eq '^EDGE_STACKS=.*\btracker\b' /opt/app/edge/.env 2>/dev/null \
+    || log "WARNING: /opt/app/edge/.env does not route $PUBLIC_HOST to tracker-web:80 (deploy/README.md \"Box\")"
+fi
 
 install -m 0644 "$RDIR/deploy/cron/ulbi-tracker-backup" /etc/cron.d/ulbi-tracker-backup
 

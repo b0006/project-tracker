@@ -1,10 +1,10 @@
-# Deploying the project tracker: https://ulbi.soadap.com
+# Deploying the project tracker: https://tracker.planktonic.app
 
-It runs on the shared DigitalOcean droplet (`164.90.135.230`), behind its shared Caddy edge. This is the same pattern as kopkocrm and os-crm: one site file on the edge, one alias on the `edge` network, no host ports, and Cloudflare in front (proxied, with the origin certificate on the edge).
+It runs on the Planktonic VPS (`77.216.159.10`, Ubuntu 24.04), next to the Planktonic stacks and behind that box's Traefik edge, with Cloudflare in front (proxied, Full strict). The old address **https://ulbi.soadap.com redirects here** (a Cloudflare redirect rule in the `soadap.com` zone, 308, path and query kept). Until 2026-11-30 the tracker ran on the shared DigitalOcean droplet `164.90.135.230` behind its Caddy edge; that path stays in the scripts (`--edge caddy`) only for a rollback until the droplet is retired (see "Migration 2026-11-30").
 
 ```
-browser / MCP client --https--> Cloudflare (proxied) --https--> edge (caddy, /srv/edge/caddy/sites/ulbi.caddy)
-   --http, docker network `edge`, alias ulbi-web--> ulbi-tracker-ui-1 (nginx: SPA, /api + /mcp -> api)
+browser / MCP client --https--> Cloudflare (proxied) --https--> edge-traefik-1 (/opt/app/edge, Let's Encrypt, route TRACKER_HOSTS)
+   --http, docker network `edge`, alias tracker-web--> ulbi-tracker-ui-1 (nginx: SPA, /api + /mcp -> api)
    --http, project network--> ulbi-tracker-api-1 (FastAPI + SQLite in /var/lib/ulbi-tracker/data)
 
 ulbi-tracker-migrate-1  one-shot `alembic upgrade head`, runs on every deploy before api and worker start
@@ -15,33 +15,49 @@ ulbi-tracker-worker-1   background worker: GitHub inbox, mail outbox, Telegram, 
 | What | Where |
 |---|---|
 | Compose file | `deploy/compose.yml`, project `ulbi-tracker` |
-| Settings and secrets | `/etc/ulbi-tracker/ulbi-tracker.env` (root 0600). Written once by `remote-install.sh`; `JWT_SECRET` is generated on the box. Later deploys only add missing keys (`GITHUB_WEBHOOK_SECRET`, generated on the box, and `GITHUB_ORG`) and never change a key that is already there |
+| Settings and secrets | `/etc/ulbi-tracker/ulbi-tracker.env` (root 0600). Written once by `remote-install.sh` on a fresh box (on this box it was carried over from the droplet, see "Migration 2026-11-30"); later deploys only add missing keys (`GITHUB_WEBHOOK_SECRET`, generated on the box, and `GITHUB_ORG`) and never change a key that is already there |
 | Releases | `/opt/ulbi-tracker/releases/<stamp>-<sha>`, `/opt/ulbi-tracker/current` |
 | Data | `/var/lib/ulbi-tracker/data/tracker.db`, `attachments/`, `backups/` |
-| Edge site | `deploy/edge/ulbi.caddy` → `/srv/edge/caddy/sites/ulbi.caddy` via `install-edge-site.sh` |
-| First admin password | `../_secrets/tracker-admin.md` on the Mac (0600, outside the repo). Move it to a password manager |
+| Edge route | Three lines in `/opt/app/edge/.env` (the Planktonic repo's edge): `EDGE_STACKS=…,tracker`, `TRACKER_HOSTS=tracker.planktonic.app`, `TRACKER_UPSTREAM=http://tracker-web:80` |
+
+## Box access
+
+`deploy` is the only login (key `~/.planktonic/id_ed25519`, no root login, no passwords); it has passwordless sudo and is in the `docker` group. Add this to `~/.ssh/config` on the Mac once; every recipe in this file uses the alias:
+
+```
+Host tracker-box
+  HostName 77.216.159.10
+  User deploy
+  IdentityFile ~/.planktonic/id_ed25519
+  IdentitiesOnly yes
+```
+
+- **The box shell** (a root shell, what the `$DC` recipes below assume): `ssh -t tracker-box sudo -i`.
+- **One-line recipes** run a root command as `ssh tracker-box "sudo -n bash -c $(printf %q '<command>')"`: `printf %q` quotes the command on the Mac, so it reaches root's bash exactly as written.
+- **Never poll ssh in a loop:** `ufw limit` locks out an address that opens 6 connections in 30 s (wait a minute). `deploy.sh` opens about four connections per run, minutes apart.
+- **Ports:** only the edge publishes 80/443, and only Cloudflare's ranges reach them (`DOCKER-USER`). A `ports:` entry in a compose file would be open to the internet: never add one.
 
 ## Deploy
 
-DNS, zone `soadap.com`: `A  ulbi  164.90.135.230  Proxied`. It was created 2026-11-06 with `CLOUDFLARE_EMAIL=<account e-mail> deploy/scripts/dns.sh`, which reads the Global API Key from `~/.cloudflare/globalApiKey` and is idempotent (`--check` only lists). The zone's SSL/TLS mode stays Full (strict).
+DNS, zone `planktonic.app`: `A  tracker  77.216.159.10  Proxied`, created 2026-11-30 with `CLOUDFLARE_EMAIL=<account e-mail> deploy/scripts/dns.sh --host tracker.planktonic.app --ip 77.216.159.10`, which reads the Global API Key from `~/.cloudflare/globalApiKey` and is idempotent (`--check` only lists). The zone's SSL/TLS mode stays Full (strict); Always Use HTTPS stays off (Let's Encrypt's HTTP-01 check needs port 80).
 
 ```bash
 deploy/scripts/deploy.sh --dry-run   # the plan, no ssh
-deploy/scripts/deploy.sh             # ssh key to root@164.90.135.230
+deploy/scripts/deploy.sh             # deploy@77.216.159.10, root through sudo, Traefik edge
 ```
 
-The first run writes the env file, starts the stack, installs the edge site and creates the admin user. Later runs ship a new release and keep the env file and the data.
+The edge route is set once by hand in `/opt/app/edge/.env` (the three lines above), then `cd /opt/app/edge && docker compose -f compose.edge.yml up -d`; recreating the edge cuts the Planktonic stacks off for a few seconds. `deploy.sh` never edits the edge: it only warns when the route is missing. Never change the edge's code or the Planktonic stacks (`/opt/app/staging`, `/opt/app/prod`).
 
 ## Notes
 
 - MCP URL: use `/mcp/` with the trailing slash. `/mcp` answers 307 to `/mcp/`.
-- **Cloudflare Web Analytics never reaches `ulbi.soadap.com` (done 2026-11-09, in code).** With Web Analytics' automatic setup on, Cloudflare injects its beacon (`static.cloudflareinsights.com`) into every proxied HTML page, and since Phase 6 the CSP blocks it (its timing report keeps the URL fragment, which carries sign-in link tokens), so each load would POST a violation to `/api/v1/csp-report`. The `soadap.com` zone's Web Analytics ruleset is a *lite* one (exactly one rule, the catch-all `*`; a second rule is refused with `maxRulesError`), so the host cannot be excluded there without turning analytics off for every site in the zone. Instead the SPA shell (`location /` in `ui/nginx.conf`) sends `Cache-Control: no-store, no-transform`, and Cloudflare injects nothing into a `no-transform` response; `test_nginx_csp.py` pins it. Nothing changed in Cloudflare. Check after a deploy: `curl -sS -H 'Accept: text/html' https://ulbi.soadap.com/ | grep -c cloudflareinsights` prints `0`, and after loading the site once `ssh root@164.90.135.230 'docker logs --since 5m ulbi-tracker-api-1 2>&1 | grep -c "csp violation"'` prints `0`.
+- **Cloudflare Web Analytics never reaches the tracker (done 2026-11-09, in code).** With Web Analytics' automatic setup on, Cloudflare injects its beacon (`static.cloudflareinsights.com`) into every proxied HTML page, and since Phase 6 the CSP blocks it (its timing report keeps the URL fragment, which carries sign-in link tokens), so each load would POST a violation to `/api/v1/csp-report`. The `soadap.com` zone's Web Analytics ruleset is a *lite* one (exactly one rule, the catch-all `*`; a second rule is refused with `maxRulesError`), so the host cannot be excluded there without turning analytics off for every site in the zone. Instead the SPA shell (`location /` in `ui/nginx.conf`) sends `Cache-Control: no-store, no-transform`, and Cloudflare injects nothing into a `no-transform` response; `test_nginx_csp.py` pins it. The same holds in the `planktonic.app` zone. Nothing changed in Cloudflare. Check after a deploy: `curl -sS -H 'Accept: text/html' https://tracker.planktonic.app/ | grep -c cloudflareinsights` prints `0`, and after loading the site once `ssh tracker-box "sudo -n bash -c $(printf %q 'docker logs --since 5m ulbi-tracker-api-1 2>&1 | grep -c "csp violation"')"` prints `0`.
 - The 401 advertises `/.well-known/oauth-protected-resource/mcp`, but the SDK serves it under `/mcp/.well-known/…`, so the advertised path is 404. This is harmless: auth is a personal token, not OAuth, and the client configs send the `Authorization` header.
 
 ## Day to day
 
-- Logs: `ssh root@164.90.135.230 docker logs --tail 100 ulbi-tracker-api-1` (or `ulbi-tracker-ui-1`, `ulbi-tracker-worker-1`, `ulbi-tracker-migrate-1`).
-- Health: `curl https://ulbi.soadap.com/api/v1/health`.
+- Logs: `ssh tracker-box docker logs --tail 100 ulbi-tracker-api-1` (or `ulbi-tracker-ui-1`, `ulbi-tracker-worker-1`, `ulbi-tracker-migrate-1`).
+- Health: `curl https://tracker.planktonic.app/api/v1/health`.
 - Create a user: Users page in the UI, or
   `docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file /etc/ulbi-tracker/ulbi-tracker.env exec api python -m src.cli create-user -u <login> -n "<Name>" --role member` (prints a one-time temporary password; `reset-password -u <login>` issues a new one). For an operational smoke test without anyone's password, `create-api-token -u <login> -n <label>` prints a `skut_` token once (only its hash is stored); revoke it afterwards with `revoke-api-token --id <n>`
 - Backups: `/etc/cron.d/ulbi-tracker-backup` runs at 04:40. It makes a SQLite online backup and an attachments tarball, and keeps 14 days in `/var/lib/ulbi-tracker/data/backups`.
@@ -63,7 +79,7 @@ docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml -
 From the lead's machine, in the folder that holds the file (the repo copy is `api/src/tests/fixtures/slack-analog-roadmap.json`), the same two commands over ssh, with the file piped in after the quote:
 
 ```bash
-ssh root@164.90.135.230 'export RELEASE="$(sed -n "s/^RELEASE=//p" /etc/ulbi-tracker/release.env)"; docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file /etc/ulbi-tracker/ulbi-tracker.env exec -T api python -m src.cli import-tz --file - --as <lead>' < slack-analog-roadmap.json
+ssh tracker-box "sudo -n bash -c $(printf %q 'export RELEASE="$(sed -n "s/^RELEASE=//p" /etc/ulbi-tracker/release.env)"; docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file /etc/ulbi-tracker/ulbi-tracker.env exec -T api python -m src.cli import-tz --file - --as <lead>')" < slack-analog-roadmap.json
 ```
 
 Don't forget the `< slack-analog-roadmap.json` at the end: without it the command waits for input. After 2 seconds without any it says so on stderr ("Reading the ТЗ file from stdin ... If you forgot the redirect, press Ctrl-C and run it again with it."); press Ctrl-C and run it again with the redirect. Don't press Ctrl-D: it ends the empty input, and the import fails with `invalid_tz_file`.
@@ -83,13 +99,13 @@ Phase 9 turns the dependency lines written in the ticket bodies (`**Зависи
 1. **Snapshot** the database first (the nightly script, run by hand; it writes today's `tracker-<date>.sqlite` under `/var/lib/ulbi-tracker/data/backups` and checks its integrity):
 
    ```bash
-   ssh root@164.90.135.230 /opt/ulbi-tracker/current/deploy/scripts/backup.sh
+   ssh tracker-box sudo -n /opt/ulbi-tracker/current/deploy/scripts/backup.sh
    ```
 
 2. **Preview** (the default; writes nothing). `--report -` prints the full Markdown report:
 
    ```bash
-   ssh root@164.90.135.230 'export RELEASE="$(sed -n "s/^RELEASE=//p" /etc/ulbi-tracker/release.env)"; docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file /etc/ulbi-tracker/ulbi-tracker.env exec -T api python -m src.cli backfill-dependencies --as <lead> --report -' > backfill-preview.md
+   ssh tracker-box "sudo -n bash -c $(printf %q 'export RELEASE="$(sed -n "s/^RELEASE=//p" /etc/ulbi-tracker/release.env)"; docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file /etc/ulbi-tracker/ulbi-tracker.env exec -T api python -m src.cli backfill-dependencies --as <lead> --report -')" > backfill-preview.md
    ```
 
    Compare it with the reviewed dry run, `.planning/phases/09-ticket-dependencies/09-BACKFILL-DRYRUN.md` (made from a copy of the live tickets on 2026-11-12: 423 links on 163 tickets, 0 self links, 0 missing targets, 0 loops). Tickets edited since then change the counts; read every new finding before going on. The links the lead adds by hand in the meantime show as `already_linked`.
@@ -108,7 +124,7 @@ The api image runs three ways (`deploy/compose.yml`):
 - **`api`** is uvicorn with one process. It no longer migrates on start.
 - **`worker`** (`python -m src.worker`) is the background loop: it drains the GitHub delivery inbox, closes due weeks and carries tickets over, writes the Friday drafts at 15:00 Moscow time with a bell reminder, puts a bell reminder in front of members who have not posted their daily by 13:00 Moscow time on weekdays, keeps the read-only DB schema page in step with the product repository's Prisma schema (nightly, after a push that touches it and on the lead's Resync; see "GitHub", "DB schema page"), every minute sends the meeting notices and reminders to the bell (see "Meetings"), once an hour sends each lead a Telegram digest of the team's new PRs and PRs waiting for review when something is new (see "Telegram", "PR digest"), sends queued mail (see "Email"), polls the Telegram bot and sends Telegram messages (see "Telegram"; the only Telegram poller), prunes old inbox rows, links, mail and Telegram rows and, with `GITHUB_TOKEN`, runs the nightly reconcile and the 30-minute delivery sweep. There is **exactly one worker**: the scheduler and the inbox assume a single consumer, so never `--scale worker=2`.
 
-**The box shell.** Every `$DC` recipe in this file runs in a root shell on the box (`ssh root@164.90.135.230`) that first ran these two lines. They export `RELEASE`, the image tag of the current release, from `release.env`, and they define `$DC` only on the line that checked it:
+**The box shell.** Every `$DC` recipe in this file runs in a root shell on the box (`ssh -t tracker-box sudo -i`, see "Box access") that first ran these two lines. They export `RELEASE`, the image tag of the current release, from `release.env`, and they define `$DC` only on the line that checked it:
 
 ```bash
 unset DC; export RELEASE="$(sed -n 's/^RELEASE=//p' /etc/ulbi-tracker/release.env)"
@@ -163,7 +179,7 @@ $DC exec api python -m src.cli meetings-doc-note --as <lead>
 
 Replace `<lead>` with an active lead's username. It adds the short «Созвоны» note at the top of the production Docs page `meetings` (pointing the team at `/meetings`, where times show in each reader's zone) and creates the page `meetings/template` when it is missing, so a lead's **Create notes** works; both are new versions attributed to that lead. Run it again and it changes nothing. It refuses, and changes nothing, when the page `meetings` does not exist ("The Docs page 'meetings' does not exist. Create it first, then run this again."): create the page in Docs first, then run it again.
 
-**Ask the edge owner** (the lead, who owns the shared Caddy edge) to add `/api/v1/calendar/` to the edge's access-log redaction, next to the `/mcp/t/` rule it already has: a calendar feed link carries its token in the path. Never edit the edge from this repo (box contract). Inside this repo the path is already kept out of the logs: the api's access log drops it and the ui's nginx serves it with `access_log off`. Until the edge drops it too, a link can appear in the edge's access log; this is an accepted risk (a person can regenerate or revoke their link in Settings → Meetings, and a lead password reset revokes it).
+**The edge logs request paths.** The Traefik edge (`/opt/app/edge`, owned by the Planktonic repo) writes a JSON access log with every path, and a calendar feed link carries its token in the path. Dropping `/api/v1/calendar/` there is a change to the edge's code, so it is a request to the Planktonic repo (the old Caddy edge also redacted only `/mcp/t/`). Never edit the edge from this repo (box contract). Inside this repo the path is already kept out of the logs: the api's access log drops it and the ui's nginx serves it with `access_log off`. Until the edge drops it too, a link can appear in the edge's access log; this is an accepted risk (a person can regenerate or revoke their link in Settings → Meetings, and a lead password reset revokes it).
 
 **A meeting whose notices are stuck.** The `meeting_notify` job runs every meeting's changes in its own savepoint, so one meeting that raises (a hand-repaired row, a zone a tzdata update dropped) is skipped and the others go on. Its cursor stays put, so it fails again every minute; the worker log names it at most once an hour per meeting and step (sooner again once the meeting has worked in between), by exception class and code only, never the exception's text; the first line of a run adds the traceback's frames:
 
@@ -205,7 +221,7 @@ The notices those changes would have sent are never sent (the meeting page, the 
 
 ## GitHub
 
-GitHub moves tickets by sending webhook deliveries to `https://ulbi.soadap.com/api/v1/github/webhook`. The receiver trusts only the HMAC signature made with `GITHUB_WEBHOOK_SECRET`. Without that key it answers every request 503 (off); with it, an unsigned or wrongly signed request is 401. Every deploy refuses an empty or shorter-than-32 value in the env file before it changes anything, and checks the result through nginx: an unsigned POST must answer 401 (a 503 stops the deploy as "GITHUB_WEBHOOK_SECRET missing"). Turning the receiver off on the box is therefore not a deployable state; to stop deliveries, disable the hook on GitHub instead.
+GitHub moves tickets by sending webhook deliveries to `https://tracker.planktonic.app/api/v1/github/webhook`. The receiver trusts only the HMAC signature made with `GITHUB_WEBHOOK_SECRET`. Without that key it answers every request 503 (off); with it, an unsigned or wrongly signed request is 401. Every deploy refuses an empty or shorter-than-32 value in the env file before it changes anything, and checks the result through nginx: an unsigned POST must answer 401 (a 503 stops the deploy as "GITHUB_WEBHOOK_SECRET missing"). Turning the receiver off on the box is therefore not a deployable state; to stop deliveries, disable the hook on GitHub instead.
 
 **The secret** is `GITHUB_WEBHOOK_SECRET` in `/etc/ulbi-tracker/ulbi-tracker.env`. The first deploy after Phase 4 generates it on the box (`openssl rand -hex 32`) and logs only "added GITHUB_WEBHOOK_SECRET". No deploy ever changes it once it is there, because a new value would silently break the hook. Never print it, paste it into chat or commit it. To rotate it on purpose, edit the env file, run the box shell's env-edit line (the last line of the block in "Worker and migrations": settings check, then the recreate) and set the new value on the hook the same way as below.
 
@@ -213,13 +229,13 @@ GitHub moves tickets by sending webhook deliveries to `https://ulbi.soadap.com/a
 
 **Setting up the hook.** It is a repo hook today (it needs no new token scope). Settings → Webhooks → Add webhook, or `gh api`:
 
-- Payload URL `https://ulbi.soadap.com/api/v1/github/webhook`, content type **`application/json`** (form encoding is refused with 415), SSL verification on.
+- Payload URL `https://tracker.planktonic.app/api/v1/github/webhook`, content type **`application/json`** (form encoding is refused with 415), SSL verification on.
 - Events: **Pull requests**, **Pull request reviews**, **Pushes**, **Branch or tag creation**, **Branch or tag deletion**, **Check suites**, **Statuses** (`pull_request`, `pull_request_review`, `push`, `create`, `delete`, `check_suite`, `status`).
 - Secret: set it without ever showing it, straight from the box into GitHub:
   ```bash
-  ssh root@164.90.135.230 "sed -n 's/^GITHUB_WEBHOOK_SECRET=//p' /etc/ulbi-tracker/ulbi-tracker.env" | tr -d '\n' \
+  ssh tracker-box "sudo -n bash -c $(printf %q "sed -n 's/^GITHUB_WEBHOOK_SECRET=//p' /etc/ulbi-tracker/ulbi-tracker.env")" | tr -d '\n' \
     | gh api -X PATCH repos/<owner>/<repo>/hooks/<hook-id>/config -F 'secret=@-' \
-        -f url=https://ulbi.soadap.com/api/v1/github/webhook -f content_type=json -f insecure_ssl=0 >/dev/null
+        -f url=https://tracker.planktonic.app/api/v1/github/webhook -f content_type=json -f insecure_ssl=0 >/dev/null
   ```
   (`gh api repos/<owner>/<repo>/hooks` lists the hooks and their ids.)
 - Then **Redeliver** the `ping` under Recent Deliveries: it must show **202**. 401 means the secret on the hook and on the box differ; 503 means the box has no secret.
@@ -231,13 +247,13 @@ GitHub moves tickets by sending webhook deliveries to `https://ulbi.soadap.com/a
 The fine-grained token needs the **organization** permission Webhooks (read and write). This runs inside the api container, so neither the token nor the secret is printed:
 
 ```bash
-ssh root@164.90.135.230 'docker exec -i ulbi-tracker-api-1 python -' <<'EOF'
+ssh tracker-box "sudo -n bash -c $(printf %q 'docker exec -i ulbi-tracker-api-1 python -')" <<'EOF'
 import httpx
 from src.core.config import settings as s
 h = {"Authorization": f"Bearer {s.GITHUB_TOKEN}", "Accept": "application/vnd.github+json"}
 body = {"name": "web", "active": True,
         "events": ["pull_request", "pull_request_review", "push", "create", "delete", "check_suite", "status"],
-        "config": {"url": "https://ulbi.soadap.com/api/v1/github/webhook", "content_type": "json",
+        "config": {"url": "https://tracker.planktonic.app/api/v1/github/webhook", "content_type": "json",
                    "insecure_ssl": "0", "secret": s.GITHUB_WEBHOOK_SECRET}}
 r = httpx.post(f"https://api.github.com/orgs/{s.GITHUB_ORG}/hooks", headers=h, json=body)
 print(r.status_code, r.json().get("id"))
@@ -247,7 +263,7 @@ EOF
 Then set `GITHUB_HOOK_ID=<the printed id>` in the env file and run the box shell's env-edit line (the last line of the block in "Worker and migrations": a malformed id prints the setting's name and changes nothing). Check the ping (it must show `ping 202`):
 
 ```bash
-ssh root@164.90.135.230 'docker exec -i ulbi-tracker-api-1 python -' <<'EOF'
+ssh tracker-box "sudo -n bash -c $(printf %q 'docker exec -i ulbi-tracker-api-1 python -')" <<'EOF'
 import httpx
 from src.core.config import settings as s
 h = {"Authorization": f"Bearer {s.GITHUB_TOKEN}", "Accept": "application/vnd.github+json"}
@@ -275,7 +291,7 @@ Check suites may not be readable with a fine-grained token (GitHub does not list
 **Installed 2026-11-08.** To install or rotate the token without it ever being shown, copy it, then run this on the Mac. It refuses anything that is not a `github_pat_` token and replaces the old line:
 
 ```bash
-pbpaste | tr -d '[:space:]' | ssh root@164.90.135.230 'set -e; export RELEASE=$(sed -n "s/^RELEASE=//p" /etc/ulbi-tracker/release.env); : "${RELEASE:?release.env names no release; nothing was changed}"; f=/etc/ulbi-tracker/ulbi-tracker.env; t=$(cat); case "$t" in github_pat_*) ;; *) echo "Clipboard is not a fine-grained token"; exit 1;; esac; sed -i "/^GITHUB_TOKEN=/d" "$f"; [ -z "$(tail -c 1 "$f")" ] || printf "\n" >> "$f"; printf "GITHUB_TOKEN=%s\n" "$t" >> "$f"; DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file $f"; $DC up -d --no-build --force-recreate api worker && $DC restart ui && echo "Token installed, services restarted"'
+pbpaste | tr -d '[:space:]' | ssh tracker-box "sudo -n bash -c $(printf %q 'set -e; export RELEASE=$(sed -n "s/^RELEASE=//p" /etc/ulbi-tracker/release.env); : "${RELEASE:?release.env names no release; nothing was changed}"; f=/etc/ulbi-tracker/ulbi-tracker.env; t=$(cat); case "$t" in github_pat_*) ;; *) echo "Clipboard is not a fine-grained token"; exit 1;; esac; sed -i "/^GITHUB_TOKEN=/d" "$f"; [ -z "$(tail -c 1 "$f")" ] || printf "\n" >> "$f"; printf "GITHUB_TOKEN=%s\n" "$t" >> "$f"; DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file $f"; $DC up -d --no-build --force-recreate api worker && $DC restart ui && echo "Token installed, services restarted"')"
 ```
 
 When the token expires, the sweep, the nightly reconcile and invites stop (the `/github` page shows the job errors); the webhook itself keeps working.
@@ -339,7 +355,7 @@ It prints the outcome or the code only, never the token, a URL or GitHub's text.
 
 ## Email
 
-The tracker sends two kinds of mail, both through Resend from `noreply@ulbi.soadap.com`: sign-in links with a 6-digit code (**Sign in by email link** on the login page, which also replaces "forgot password") and email confirmations (after registering at `/group12` or changing your own address). The api never sends: it queues rows in `outbound_emails`, and the worker's outbox step sends them with no transaction open, retries with backoff, nulls the bodies afterwards and sends at most 95 a day (Resend's free tier is 100).
+The tracker sends two kinds of mail, both through Resend from `noreply@tracker.planktonic.app` (before 2026-11-30 `noreply@ulbi.soadap.com`): sign-in links with a 6-digit code (**Sign in by email link** on the login page, which also replaces "forgot password") and email confirmations (after registering at `/group12` or changing your own address). The api never sends: it queues rows in `outbound_emails`, and the worker's outbox step sends them with no transaction open, retries with backoff, nulls the bodies afterwards and sends at most 95 a day (Resend's free tier is 100).
 
 **A refused key or an unverified domain holds the mail, it does not lose it.** When Resend answers 401 or 403 (a missing, revoked or wrongly scoped key, or a sender domain whose DKIM has not verified yet) or `invalid_from_address`, the worker keeps the row and its body, does not count the attempt, tries again 5 minutes later and logs one `outbox: Resend refused the key or the sender domain (<code>)` WARNING per tick. Fix the key or the domain and the queue goes out on its own; rows whose link expires meanwhile are failed as `expired`. Expired mail is failed this way under every backend, `disabled` included, so the pending count on `/github` never just climbs. An outage, Resend's rate limit or the quota ends the tick after one row, so they do not burn the attempts of the rest of the queue.
 
@@ -348,10 +364,10 @@ The tracker sends two kinds of mail, both through Resend from `noreply@ulbi.soad
 | Key | Default | What it does |
 |---|---|---|
 | `RESEND_API_KEY` | empty | Required for mail. Without it the backend resolves to `disabled`: password sign-in and registration still work, the login page hides the email-link option (`GET /api/v1/auth/options` says `email_login: false`), and confirmation mail waits in the outbox until a key is set. `remote-install.sh` then logs `WARNING: RESEND_API_KEY is not set …` and still deploys; it never writes or prints the key. |
-| `EMAIL_FROM` | `Ulbi Tracker <noreply@ulbi.soadap.com>` | The sender. Leave it unset. |
+| `EMAIL_FROM` | `Ulbi Tracker <noreply@tracker.planktonic.app>` | The sender. Leave it unset. |
 | `EMAIL_BACKEND` | unset | Unset resolves to `resend` with a key and `disabled` without one. `disabled` turns mail off on purpose. Production refuses `console` (it would print live sign-in links into the worker log). |
 
-**The key reaches the box piped, never echoed.** Prefer a **sending-only key restricted to the `ulbi.soadap.com` domain** over the lead's full-access key: mint it with the lead's key once the domain exists (below), and pipe the returned token straight into the env file. On the Mac (the lead's key file stays outside the repo, here `~/.ulbi/resend-api-key`; `printf` is a shell builtin, so the key never appears in a process list):
+**The key reaches the box piped, never echoed.** Prefer a **sending-only key restricted to the `tracker.planktonic.app` domain** over the lead's full-access key: mint it with the lead's key once the domain exists (below), and pipe the returned token straight into the env file. On the Mac (the lead's key file stays outside the repo, here `~/.ulbi/resend-api-key`; `printf` is a shell builtin, so the key never appears in a process list):
 
 ```bash
 DOMAIN_ID=<the domain id recorded below>
@@ -360,7 +376,7 @@ curl -s -X POST https://api.resend.com/api-keys \
     -H 'Content-Type: application/json' \
     -d "{\"name\":\"ulbi-tracker-box\",\"permission\":\"sending_access\",\"domain_id\":\"$DOMAIN_ID\"}" \
   | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"], end="")' \
-  | ssh root@164.90.135.230 'set -e; export RELEASE=$(sed -n "s/^RELEASE=//p" /etc/ulbi-tracker/release.env); : "${RELEASE:?release.env names no release; nothing was changed}"; f=/etc/ulbi-tracker/ulbi-tracker.env; t=$(cat); case "$t" in re_*) ;; *) echo "Not a Resend key"; exit 1;; esac; sed -i "/^RESEND_API_KEY=/d" "$f"; [ -z "$(tail -c 1 "$f")" ] || printf "\n" >> "$f"; printf "RESEND_API_KEY=%s\n" "$t" >> "$f"; DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file $f"; $DC up -d --no-build --force-recreate api worker && $DC restart ui && echo "Key installed, services restarted"'
+  | ssh tracker-box "sudo -n bash -c $(printf %q 'set -e; export RELEASE=$(sed -n "s/^RELEASE=//p" /etc/ulbi-tracker/release.env); : "${RELEASE:?release.env names no release; nothing was changed}"; f=/etc/ulbi-tracker/ulbi-tracker.env; t=$(cat); case "$t" in re_*) ;; *) echo "Not a Resend key"; exit 1;; esac; sed -i "/^RESEND_API_KEY=/d" "$f"; [ -z "$(tail -c 1 "$f")" ] || printf "\n" >> "$f"; printf "RESEND_API_KEY=%s\n" "$t" >> "$f"; DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file $f"; $DC up -d --no-build --force-recreate api worker && $DC restart ui && echo "Key installed, services restarted"')"
 ```
 
 If minting is not possible, pipe the file key the same way (`tr -d '[:space:]' < ~/.ulbi/resend-api-key | ssh …`, the same remote command) and note it here. After any change to these keys, the api (options, the outbox counts) and the worker (the sender) need the new env, and the ui must follow a recreated api (see "Worker and migrations"). Run it in the box shell, whose two lines export and check `RELEASE` first (see "`RELEASE` first, always"); the settings check before the recreate is the same as in "Telegram":
@@ -383,12 +399,13 @@ $DC run --rm --no-deps -T migrate python -c "import src.core.config" && $DC up -
    That is DKIM TXT on `resend._domainkey.ulbi`, SPF TXT plus MX on `send.ulbi` (the bounce domain), and, when Resend lists it (it did for this domain), a CNAME on `rsend.ulbi` (`dns.sh --type CNAME`, DNS-only). A relative name is joined to `--zone`; if Resend returns a name without `.ulbi`, pass the full name (`send.ulbi.soadap.com`), which dns.sh keeps as it is. `--name` and `--zone` must be plain DNS names (letters, digits, `-`, `_`, dots); anything else stops with exit 2 before any request. dns.sh updates an existing TXT record only when it carries the same leading tag as the new value (`v=spf1`, DKIM `p=`/`v=DKIM1`, `v=DMARC1`). A TXT of another kind on the name (someone else's verification token in the shared zone) stops it with exit 1 and nothing written; pass `--replace` only when you mean to overwrite that record.
 3. **No DMARC record.** Do not create `_dmarc.ulbi.soadap.com`: the apex `_dmarc.soadap.com` (`p=quarantine`) already covers the subdomain, and a `p=none` record would weaken it. Never add one with dns.sh either.
 4. `POST /domains/<id>/verify`, then `GET /domains/<id>` until the status and the DKIM record are `verified`. **Send nothing before DKIM verifies:** under the apex `p=quarantine`, unsigned mail lands in spam.
-5. Record the setup here (ids and names only, never a key). Set up 2026-11-08: domain `ulbi.soadap.com`, id `d36d4c07-feeb-4578-be6c-82bcd284f04a`, region eu-west-1, open and click tracking off, verified. Records (Cloudflare, DNS-only): TXT `resend._domainkey.ulbi`, MX `send.ulbi` (priority 10, `feedback-smtp.eu-west-1.amazonses.com`), TXT `send.ulbi` (SPF), CNAME `rsend.ulbi`. No `_dmarc.ulbi`. Box key: **the file key `~/.ulbi/resend-api-key`, which has full access** (minting a restricted key was not done). The lead should replace it with a sending-only key restricted to this domain: mint it in the Resend dashboard and pipe it with the recipe above.
+5. Record the setup here (ids and names only, never a key). Set up 2026-11-08: domain `ulbi.soadap.com`, id `d36d4c07-feeb-4578-be6c-82bcd284f04a`, region eu-west-1, open and click tracking off, verified. Records (Cloudflare, DNS-only): TXT `resend._domainkey.ulbi`, MX `send.ulbi` (priority 10, `feedback-smtp.eu-west-1.amazonses.com`), TXT `send.ulbi` (SPF), CNAME `rsend.ulbi`. No `_dmarc.ulbi`. This domain is the old sender: keep its records until nothing sends from it.
+   **Set up 2026-11-30: domain `tracker.planktonic.app`** (the sender since the move), id `fdb60f00-be34-4687-aa8b-0b0846262399`, region eu-west-1, open and click tracking off. Records in the `planktonic.app` zone (DNS-only, written with dns.sh record mode and `--zone planktonic.app`): TXT `resend._domainkey.tracker`, MX `send.tracker` (priority 10), TXT `send.tracker` (SPF), CNAME `rsend.tracker`. The `planktonic.app` zone has no DMARC record at all (neither apex nor subdomain), so step 3's rule does not apply there; adding one is the Planktonic domain owner's decision. Box key: **the file key `~/.ulbi/resend-api-key`, which has full access** (minting a restricted key was not done). The lead should replace it with a sending-only key restricted to this domain: mint it in the Resend dashboard and pipe it with the recipe above.
 
 **Checks after deploy:**
 
-- `https://ulbi.soadap.com/group12` renders the registration form.
-- `curl -s https://ulbi.soadap.com/api/v1/auth/options` shows `"registration": true` (it needs `GITHUB_TOKEN` and `GITHUB_ORG`), and `"email_login": true` once the key is set.
+- `https://tracker.planktonic.app/group12` renders the registration form.
+- `curl -s https://tracker.planktonic.app/api/v1/auth/options` shows `"registration": true` (it needs `GITHUB_TOKEN` and `GITHUB_ORG`), and `"email_login": true` once the key is set.
 - The lead's `/github` page shows the Email line: off, console only, failures in the last 24 h, or on.
 - Test mail goes only to the lead's own address (put it on the lead's account first). Check SPF and DKIM `pass` in the message headers.
 - Create no teammate accounts and send nothing to teammates: they register themselves.
@@ -466,7 +483,7 @@ Telegram is an optional add-on channel ([ADR 0023](../docs/adr/0023-telegram-not
 
 ```bash
 if [ "$(stat -f %Lp ~/.ulbi/telegram-key)" = 600 ]; then tr -d '[:space:]' < ~/.ulbi/telegram-key \
-  | ssh root@164.90.135.230 'set -e; export RELEASE=$(sed -n "s/^RELEASE=//p" /etc/ulbi-tracker/release.env); : "${RELEASE:?release.env names no release; nothing was changed}"; f=/etc/ulbi-tracker/ulbi-tracker.env; t=$(cat); printf %s "$t" | grep -Eqx "[0-9]{5,}:[A-Za-z0-9_-]{30,}" || { echo "Not a bot token"; exit 1; }; sed -i "/^TELEGRAM_BOT_TOKEN=/d" "$f"; [ -z "$(tail -c 1 "$f")" ] || printf "\n" >> "$f"; printf "TELEGRAM_BOT_TOKEN=%s\n" "$t" >> "$f"; DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file $f"; $DC up -d --no-build --force-recreate api worker && $DC restart ui && echo "Token installed, services restarted"'
+  | ssh tracker-box "sudo -n bash -c $(printf %q 'set -e; export RELEASE=$(sed -n "s/^RELEASE=//p" /etc/ulbi-tracker/release.env); : "${RELEASE:?release.env names no release; nothing was changed}"; f=/etc/ulbi-tracker/ulbi-tracker.env; t=$(cat); printf %s "$t" | grep -Eqx "[0-9]{5,}:[A-Za-z0-9_-]{30,}" || { echo "Not a bot token"; exit 1; }; sed -i "/^TELEGRAM_BOT_TOKEN=/d" "$f"; [ -z "$(tail -c 1 "$f")" ] || printf "\n" >> "$f"; printf "TELEGRAM_BOT_TOKEN=%s\n" "$t" >> "$f"; DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file $f"; $DC up -d --no-build --force-recreate api worker && $DC restart ui && echo "Token installed, services restarted"')"
 else echo "First: chmod 600 ~/.ulbi/telegram-key"; fi
 ```
 
@@ -548,7 +565,7 @@ No line at all means the command never reached the bot: it was posted in a chann
 - **How to check it:** `/github` → **Scheduled jobs** → `PR digest` shows the last hourly run (`h:2026-11-25T10 · <time>`) or `Turned off in the server settings.`; the **Telegram** line's counts (`pending`, `sent_24h`, `failed_24h`) include the digest messages. The worker logs one line a run with counts only, never a title, login, repo, PR number or id: `pr digest: queued N, nothing new N, held N, not deliverable N, disabled N, errors N` (INFO when something was queued, a subscription turned off or one raised, else DEBUG). `pr digest: subscription skipped: <Class>` (WARNING) means one lead's digest hit a bug and was skipped for that hour while the others went on; report the class. `pr digest: subscription state unreadable, re-baselined` (WARNING) means a lead's stored digest state was of the wrong shape and started again from the PRs as they are (nothing old is sent).
 - **Turn it off** (`PR_DIGEST_ENABLED`, default true; there is no interval setting): from the Mac, in one self-contained command that checks `RELEASE` before it touches the env file:
   ```bash
-  ssh root@164.90.135.230 'set -e; export RELEASE=$(sed -n "s/^RELEASE=//p" /etc/ulbi-tracker/release.env); : "${RELEASE:?release.env names no release; nothing was changed}"; f=/etc/ulbi-tracker/ulbi-tracker.env; sed -i "/^PR_DIGEST_ENABLED=/d" "$f"; [ -z "$(tail -c 1 "$f")" ] || printf "\n" >> "$f"; printf "PR_DIGEST_ENABLED=false\n" >> "$f"; DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file $f"; $DC up -d --no-build --force-recreate api worker && $DC restart ui && echo "PR digest off, services restarted"'
+  ssh tracker-box "sudo -n bash -c $(printf %q 'set -e; export RELEASE=$(sed -n "s/^RELEASE=//p" /etc/ulbi-tracker/release.env); : "${RELEASE:?release.env names no release; nothing was changed}"; f=/etc/ulbi-tracker/ulbi-tracker.env; sed -i "/^PR_DIGEST_ENABLED=/d" "$f"; [ -z "$(tail -c 1 "$f")" ] || printf "\n" >> "$f"; printf "PR_DIGEST_ENABLED=false\n" >> "$f"; DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file $f"; $DC up -d --no-build --force-recreate api worker && $DC restart ui && echo "PR digest off, services restarted"')"
   ```
   The job is then skipped (the api recreate makes `/github` say so). A digest already queued still goes out within its 55 minutes. To turn it back on, run the same command with only the `sed -i "/^PR_DIGEST_ENABLED=/d" "$f"` step (no `printf`), which deletes the line so the default applies; the leads' state is kept, so the next digest lists only what is new.
 - **No channel yet:** the digest goes only to leads' DMs. Posting it to the team chat or a Telegram channel needs a bind flow and a privacy rule for private repos that do not exist yet (ADR 0030 follow-ups); there is nothing to configure for it.
@@ -572,7 +589,7 @@ No line at all means the command never reached the bot: it was posted in a chann
 
 - **Off:** from the Mac, in one self-contained command that checks `RELEASE` before it touches the env file:
   ```bash
-  ssh root@164.90.135.230 'set -e; export RELEASE=$(sed -n "s/^RELEASE=//p" /etc/ulbi-tracker/release.env); : "${RELEASE:?release.env names no release; nothing was changed}"; f=/etc/ulbi-tracker/ulbi-tracker.env; sed -i "/^TELEGRAM_BOT_TOKEN=/d" "$f"; DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file $f"; $DC up -d --no-build --force-recreate api worker && $DC restart ui && echo "Telegram off, services restarted"'
+  ssh tracker-box "sudo -n bash -c $(printf %q 'set -e; export RELEASE=$(sed -n "s/^RELEASE=//p" /etc/ulbi-tracker/release.env); : "${RELEASE:?release.env names no release; nothing was changed}"; f=/etc/ulbi-tracker/ulbi-tracker.env; sed -i "/^TELEGRAM_BOT_TOKEN=/d" "$f"; DC="docker compose -p ulbi-tracker -f /opt/ulbi-tracker/current/deploy/compose.yml --env-file $f"; $DC up -d --no-build --force-recreate api worker && $DC restart ui && echo "Telegram off, services restarted"')"
   ```
   Bindings are kept and new bell notices are not queued for Telegram (the fan-out moves its watermark past them). Messages that were already queued stay in the outbox, and on the way back nothing old goes out: at claim, a DM that has been due for longer than `TELEGRAM_DM_MAX_AGE` (6 h) fails `expired`, and a team-report part due for longer than 24 h fails `expired` with the rest of its posting (press **Post to team chat** again if it still matters). A DM held for the night is due at 09:00, so the night hold never expires it. So after a break of more than a day, turning Telegram on sends nothing that was queued before; after a short one, the queued messages go out as usual.
 - **Rotate:** BotFather `/revoke` for @ulbi12_bot gives a new token and kills the old one at once. Put the new one in `~/.ulbi/telegram-key` (mode 600) and run the pipe recipe above. Links and the team chat survive, and queued messages wait (401 hold) until the new token is in. The hold does not stop the clock: when sending resumes, a DM that has been due for longer than `TELEGRAM_DM_MAX_AGE` (6 h) fails `expired`, and so does a team-report part due for longer than 24 h, with the rest of its posting (as under **Off** above); press **Post to team chat** again if the report still matters.
@@ -607,20 +624,21 @@ No line at all means the command never reached the bot: it was posted in a chann
   # then the "Previous release" commands above, with OLD = the release before the failed one
   ```
   The containers are stopped by name, so this works whichever release `current` names (`restart: unless-stopped` leaves a stopped container stopped; a release without a worker just reports "No such container" for it). Check with `docker ps --filter name=ulbi-tracker-` that neither runs before the copy. When the failed release's migration died, nothing was replaced and the previous release is still running: a rollback is needed only if the old code cannot run on the revisions that did apply (the deploy log shows which ran); then restore the snapshot as above.
-- Take the site off the edge (never restart the edge itself):
-  `flock /run/lock/edge-reload.lock sh -c 'rm -f /srv/edge/caddy/sites/ulbi.caddy && docker exec edge caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile'`
+- Take the site off the edge: delete the `TRACKER_*` lines and `tracker` from `EDGE_STACKS` in `/opt/app/edge/.env`, then `cd /opt/app/edge && docker compose -f compose.edge.yml up -d` (a few seconds without the Planktonic stacks too).
+- The old droplet (until it is retired): `flock /run/lock/edge-reload.lock sh -c 'rm -f /srv/edge/caddy/sites/ulbi.caddy && docker exec edge caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile'` there (never restart that shared edge).
 
-## Box contract (same as kopkocrm and os-crm)
+## Box contract
 
-- One file under `/srv/edge/caddy/sites/`, addressed only through our own alias `ulbi-web`. Snippet names are prefixed `ulbi-`.
-- That file is validated in a candidate copy using the edge's own image before an atomic install under `/run/lock/edge-reload.lock`.
-- Never restart or recreate the edge. Never touch another project's file. Change nothing host-wide.
+- The tracker owns `/opt/ulbi-tracker`, `/etc/ulbi-tracker`, `/var/lib/ulbi-tracker`, `/etc/cron.d/ulbi-tracker-backup`, the compose project `ulbi-tracker` and the `ulbi-tracker-*` images. Nothing else.
+- On the edge, only the tracker's three lines in `/opt/app/edge/.env`; the edge is reached only through our own alias `tracker-web`. Never change the edge's code, `compose.edge.yml` or another stack (`/opt/app/staging`, `/opt/app/prod`), and never publish a port.
+- Change nothing host-wide (no ufw, sshd, Docker daemon, prune). The firewall, fail2ban and the Cloudflare-only filter belong to the box setup (`docs/server-setup.md` in the Planktonic repo).
+- The old droplet, until it is retired: only ulbi-tracker files there, never restart its shared edge.
 
 ## ⚠ Russia
 
-Most of the team is in Russia. Since mid-2025 Russian ISPs have throttled Cloudflare-proxied sites: connections stall after about 16 KB. Some DigitalOcean ranges are also reported throttled. Check this from team members' home connections in week 1:
+Most of the team is in Russia. Since mid-2025 Russian ISPs have throttled Cloudflare-proxied sites: connections stall after about 16 KB. The tracker stays behind the Cloudflare proxy on the new box, so the path from Russia (Russia → Cloudflare) is the same as before. Check from a team member's home connection after every change of host:
 1. Does the UI load?
 2. Does an attachment upload work?
 3. Does an MCP client stay connected?
 
-Fallback: put the tracker on a Russian VPS, or a Russian reverse proxy, with DNS-only and Let's Encrypt. This droplet's 443 only accepts Cloudflare, so that fallback can't run here.
+Fallback: put the tracker on a Russian VPS, or a Russian reverse proxy, with DNS-only and Let's Encrypt. This box's 80 and 443 only accept Cloudflare, so that fallback can't run here.

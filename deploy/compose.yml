@@ -95,7 +95,9 @@ services:
     networks:
       default: {}
       edge:
-        aliases: [ulbi-web]
+        # tracker-web: the Traefik edge on the Planktonic VPS (TRACKER_UPSTREAM in /opt/app/edge/.env);
+        # ulbi-web: the old Caddy edge, kept until that droplet is retired.
+        aliases: [tracker-web, ulbi-web]
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
     logging: *log
