@@ -7,7 +7,7 @@ PUT succeeds. Any URL outside api.cloudflare.com is refused, so nothing real is 
 HOME points into tmp_path, so the script can never fall back to a real key file.
 
 - Record mode (D-16, A7, A8): a DKIM TXT named relative to the zone is created DNS-only in
-  `soadap.com`; a second run against Cloudflare's quoted copy of the same value writes nothing.
+  `planktonic.app`; a second run against Cloudflare's quoted copy of the same value writes nothing.
 """
 
 from __future__ import annotations
@@ -52,7 +52,7 @@ if not (url or "").startswith("https://api.cloudflare.com/client/v4/"):
     sys.exit(99)
 path = url[len("https://api.cloudflare.com/client/v4"):]
 if method == "GET" and path.startswith("/zones?"):
-    reply = {"success": True, "result": [{"id": "zone123", "name": "soadap.com"}]}
+    reply = {"success": True, "result": [{"id": "zone123", "name": "planktonic.app"}]}
 elif method == "GET" and "/dns_records?" in path:
     with open(os.path.join(state, "records.json")) as f:
         reply = {"success": True, "result": json.load(f)}
@@ -114,7 +114,7 @@ def fake_curl(tmp_path: Path) -> FakeCloudflare:
     return cf
 
 
-DKIM = ("--type", "TXT", "--name", "resend._domainkey.ulbi", "--content", "p=ABC")
+DKIM = ("--type", "TXT", "--name", "resend._domainkey.tracker", "--content", "p=ABC")
 
 
 def test_bash_syntax():
@@ -122,20 +122,20 @@ def test_bash_syntax():
 
 
 def test_a_dkim_txt_record_is_created_dns_only_in_the_zone(fake_curl: FakeCloudflare):
-    r = fake_curl.run(*DKIM, "--zone", "soadap.com")
+    r = fake_curl.run(*DKIM, "--zone", "planktonic.app")
     assert r.returncode == 0, r.stderr
-    assert r.stdout == "dns: created TXT resend._domainkey.ulbi.soadap.com (DNS only)\n"
+    assert r.stdout == "dns: created TXT resend._domainkey.tracker.planktonic.app (DNS only)\n"
 
     reqs = fake_curl.requests()
-    assert reqs[0]["url"].endswith("/zones?name=soadap.com&status=active")
+    assert reqs[0]["url"].endswith("/zones?name=planktonic.app&status=active")
     assert reqs[1]["url"].endswith(
-        "/zones/zone123/dns_records?type=TXT&name=resend._domainkey.ulbi.soadap.com"
+        "/zones/zone123/dns_records?type=TXT&name=resend._domainkey.tracker.planktonic.app"
     )
     (post,) = fake_curl.writes()
     assert post["method"] == "POST" and post["url"].endswith("/zones/zone123/dns_records")
     body = json.loads(post["data"])
     assert body["type"] == "TXT"
-    assert body["name"] == "resend._domainkey.ulbi.soadap.com"
+    assert body["name"] == "resend._domainkey.tracker.planktonic.app"
     assert body["content"] == "p=ABC"
     assert body["ttl"] == 1
     assert "proxied" not in body
@@ -150,34 +150,34 @@ def test_a_second_run_against_the_quoted_copy_is_unchanged_and_writes_nothing(
             {
                 "id": "rec1",
                 "type": "TXT",
-                "name": "resend._domainkey.ulbi.soadap.com",
+                "name": "resend._domainkey.tracker.planktonic.app",
                 "content": '"p=ABC"',
             }
         ]
     )
-    r = fake_curl.run(*DKIM, "--zone", "soadap.com")
+    r = fake_curl.run(*DKIM, "--zone", "planktonic.app")
     assert r.returncode == 0, r.stderr
-    assert r.stdout == "dns: unchanged TXT resend._domainkey.ulbi.soadap.com\n"
+    assert r.stdout == "dns: unchanged TXT resend._domainkey.tracker.planktonic.app\n"
     assert fake_curl.writes() == []
 
 
 def test_mx_sends_its_priority_and_no_proxied_field(fake_curl: FakeCloudflare):
     r = fake_curl.run(
-        "--type", "MX", "--name", "send.ulbi", "--zone", "soadap.com",
+        "--type", "MX", "--name", "send.tracker", "--zone", "planktonic.app",
         "--content", "feedback-smtp.eu-west-1.amazonses.com", "--priority", "10",
     )  # fmt: skip
     assert r.returncode == 0, r.stderr
-    assert r.stdout == "dns: created MX send.ulbi.soadap.com (DNS only)\n"
+    assert r.stdout == "dns: created MX send.tracker.planktonic.app (DNS only)\n"
     (post,) = fake_curl.writes()
     body = json.loads(post["data"])
-    assert body["type"] == "MX" and body["name"] == "send.ulbi.soadap.com"
+    assert body["type"] == "MX" and body["name"] == "send.tracker.planktonic.app"
     assert body["content"] == "feedback-smtp.eu-west-1.amazonses.com"
     assert body["priority"] == 10
     assert "proxied" not in body
 
 
 def test_mx_priority_defaults_to_10(fake_curl: FakeCloudflare):
-    r = fake_curl.run("--type", "MX", "--name", "send.ulbi", "--content", "mx.example")
+    r = fake_curl.run("--type", "MX", "--name", "send.tracker", "--content", "mx.example")
     assert r.returncode == 0, r.stderr
     (post,) = fake_curl.writes()
     assert json.loads(post["data"])["priority"] == 10
@@ -189,15 +189,15 @@ def test_an_mx_with_another_priority_is_updated(fake_curl: FakeCloudflare):
             {
                 "id": "mx1",
                 "type": "MX",
-                "name": "send.ulbi.soadap.com",
+                "name": "send.tracker.planktonic.app",
                 "content": "mx.example",
                 "priority": 20,
             }
         ]
     )
-    r = fake_curl.run("--type", "MX", "--name", "send.ulbi", "--content", "mx.example")
+    r = fake_curl.run("--type", "MX", "--name", "send.tracker", "--content", "mx.example")
     assert r.returncode == 0, r.stderr
-    assert r.stdout == "dns: updated MX send.ulbi.soadap.com (DNS only)\n"
+    assert r.stdout == "dns: updated MX send.tracker.planktonic.app (DNS only)\n"
     (put,) = fake_curl.writes()
     assert put["method"] == "PUT" and put["url"].endswith("/dns_records/mx1")
 
@@ -205,43 +205,44 @@ def test_an_mx_with_another_priority_is_updated(fake_curl: FakeCloudflare):
 def test_cname_is_sent_with_proxied_false(fake_curl: FakeCloudflare):
     r = fake_curl.run("--type", "CNAME", "--name", "x", "--content", "y.example")
     assert r.returncode == 0, r.stderr
-    assert r.stdout == "dns: created CNAME x.soadap.com (DNS only)\n"
+    assert r.stdout == "dns: created CNAME x.planktonic.app (DNS only)\n"
     (post,) = fake_curl.writes()
     body = json.loads(post["data"])
-    assert body["type"] == "CNAME" and body["name"] == "x.soadap.com"
+    assert body["type"] == "CNAME" and body["name"] == "x.planktonic.app"
     assert body["proxied"] is False
 
 
 def test_the_zone_defaults_to_the_last_two_labels(fake_curl: FakeCloudflare):
     r = fake_curl.run(*DKIM)
     assert r.returncode == 0, r.stderr
-    assert fake_curl.requests()[0]["url"].endswith("/zones?name=soadap.com&status=active")
-    (post,) = fake_curl.writes()
-    assert json.loads(post["data"])["name"] == "resend._domainkey.ulbi.soadap.com"
-
-
-def test_record_mode_uses_the_zone_given_not_the_a_host_zone(fake_curl: FakeCloudflare):
-    """2026-11-30: `--zone planktonic.app` was overwritten by the default A host's zone
-    (soadap.com), and Cloudflare stored the records as `<name>.planktonic.app.soadap.com`."""
-    r = fake_curl.run(
-        "--type", "TXT", "--name", "resend._domainkey.tracker", "--zone", "planktonic.app",
-        "--content", "p=ABC",
-    )  # fmt: skip
-    assert r.returncode == 0, r.stderr
     assert fake_curl.requests()[0]["url"].endswith("/zones?name=planktonic.app&status=active")
     (post,) = fake_curl.writes()
     assert json.loads(post["data"])["name"] == "resend._domainkey.tracker.planktonic.app"
 
 
+def test_record_mode_uses_the_zone_given_not_the_a_host_zone(fake_curl: FakeCloudflare):
+    """2026-11-30: `--zone planktonic.app` was overwritten by the then default A host's zone
+    (soadap.com), and Cloudflare stored the records as `<name>.planktonic.app.soadap.com`. The
+    default host is in planktonic.app now, so a zone other than the default's shows it."""
+    r = fake_curl.run(
+        "--type", "TXT", "--name", "resend._domainkey.tracker", "--zone", "example.org",
+        "--content", "p=ABC",
+    )  # fmt: skip
+    assert r.returncode == 0, r.stderr
+    assert fake_curl.requests()[0]["url"].endswith("/zones?name=example.org&status=active")
+    (post,) = fake_curl.writes()
+    assert json.loads(post["data"])["name"] == "resend._domainkey.tracker.example.org"
+
+
 def test_an_absolute_name_is_not_doubled(fake_curl: FakeCloudflare):
     r = fake_curl.run(
-        "--type", "TXT", "--name", "send.ulbi.soadap.com", "--zone", "soadap.com",
+        "--type", "TXT", "--name", "send.tracker.planktonic.app", "--zone", "planktonic.app",
         "--content", "v=spf1 include:amazonses.com ~all",
     )  # fmt: skip
     assert r.returncode == 0, r.stderr
-    assert "type=TXT&name=send.ulbi.soadap.com" in fake_curl.requests()[1]["url"]
+    assert "type=TXT&name=send.tracker.planktonic.app" in fake_curl.requests()[1]["url"]
     (post,) = fake_curl.writes()
-    assert json.loads(post["data"])["name"] == "send.ulbi.soadap.com"
+    assert json.loads(post["data"])["name"] == "send.tracker.planktonic.app"
 
 
 def test_a_different_txt_value_on_the_single_record_is_updated(fake_curl: FakeCloudflare):
@@ -250,14 +251,14 @@ def test_a_different_txt_value_on_the_single_record_is_updated(fake_curl: FakeCl
             {
                 "id": "rec1",
                 "type": "TXT",
-                "name": "resend._domainkey.ulbi.soadap.com",
+                "name": "resend._domainkey.tracker.planktonic.app",
                 "content": '"p=OLD"',
             }
         ]
     )
-    r = fake_curl.run(*DKIM, "--zone", "soadap.com")
+    r = fake_curl.run(*DKIM, "--zone", "planktonic.app")
     assert r.returncode == 0, r.stderr
-    assert r.stdout == "dns: updated TXT resend._domainkey.ulbi.soadap.com (DNS only)\n"
+    assert r.stdout == "dns: updated TXT resend._domainkey.tracker.planktonic.app (DNS only)\n"
     (put,) = fake_curl.writes()
     assert put["method"] == "PUT" and put["url"].endswith("/zones/zone123/dns_records/rec1")
     body = json.loads(put["data"])
@@ -271,10 +272,10 @@ def test_two_matching_records_are_refused_and_nothing_is_written(fake_curl: Fake
             {"id": "rec2", "type": "TXT", "content": '"v=something-else"'},
         ]
     )
-    r = fake_curl.run(*DKIM, "--zone", "soadap.com")
+    r = fake_curl.run(*DKIM, "--zone", "planktonic.app")
     assert r.returncode == 1
     assert (
-        "dns: more than one TXT record named resend._domainkey.ulbi.soadap.com; refusing to guess"
+        "dns: more than one TXT record named resend._domainkey.tracker.planktonic.app; refusing to guess"
         in r.stderr
     )
     assert fake_curl.writes() == []
@@ -288,14 +289,14 @@ def test_the_content_is_never_printed(fake_curl: FakeCloudflare):
             {
                 "id": "rec1",
                 "type": "TXT",
-                "name": "resend._domainkey.ulbi.soadap.com",
+                "name": "resend._domainkey.tracker.planktonic.app",
                 "content": '"p=OLD"',
             }
         ],
     ):
         fake_curl.records(records)
         r = fake_curl.run(
-            "--type", "TXT", "--name", "resend._domainkey.ulbi", "--content", secretish
+            "--type", "TXT", "--name", "resend._domainkey.tracker", "--content", secretish
         )
         assert r.returncode == 0, r.stderr
         assert secretish not in r.stdout + r.stderr
@@ -307,12 +308,12 @@ def test_the_content_is_never_printed(fake_curl: FakeCloudflare):
 @pytest.mark.parametrize(
     "args",
     [
-        ("--name", "foo.soadap.com&type=a&name=ulbi.soadap.com"),
+        ("--name", "foo.planktonic.app&type=a&name=tracker.planktonic.app"),
         ("--name", "send ulbi"),
         ("--name", "a?b"),
         ("--name", "x#y"),
         ("--name", "x..y"),
-        ("--name", "x", "--zone", "soadap.com&status=any"),
+        ("--name", "x", "--zone", "planktonic.app&status=any"),
         ("--name", "x", "--zone", "localhost"),
     ],
 )
@@ -327,8 +328,13 @@ def test_a_name_or_zone_that_is_not_a_dns_name_exits_2_before_any_request(
 
 def test_a_record_of_another_name_or_type_from_cloudflare_is_refused(fake_curl: FakeCloudflare):
     for wrong in (
-        {"id": "a1", "type": "A", "name": "resend._domainkey.ulbi.soadap.com", "content": "1"},
-        {"id": "a1", "type": "TXT", "name": "ulbi.soadap.com", "content": '"p=OLD"'},
+        {
+            "id": "a1",
+            "type": "A",
+            "name": "resend._domainkey.tracker.planktonic.app",
+            "content": "1",
+        },
+        {"id": "a1", "type": "TXT", "name": "tracker.planktonic.app", "content": '"p=OLD"'},
     ):
         fake_curl.records([wrong])
         r = fake_curl.run(*DKIM)
@@ -340,31 +346,45 @@ def test_a_record_of_another_name_or_type_from_cloudflare_is_refused(fake_curl: 
 # ── WR-05: a TXT of another owner is never overwritten silently ────────────────
 
 
-SPF = ("--type", "TXT", "--name", "send.ulbi", "--content", "v=spf1 include:amazonses.com ~all")
+SPF = ("--type", "TXT", "--name", "send.tracker", "--content", "v=spf1 include:amazonses.com ~all")
 
 
 def test_a_foreign_txt_on_the_name_is_refused_and_nothing_is_written(fake_curl: FakeCloudflare):
     token = "google-site-verification=abc123"
     fake_curl.records(
-        [{"id": "rec9", "type": "TXT", "name": "send.ulbi.soadap.com", "content": f'"{token}"'}]
+        [
+            {
+                "id": "rec9",
+                "type": "TXT",
+                "name": "send.tracker.planktonic.app",
+                "content": f'"{token}"',
+            }
+        ]
     )
     r = fake_curl.run(*SPF)
     assert r.returncode == 1
-    assert "dns: the TXT record named send.ulbi.soadap.com is of another kind" in r.stderr
+    assert "dns: the TXT record named send.tracker.planktonic.app is of another kind" in r.stderr
     assert "--replace" in r.stderr
     assert token not in r.stdout + r.stderr and "amazonses" not in r.stdout + r.stderr
     assert fake_curl.writes() == []
 
     r = fake_curl.run(*SPF, "--replace")
     assert r.returncode == 0, r.stderr
-    assert r.stdout == "dns: updated TXT send.ulbi.soadap.com (DNS only)\n"
+    assert r.stdout == "dns: updated TXT send.tracker.planktonic.app (DNS only)\n"
     (put,) = fake_curl.writes()
     assert put["method"] == "PUT" and put["url"].endswith("/dns_records/rec9")
 
 
 def test_an_spf_record_with_another_value_is_updated(fake_curl: FakeCloudflare):
     fake_curl.records(
-        [{"id": "s1", "type": "TXT", "name": "send.ulbi.soadap.com", "content": '"v=spf1 -all"'}]
+        [
+            {
+                "id": "s1",
+                "type": "TXT",
+                "name": "send.tracker.planktonic.app",
+                "content": '"v=spf1 -all"',
+            }
+        ]
     )
     r = fake_curl.run(*SPF)
     assert r.returncode == 0, r.stderr
@@ -397,19 +417,19 @@ def test_bad_record_arguments_exit_2_before_any_request(fake_curl: FakeCloudflar
 
 
 def test_a_mode_without_type_creates_the_proxied_a_record_as_before(fake_curl: FakeCloudflare):
-    r = fake_curl.run("--host", "ulbi.soadap.com", "--ip", "1.2.3.4")
+    r = fake_curl.run("--host", "tracker.planktonic.app", "--ip", "1.2.3.4")
     assert r.returncode == 0, r.stderr
     assert r.stdout.splitlines() == [
-        "dns: created A ulbi.soadap.com -> 1.2.3.4 (proxied)",
+        "dns: created A tracker.planktonic.app -> 1.2.3.4 (proxied)",
         "dns: resolves to: 104.21.0.1 (Cloudflare proxy addresses are expected)",
     ]
     reqs = fake_curl.requests()
-    assert reqs[0]["url"].endswith("/zones?name=soadap.com&status=active")
-    assert reqs[1]["url"].endswith("/dns_records?type=A&name=ulbi.soadap.com")
+    assert reqs[0]["url"].endswith("/zones?name=planktonic.app&status=active")
+    assert reqs[1]["url"].endswith("/dns_records?type=A&name=tracker.planktonic.app")
     (post,) = fake_curl.writes()
     assert json.loads(post["data"]) == {
         "type": "A",
-        "name": "ulbi.soadap.com",
+        "name": "tracker.planktonic.app",
         "content": "1.2.3.4",
         "proxied": True,
         "ttl": 1,
@@ -417,11 +437,26 @@ def test_a_mode_without_type_creates_the_proxied_a_record_as_before(fake_curl: F
     }
 
 
+def test_a_mode_defaults_to_the_planktonic_vps(fake_curl: FakeCloudflare):
+    """Since 2026-11-30 the tracker lives only at tracker.planktonic.app on 77.216.159.10."""
+    r = fake_curl.run()
+    assert r.returncode == 0, r.stderr
+    assert (
+        r.stdout.splitlines()[0]
+        == "dns: created A tracker.planktonic.app -> 77.216.159.10 (proxied)"
+    )
+    reqs = fake_curl.requests()
+    assert reqs[0]["url"].endswith("/zones?name=planktonic.app&status=active")
+    (post,) = fake_curl.writes()
+    body = json.loads(post["data"])
+    assert (body["name"], body["content"]) == ("tracker.planktonic.app", "77.216.159.10")
+
+
 def test_a_mode_updates_an_existing_a_record_as_before(fake_curl: FakeCloudflare):
     fake_curl.records([{"id": "a1", "type": "A", "content": "9.9.9.9"}])
-    r = fake_curl.run("--host", "ulbi.soadap.com", "--ip", "1.2.3.4")
+    r = fake_curl.run("--host", "tracker.planktonic.app", "--ip", "1.2.3.4")
     assert r.returncode == 0, r.stderr
-    assert r.stdout.splitlines()[0] == "dns: updated A ulbi.soadap.com -> 1.2.3.4 (proxied)"
+    assert r.stdout.splitlines()[0] == "dns: updated A tracker.planktonic.app -> 1.2.3.4 (proxied)"
     (put,) = fake_curl.writes()
     assert put["method"] == "PUT" and put["url"].endswith("/zones/zone123/dns_records/a1")
     assert json.loads(put["data"])["proxied"] is True

@@ -1,8 +1,8 @@
 # ============================================================================
-# Project tracker on the shared droplet (deploy/README.md). Every compose call:
+# Project tracker on the Planktonic VPS (deploy/README.md). Every compose call:
 #   docker compose -p ulbi-tracker -f deploy/compose.yml --env-file /etc/ulbi-tracker/ulbi-tracker.env ...
-# No host ports. The shared Caddy edge (/srv/edge, container `edge`) reaches the UI as
-# `ulbi-web:80` on the external `edge` network (deploy/edge/ulbi.caddy). nginx in the UI
+# No host ports. The box's Traefik edge (/opt/app/edge, container `edge-traefik-1`) reaches the UI
+# as `tracker-web:80` on the external `edge` network (TRACKER_UPSTREAM in /opt/app/edge/.env). nginx in the UI
 # image serves the SPA and proxies /api and /mcp to the API on this project's own network.
 # `migrate` (one-shot schema upgrade) must exit 0 before `api` and `worker` start; there is
 # exactly one worker replica (the scheduler and the inbox assume a single consumer, D-01).
@@ -95,9 +95,8 @@ services:
     networks:
       default: {}
       edge:
-        # tracker-web: the Traefik edge on the Planktonic VPS (TRACKER_UPSTREAM in /opt/app/edge/.env);
-        # ulbi-web: the old Caddy edge, kept until that droplet is retired.
-        aliases: [tracker-web, ulbi-web]
+        # tracker-web: the Traefik edge on the Planktonic VPS (TRACKER_UPSTREAM in /opt/app/edge/.env).
+        aliases: [tracker-web]
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
     logging: *log

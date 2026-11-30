@@ -1,5 +1,12 @@
 # SkuTickr Changelog
 
+## Unreleased — The old droplet is retired (deploy only; no migration, no API change)
+
+- **One home:** since 2026-11-30 the tracker runs only on the Planktonic VPS (`tracker.planktonic.app`, Traefik edge). Everything of the tracker was removed from the shared DigitalOcean droplet, and `ulbi.soadap.com` no longer exists (no redirect).
+- **Deploy scripts:** `deploy.sh` loses `--edge traefik|caddy` and the droplet's root-login branch (root is always reached through sudo); `remote-install.sh` takes only `<release> <public-host>` and only checks the Traefik route; `install-edge-site.sh` and `deploy/edge/ulbi.caddy` are deleted; the ui container keeps only the `tracker-web` alias (`ulbi-web` is gone, and the deploy now checks `tracker-web`).
+- **`dns.sh` defaults:** host `tracker.planktonic.app`, IP `77.216.159.10`, so the zone is `planktonic.app` in both modes; the auth options are unchanged.
+- **Docs:** `deploy/README.md` drops the droplet and Caddy recipes, the Email section describes `tracker.planktonic.app` as the Resend sender and marks the old `ulbi.soadap.com` Resend domain as being retired; `backup.sh` shows how to pull a copy through `tracker-box`; `README.md`, `CLAUDE.md` and `docs/ARCHITECTURE.md` no longer mention a redirect.
+
 ## Unreleased — Phase dates and the roadmap timeline (migration 0025; MCP 37 of 37)
 
 - **Dates on a phase:** a roadmap phase gets a planned window, `start_date` and `due_date` (calendar days, both or neither). The lead sets and clears them in **Edit phase** (two date fields) or over REST (`POST /phases`, `PATCH /phases/{num}` with the `revision`, e.g. `{"start_date": "2026-11-09", "due_date": "2026-11-20", "revision": 3}`; both `null` clears). The free-text Schedule stays. A due date before the start, one date alone or a malformed date is 422 `invalid_phase` with `field`. The roadmap import file may carry the two dates on a phase.
