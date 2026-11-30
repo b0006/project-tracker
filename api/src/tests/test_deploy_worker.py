@@ -11,7 +11,7 @@
 - Static order (04-20 follow-up, WR-02 / IN-03 / IN-04 surface): build < pre-deploy snapshot <
   `migrate` as its own one-off step (`run --rm`, the old stack keeps serving) < `current` +
   release.env < compose up < this release's migrate container check < api health < worker
-  health < the webhook fail-closed smoke < the edge site (T-04-47, T-04-50).
+  health < the webhook fail-closed smoke < the edge route check (T-04-47, T-04-50).
 - No line logs, echoes or prints `openssl` output except the append into the env file.
 - The Resend key check (Phase 5.1, D-16) runs for real between its markers: a missing or empty
   `RESEND_API_KEY` logs one warning and the deploy goes on; a present key logs nothing, and
@@ -249,7 +249,7 @@ def test_deploy_order_migrate_first_then_current_then_up_and_checks():
         text.index("ulbi-tracker-api-1"),
         text.index("ulbi-tracker-worker-1"),
         text.index("/api/v1/github/webhook"),
-        text.index("install-edge-site.sh"),
+        text.index("# --- edge route"),
     ]
     assert order == sorted(order), order
     # The migration is its own step: only one `up`, and only after the migration exited 0.
@@ -300,7 +300,7 @@ def test_a_failed_docs_sync_dies_as_current_before_anything_is_replaced():
 
 def test_after_up_every_failure_names_the_current_release_and_shows_logs():
     text = _script()
-    after = text[text.index("$DC up -d") : text.index("# --- edge site")]
+    after = text[text.index("$DC up -d") : text.index("# --- edge route")]
     # IN-03: a failed `up` prints the api and worker logs before it dies.
     up_fail = after[: after.index("ulbi-tracker-migrate-1")]
     assert "|| up_rc=$?" in up_fail

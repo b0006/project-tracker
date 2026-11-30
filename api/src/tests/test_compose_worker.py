@@ -89,7 +89,7 @@ def test_the_api_image_services_share_image_env_and_data():
 def test_ui_is_unchanged():
     ui = _services(PROD)["ui"]
     assert ui["depends_on"] == {"api": {"condition": "service_healthy"}}
-    assert ui["networks"]["edge"]["aliases"] == ["tracker-web", "ulbi-web"]
+    assert ui["networks"]["edge"]["aliases"] == ["tracker-web"]
 
 
 def test_dev_compose_has_migrate_and_worker_and_the_api_no_longer_migrates():

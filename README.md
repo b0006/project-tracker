@@ -2,7 +2,7 @@
 
 A lean, anti-Jira task tracker for **ulbi-project-group-12**: Kanban board, tickets, comments, attachments with paste-in screenshots, watchers, in-app notifications, FTS5 search, per-user API tokens and an **MCP endpoint** (`/mcp`) for AI clients ([_docs/MCP-SETUP.md](_docs/MCP-SETUP.md), in Russian). Two roles, `lead` and `member`; accounts are created by a lead with a one-time temporary password that must be changed at first login.
 
-**Live:** https://tracker.planktonic.app (the Planktonic VPS behind Cloudflare and its Traefik edge; https://ulbi.soadap.com redirects there). Deploy runbook: [deploy/README.md](deploy/README.md).
+**Live:** https://tracker.planktonic.app (the Planktonic VPS behind Cloudflare and its Traefik edge). Deploy runbook: [deploy/README.md](deploy/README.md).
 
 **Design:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (components, data model, request flows, deploy topology, known gaps), ADRs in [docs/adr/](docs/adr/README.md), working rules for contributors and AI assistants in [CLAUDE.md](CLAUDE.md). Roadmap and planning state: `.planning/` (GSD).
 

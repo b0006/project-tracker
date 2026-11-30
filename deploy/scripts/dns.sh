@@ -3,15 +3,15 @@
 # dns.sh - create or update the proxied A record for the project tracker in the Cloudflare zone,
 # or (record mode) one DNS-only TXT, MX or CNAME record, such as the ones Resend needs for mail
 #
-#   CLOUDFLARE_API_TOKEN=<token> deploy/scripts/dns.sh [--host ulbi.soadap.com] [--ip 164.90.135.230] [--check]
+#   CLOUDFLARE_API_TOKEN=<token> deploy/scripts/dns.sh [--host tracker.planktonic.app] [--ip 77.216.159.10] [--check]
 #   CLOUDFLARE_EMAIL=<account e-mail> deploy/scripts/dns.sh ...   (Global API Key from ~/.cloudflare/globalApiKey)
 #   --check only prints the zone's records for the host and changes nothing.
 #
 # Record mode (Phase 5.1, D-16):
-#   deploy/scripts/dns.sh --type TXT|MX|CNAME --name <name> --content <value> [--priority n] [--zone soadap.com] [--replace]
+#   deploy/scripts/dns.sh --type TXT|MX|CNAME --name <name> --content <value> [--priority n] [--zone planktonic.app] [--replace]
 #   Record mode is DNS-only and never proxied: TXT and MX bodies carry no `proxied` field, a CNAME
 #   is sent with `proxied: false`. MX takes --priority (default 10). --zone defaults to the last two
-#   labels of the A-mode host (soadap.com). A name relative to the zone (`resend._domainkey.ulbi`, as
+#   labels of the A-mode host (planktonic.app). A name relative to the zone (`resend._domainkey.tracker`, as
 #   Resend's domain API returns it) is joined to the zone; a name already ending in the zone is kept.
 #   --name and --zone must be plain DNS names (letters, digits, `-`, `_`, dots) and go into the
 #   API queries URL-encoded; anything else exits 2 before any request.
@@ -22,13 +22,13 @@
 #   `v=DMARC1`); otherwise the script refuses with exit 1 and writes nothing, unless --replace is
 #   given. A record Cloudflare returns with another type or name is refused too. Only the type and
 #   the name are printed, never the content.
-#   No DMARC record is ever written here (A7): the apex policy of the zone covers its subdomains.
+#   No DMARC record is ever written here (A7): DMARC belongs to the zone's owner.
 #
 # The token is read from the environment only (never from a file, never printed) and sent only
 # to api.cloudflare.com. It needs Zone:Read and DNS:Edit on the zone. Idempotent.
 # ============================================================================
 set -euo pipefail
-HOST="${TRACKER_PUBLIC_HOST:-ulbi.soadap.com}"; IP="${TRACKER_DEPLOY_IP:-164.90.135.230}"; CHECK=0
+HOST="${TRACKER_PUBLIC_HOST:-tracker.planktonic.app}"; IP="${TRACKER_DEPLOY_IP:-77.216.159.10}"; CHECK=0
 TYPE=""; NAME=""; CONTENT=""; PRIORITY=""; ZONE_ARG=""; RECORD=0; REPLACE=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -69,7 +69,7 @@ if [ "$RECORD" -eq 1 ]; then
   else h="${HOST%.*}"; ZONE="${h##*.}.${HOST##*.}"; fi
   ZONE="$(printf '%s' "${ZONE%.}" | tr '[:upper:]' '[:lower:]')"
   NAME="$(printf '%s' "${NAME%.}" | tr '[:upper:]' '[:lower:]')"
-  [[ "$ZONE" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] || record_usage "--zone must be a DNS zone such as soadap.com"
+  [[ "$ZONE" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] || record_usage "--zone must be a DNS zone such as planktonic.app"
   [[ "$NAME" =~ ^$DNS_LABEL(\.$DNS_LABEL)*$ ]] || record_usage "--name must be a DNS name (letters, digits, -, _ and dots)"
   case "$NAME" in
     "$ZONE"|*".$ZONE") FQDN="$NAME" ;;

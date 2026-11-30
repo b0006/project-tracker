@@ -1,6 +1,6 @@
 # Project Tracker
 
-Lean, anti-Jira task tracker for team **ulbi-project-group-12** (the lead plus 8 teammates, most of them in Russia). A brownfield fork of SkuTickr. Repo: `ulbi-project-group-12/project-tracker`. Live at **https://tracker.planktonic.app** on the Planktonic VPS (`77.216.159.10`), behind Cloudflare and that box's Traefik edge; the old address https://ulbi.soadap.com redirects there (Cloudflare redirect rule, since 2026-11-30). Deploy with `deploy/scripts/deploy.sh` (runbook: `deploy/README.md`). MCP and the REST API are the main surfaces (most of the team works through AI clients); the web UI must still do everything.
+Lean, anti-Jira task tracker for team **ulbi-project-group-12** (the lead plus 8 teammates, most of them in Russia). A brownfield fork of SkuTickr. Repo: `ulbi-project-group-12/project-tracker`. Live at **https://tracker.planktonic.app** on the Planktonic VPS (`77.216.159.10`), behind Cloudflare and that box's Traefik edge; the old droplet and its address https://ulbi.soadap.com were retired on 2026-11-30. Deploy with `deploy/scripts/deploy.sh` (runbook: `deploy/README.md`). MCP and the REST API are the main surfaces (most of the team works through AI clients); the web UI must still do everything.
 
 **Source of truth for the design:** [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) (components, data model, request flows, deploy topology, rules, known gaps) and the ADR index [`docs/adr/README.md`](./docs/adr/README.md). Conventions: `docs/pattern-library/`; every deviation is an ADR. Planning state: `.planning/` (GSD).
 
@@ -19,7 +19,7 @@ api/   FastAPI + SQLAlchemy 2 async + SQLite (WAL, FTS5) + Alembic; MCP server a
                    telegram_cards.py (pure bot answers and `safe`), pr_digest_format.py (pure PR digest HTML)
   src/cli.py       Typer CLI            alembic/versions/ 0001..0025
 ui/    React 19 + Vite 7 + AntD 6 + RTK Query, FSD; generated client in src/shared/api/generated/
-deploy/  compose.yml (migrate one-shot, api, one worker, ui), edge/ulbi.caddy, scripts/ (deploy, backup, edge install, dns), cron/
+deploy/  compose.yml (migrate one-shot, api, one worker, ui), scripts/ (deploy, remote-install, backup, dns), cron/
 docs/    ARCHITECTURE.md, adr/, pattern-library/      _docs/  MIGRATIONS.md, MCP-SETUP.md (Russian)
          (docs/ARCHITECTURE.md, adr/, pattern-library/ and _docs/MCP-SETUP.md are also the repo pages of the in-app Docs section)
 ```
