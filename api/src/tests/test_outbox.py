@@ -123,7 +123,7 @@ async def test_a_queued_sign_in_mail_is_sent_by_one_tick_and_leaves_no_body(
     assert req.headers["Idempotency-Key"] == stored_key
     assert req.headers["Content-Type"] == "application/json"
     body = json.loads(req.content)
-    assert body["from"] == "Ulbi Tracker <noreply@ulbi.soadap.com>"
+    assert body["from"] == "Ulbi Tracker <noreply@tracker.planktonic.app>"
     assert body["to"] == ["alice@example.com"]
     assert body["subject"] == "Your sign-in link for Ulbi Tracker"
     assert URL in body["text"] and CODE in body["text"]

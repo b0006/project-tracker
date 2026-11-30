@@ -51,7 +51,7 @@ async def test_one_send_carries_the_headers_and_the_body():
     assert req.headers["Content-Type"] == "application/json"
     assert KEY not in str(req.url)
     assert json.loads(req.content) == {
-        "from": "Ulbi Tracker <noreply@ulbi.soadap.com>",
+        "from": "Ulbi Tracker <noreply@tracker.planktonic.app>",
         "to": ["bob@example.com"],
         "subject": "Your sign-in link for Ulbi Tracker",
         "text": "text part",

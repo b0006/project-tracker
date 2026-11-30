@@ -220,6 +220,19 @@ def test_the_zone_defaults_to_the_last_two_labels(fake_curl: FakeCloudflare):
     assert json.loads(post["data"])["name"] == "resend._domainkey.ulbi.soadap.com"
 
 
+def test_record_mode_uses_the_zone_given_not_the_a_host_zone(fake_curl: FakeCloudflare):
+    """2026-11-30: `--zone planktonic.app` was overwritten by the default A host's zone
+    (soadap.com), and Cloudflare stored the records as `<name>.planktonic.app.soadap.com`."""
+    r = fake_curl.run(
+        "--type", "TXT", "--name", "resend._domainkey.tracker", "--zone", "planktonic.app",
+        "--content", "p=ABC",
+    )  # fmt: skip
+    assert r.returncode == 0, r.stderr
+    assert fake_curl.requests()[0]["url"].endswith("/zones?name=planktonic.app&status=active")
+    (post,) = fake_curl.writes()
+    assert json.loads(post["data"])["name"] == "resend._domainkey.tracker.planktonic.app"
+
+
 def test_an_absolute_name_is_not_doubled(fake_curl: FakeCloudflare):
     r = fake_curl.run(
         "--type", "TXT", "--name", "send.ulbi.soadap.com", "--zone", "soadap.com",

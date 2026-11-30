@@ -41,7 +41,7 @@ The docs rules shared by REST, MCP, the CLI and the worker. Rules:
   which section text never contains (C0 controls are stripped when sections are built).
 - ticket doc links (D-09) are resolved on read, never stored: `resolve_doc_links` scans the
   description, then the comments oldest first, for `/docs/<path>#<anchor>` (relative, or absolute
-  on `settings.PUBLIC_UI_URL` only), and resolves at most `DOC_LINK_LIMIT` of them in two queries
+  on `settings.PUBLIC_UI_URL` or a former origin in `PUBLIC_UI_FORMER_URLS`), and resolves at most `DOC_LINK_LIMIT` of them in two queries
   with `visible_clause(actor)`, so a member sees a lead-only target exactly like a missing one.
   Archived pages still resolve (their URL works). "Linked from" (`list_backlinks`) is the reverse:
   a bounded LIKE finds candidate tickets, and the same regex confirms each one links exactly this
@@ -1595,12 +1595,20 @@ _ANCHOR_CHARS = r"[^\s)>\]\"'`]"
 _ANCHOR_TRAILING = ".,;:!?"
 
 
+def _ui_origins() -> tuple[str, ...]:
+    """`PUBLIC_UI_URL` first, then the former origins in `PUBLIC_UI_FORMER_URLS` (absolute doc
+    links written before a domain move still count)."""
+    former = [u.strip() for u in settings.PUBLIC_UI_FORMER_URLS.split(",") if u.strip()]
+    return (settings.PUBLIC_UI_URL, *former)
+
+
 @lru_cache(maxsize=4)
-def _doc_link_re(public_ui_url: str) -> re.Pattern[str]:
+def _doc_link_re(public_ui_url: str | tuple[str, ...]) -> re.Pattern[str]:
     """One linear regex (the segment repeats are bounded and `/`-separated): a boundary (start, whitespace, `(`, `<`, `[`),
-    the optional configured UI origin, `/docs/`, 1-4 path segments not followed by another
+    one of the optional configured UI origins, `/docs/`, 1-4 path segments not followed by another
     segment or a word character (an optional trailing `/` is fine), then an optional fragment."""
-    host = re.escape(public_ui_url.rstrip("/"))
+    urls = (public_ui_url,) if isinstance(public_ui_url, str) else public_ui_url
+    host = "|".join(re.escape(u.rstrip("/")) for u in urls if u.rstrip("/"))
     return re.compile(
         rf"(?:^|(?<=[\s(<\[]))(?:{host})?/docs/"
         r"(?P<path>[a-z0-9-]+(?:/[a-z0-9-]+){0,3})/?(?![\w/-])"
@@ -1628,7 +1636,7 @@ def extract_doc_links(texts: list[str], *, limit: int = DOC_LINK_LIMIT) -> list[
     `limit`. The anchor is percent-decoded (the UI copies Cyrillic anchors encoded) and cut to
     `DOC_LINK_ANCHOR_MAX` characters; an empty fragment is no anchor. The anchor is member-written
     text: MCP wraps it with `untrusted()`."""
-    pattern = _doc_link_re(settings.PUBLIC_UI_URL)
+    pattern = _doc_link_re(_ui_origins())
     seen: set[tuple[str, str | None]] = set()
     out: list[DocLinkRef] = []
     for text in texts:
@@ -1705,7 +1713,7 @@ async def resolve_doc_links(
 def _links_to(texts: list[str], path: str) -> bool:
     """True when one of `texts` holds a doc link to exactly `path` (any anchor): the same regex as
     `extract_doc_links`, with no dedupe limit, so a ticket full of other links still counts."""
-    pattern = _doc_link_re(settings.PUBLIC_UI_URL)
+    pattern = _doc_link_re(_ui_origins())
     return any(
         m.group("path") == path
         for text in texts

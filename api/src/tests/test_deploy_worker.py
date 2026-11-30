@@ -549,7 +549,9 @@ def test_the_telegram_check_runs_after_the_resend_check_and_before_the_build():
 # and the pipe recipes check it before they touch the env file.
 
 _COMPOSE_UP_RUN = re.compile(r"(?:\$DC|docker compose\b[^\n;&|]*?)\s+(?:up|run)\b")
-_PIPE_REMOTE = re.compile(r"ssh root@164\.90\.135\.230 '([^']*)'")
+# Since the move to the Planktonic VPS (2026-11-30) root is reached through sudo, and the root
+# command is quoted on the Mac with printf %q: `ssh tracker-box "sudo -n bash -c $(printf %q '<cmd>')"`.
+_PIPE_REMOTE = re.compile(r'ssh tracker-box "sudo -n bash -c \$\(printf %q \'([^\']*)\'\)"')
 BOX_RELEASE = "/etc/ulbi-tracker/release.env"
 BOX_ENV = "/etc/ulbi-tracker/ulbi-tracker.env"
 

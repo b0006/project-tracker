@@ -247,6 +247,23 @@ def test_only_the_configured_host_counts_as_absolute(monkeypatch):
     assert [(r.path, r.anchor) for r in got] == [("x", None)]
 
 
+def test_a_former_ui_origin_still_counts_after_a_domain_move(monkeypatch):
+    """2026-11-30: the tracker moved to tracker.planktonic.app. Ticket text written before links
+    docs on https://ulbi.soadap.com; with that origin in PUBLIC_UI_FORMER_URLS it still counts,
+    for both the Docs card and "Linked from"; any other host still does not."""
+    monkeypatch.setattr(settings, "PUBLIC_UI_URL", "https://tracker.planktonic.app")
+    monkeypatch.setattr(settings, "PUBLIC_UI_FORMER_URLS", " https://ulbi.soadap.com/ ,")
+    texts = [
+        "old https://ulbi.soadap.com/docs/a#x, new https://tracker.planktonic.app/docs/b "
+        "and https://evil.example/docs/c"
+    ]
+    got = docs_service.extract_doc_links(texts)
+    assert [(r.path, r.anchor) for r in got] == [("a", "x"), ("b", None)]
+    assert docs_service._links_to(texts, "a") and not docs_service._links_to(texts, "c")
+    monkeypatch.setattr(settings, "PUBLIC_UI_FORMER_URLS", "")
+    assert [r.path for r in docs_service.extract_doc_links(texts)] == ["b"]
+
+
 # ── Linked from tickets (05-11 Task 3: D-09, D-19) ───────────────────────────
 
 

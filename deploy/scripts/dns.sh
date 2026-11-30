@@ -88,7 +88,9 @@ if [ -n "$TOKEN" ]; then AUTH=(-H "Authorization: Bearer $TOKEN")
 elif [ -n "$KEY" ] && [ -n "$EMAIL" ]; then AUTH=(-H "X-Auth-Email: $EMAIL" -H "X-Auth-Key: $KEY")
 elif [ -n "$KEY" ]; then echo "dns: the Global API Key needs CLOUDFLARE_EMAIL (the Cloudflare account e-mail) as well" >&2; exit 2
 else echo "dns: set CLOUDFLARE_API_TOKEN, or CLOUDFLARE_API_KEY / CLOUDFLARE_API_KEY_FILE + CLOUDFLARE_EMAIL" >&2; exit 2; fi
-ZONE="${HOST#*.}"
+# A mode only: record mode set ZONE from --zone (or the host) above, and must keep it (a --zone other
+# than the host's once landed every record in the host's zone, as <name>.<zone>.<host zone>).
+[ "$RECORD" -eq 1 ] || ZONE="${HOST#*.}"
 API=https://api.cloudflare.com/client/v4
 # cf: call the API and fail loudly with Cloudflare's own error text (never a traceback).
 cf() {

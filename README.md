@@ -2,7 +2,7 @@
 
 A lean, anti-Jira task tracker for **ulbi-project-group-12**: Kanban board, tickets, comments, attachments with paste-in screenshots, watchers, in-app notifications, FTS5 search, per-user API tokens and an **MCP endpoint** (`/mcp`) for AI clients ([_docs/MCP-SETUP.md](_docs/MCP-SETUP.md), in Russian). Two roles, `lead` and `member`; accounts are created by a lead with a one-time temporary password that must be changed at first login.
 
-**Live:** https://ulbi.soadap.com (shared DigitalOcean droplet behind Cloudflare and the shared Caddy edge). Deploy runbook: [deploy/README.md](deploy/README.md).
+**Live:** https://tracker.planktonic.app (the Planktonic VPS behind Cloudflare and its Traefik edge; https://ulbi.soadap.com redirects there). Deploy runbook: [deploy/README.md](deploy/README.md).
 
 **Design:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (components, data model, request flows, deploy topology, known gaps), ADRs in [docs/adr/](docs/adr/README.md), working rules for contributors and AI assistants in [CLAUDE.md](CLAUDE.md). Roadmap and planning state: `.planning/` (GSD).
 
@@ -46,7 +46,7 @@ Issue a personal token in **Settings → API tokens** (`skut_…`, shown once, s
 
 ## Production
 
-Deploy only with `deploy/scripts/deploy.sh` from this repo (see [deploy/README.md](deploy/README.md)): it ships a release to the droplet, takes an integrity-checked SQLite snapshot before migrating, runs the one-shot `migrate` service and stops if it fails, starts the api and the single worker with `ENVIRONMENT=production` (the API refuses the dev JWT secret), waits for both to be healthy, checks that the GitHub webhook refuses unsigned requests, installs the edge site file and smoke-tests `https://ulbi.soadap.com/api/v1/health`. Nightly backups are installed by the same script. CI (`.github/workflows/ci.yml`) runs the api, ui and contract jobs on every push and PR.
+Deploy only with `deploy/scripts/deploy.sh` from this repo (see [deploy/README.md](deploy/README.md)): it ships a release to the box, takes an integrity-checked SQLite snapshot before migrating, runs the one-shot `migrate` service and stops if it fails, starts the api and the single worker with `ENVIRONMENT=production` (the API refuses the dev JWT secret), waits for both to be healthy, checks that the GitHub webhook refuses unsigned requests, checks the edge route and smoke-tests `https://tracker.planktonic.app/api/v1/health`. Nightly backups are installed by the same script. CI (`.github/workflows/ci.yml`) runs the api, ui and contract jobs on every push and PR.
 
 ## Version history
 
