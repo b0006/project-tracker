@@ -315,6 +315,8 @@ TZ_TOOLS = {"tz_coverage"}
 DAILY_TOOLS = {"post_daily", "team_daily"}
 # Phase 7 (D-29, D-30): the read-only meeting calendar, the slot ADR 0025 adds (cap 37).
 MEETING_TOOLS = {"upcoming_meetings"}
+# ADR 0032: what can I take next, two read-only tools (cap 39).
+NEXT_TOOLS = {"available_tickets", "suggest_next_tickets"}
 ALL_TOOLS = (
     TICKET_TOOLS
     | CYCLE_TOOLS
@@ -327,6 +329,7 @@ ALL_TOOLS = (
     | TZ_TOOLS
     | DAILY_TOOLS
     | MEETING_TOOLS
+    | NEXT_TOOLS
 )
 TOOLS_TAKING_A_TICKET = {
     "get_ticket",
@@ -348,13 +351,14 @@ async def test_tool_names_are_exactly_the_locked_set_and_never_handle_passwords(
     5.3 (D-09) took one for `tz_coverage`, and ADR 0024 (docs/adr/0024-soft-wip-limits-async-daily.md)
     fills Phase 5.4's two slots, which reached the cap of 36. ADR 0025
     (docs/adr/0025-meeting-calendar.md, Phase 7 D-30) raised the cap to 37 for one read-only
-    tool, `upcoming_meetings`: 37 of 37, the cap.
+    tool, `upcoming_meetings`: 37 of 37. ADR 0032 (docs/adr/0032-what-can-i-take-next.md) raised it
+    to 39 for two read-only tools, `available_tickets` and `suggest_next_tickets`: 39 of 39, the cap.
     There is no MCP write tool for meetings or RSVPs. A new tool means updating this set and that
     budget on purpose (a new ADR)."""
     names = {t.name for t in await m.mcp.list_tools()}
     assert names == ALL_TOOLS
-    assert len(names) == 37
-    assert len(names) <= 37
+    assert len(names) == 39
+    assert len(names) <= 39
     assert not any("create_user" in n or "reset_password" in n for n in names)
 
 

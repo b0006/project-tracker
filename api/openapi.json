@@ -185,6 +185,121 @@
         "title": "AuthOptionsResponse",
         "type": "object"
       },
+      "AvailableTicketRow": {
+        "properties": {
+          "area": {
+            "title": "Area",
+            "type": "string"
+          },
+          "assigned_to_me": {
+            "title": "Assigned To Me",
+            "type": "boolean"
+          },
+          "assignee_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Assignee Ids",
+            "type": "array"
+          },
+          "assignees": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Assignees",
+            "type": "array"
+          },
+          "blocks_count": {
+            "title": "Blocks Count",
+            "type": "integer"
+          },
+          "depends_on": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Depends On",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "in_current_cycle": {
+            "title": "In Current Cycle",
+            "type": "boolean"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "phase": {
+            "$ref": "#/components/schemas/NextPhaseRef"
+          },
+          "priority": {
+            "title": "Priority",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "id",
+          "title",
+          "status",
+          "area",
+          "priority",
+          "labels",
+          "assignee_ids",
+          "assignees",
+          "phase",
+          "in_current_cycle",
+          "assigned_to_me",
+          "blocks_count",
+          "depends_on"
+        ],
+        "title": "AvailableTicketRow",
+        "type": "object"
+      },
+      "AvailableTicketsResponse": {
+        "properties": {
+          "cycle_key": {
+            "title": "Cycle Key",
+            "type": "string"
+          },
+          "tickets": {
+            "items": {
+              "$ref": "#/components/schemas/AvailableTicketRow"
+            },
+            "title": "Tickets",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cycle_key",
+          "total",
+          "tickets"
+        ],
+        "title": "AvailableTicketsResponse",
+        "type": "object"
+      },
       "Body_upload_attachment": {
         "properties": {
           "comment_id": {
@@ -3270,6 +3385,24 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HistoryEntry": {
+        "properties": {
+          "tickets": {
+            "title": "Tickets",
+            "type": "integer"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "tickets"
+        ],
+        "title": "HistoryEntry",
+        "type": "object"
+      },
       "ImportLinkRow": {
         "description": "A dependency edge of the file, as phase numbers in the file: `phase` depends on\n`depends_on`.",
         "properties": {
@@ -5136,6 +5269,118 @@
         "title": "MyWorkResponse",
         "type": "object"
       },
+      "NextHistory": {
+        "properties": {
+          "areas": {
+            "items": {
+              "$ref": "#/components/schemas/HistoryEntry"
+            },
+            "title": "Areas",
+            "type": "array"
+          },
+          "labels": {
+            "items": {
+              "$ref": "#/components/schemas/HistoryEntry"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "tickets": {
+            "title": "Tickets",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tickets",
+          "areas",
+          "labels"
+        ],
+        "title": "NextHistory",
+        "type": "object"
+      },
+      "NextPhaseRef": {
+        "properties": {
+          "num": {
+            "title": "Num",
+            "type": "string"
+          },
+          "started": {
+            "title": "Started",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "track": {
+            "title": "Track",
+            "type": "string"
+          }
+        },
+        "required": [
+          "num",
+          "title",
+          "started",
+          "track"
+        ],
+        "title": "NextPhaseRef",
+        "type": "object"
+      },
+      "NextTicketsResponse": {
+        "properties": {
+          "advice": {
+            "title": "Advice",
+            "type": "string"
+          },
+          "available_total": {
+            "title": "Available Total",
+            "type": "integer"
+          },
+          "cycle_key": {
+            "title": "Cycle Key",
+            "type": "string"
+          },
+          "history": {
+            "$ref": "#/components/schemas/NextHistory"
+          },
+          "in_progress": {
+            "items": {
+              "$ref": "#/components/schemas/OpenWorkRow"
+            },
+            "title": "In Progress",
+            "type": "array"
+          },
+          "suggestions": {
+            "items": {
+              "$ref": "#/components/schemas/SuggestionRow"
+            },
+            "title": "Suggestions",
+            "type": "array"
+          },
+          "up_next": {
+            "items": {
+              "$ref": "#/components/schemas/UpNextRow"
+            },
+            "title": "Up Next",
+            "type": "array"
+          },
+          "wip": {
+            "$ref": "#/components/schemas/PersonWipState"
+          }
+        },
+        "required": [
+          "cycle_key",
+          "in_progress",
+          "wip",
+          "advice",
+          "suggestions",
+          "up_next",
+          "available_total",
+          "history"
+        ],
+        "title": "NextTicketsResponse",
+        "type": "object"
+      },
       "NotesResult": {
         "description": "`POST /meetings/{id}/occurrences/{date}/notes` (lead only): the Docs path of the\noccurrence's notes, and whether this call made the page (`created: false` when the\noccurrence already had notes, or a page already sat at the path and was only linked).",
         "properties": {
@@ -5419,6 +5664,39 @@
           "reason"
         ],
         "title": "OccurrenceAttendee",
+        "type": "object"
+      },
+      "OpenWorkRow": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "priority": {
+            "title": "Priority",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "id",
+          "title",
+          "status",
+          "priority"
+        ],
+        "title": "OpenWorkRow",
         "type": "object"
       },
       "Orphaned": {
@@ -7801,6 +8079,152 @@
           "last_status_change_on"
         ],
         "title": "StuckTicket",
+        "type": "object"
+      },
+      "SuggestionReason": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "matched": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Matched",
+            "type": "array"
+          },
+          "points": {
+            "title": "Points",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "points",
+          "text",
+          "matched"
+        ],
+        "title": "SuggestionReason",
+        "type": "object"
+      },
+      "SuggestionRow": {
+        "properties": {
+          "area": {
+            "title": "Area",
+            "type": "string"
+          },
+          "assigned_to_me": {
+            "title": "Assigned To Me",
+            "type": "boolean"
+          },
+          "assignee_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Assignee Ids",
+            "type": "array"
+          },
+          "assignees": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Assignees",
+            "type": "array"
+          },
+          "blocks_count": {
+            "title": "Blocks Count",
+            "type": "integer"
+          },
+          "depends_on": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Depends On",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "in_current_cycle": {
+            "title": "In Current Cycle",
+            "type": "boolean"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "matched": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Matched",
+            "type": "array"
+          },
+          "phase": {
+            "$ref": "#/components/schemas/NextPhaseRef"
+          },
+          "priority": {
+            "title": "Priority",
+            "type": "string"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/SuggestionReason"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "score": {
+            "title": "Score",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "why": {
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "id",
+          "title",
+          "status",
+          "area",
+          "priority",
+          "labels",
+          "assignee_ids",
+          "assignees",
+          "phase",
+          "in_current_cycle",
+          "assigned_to_me",
+          "blocks_count",
+          "depends_on",
+          "score",
+          "why",
+          "matched",
+          "reasons"
+        ],
+        "title": "SuggestionRow",
         "type": "object"
       },
       "TeamAssignee": {
@@ -10429,6 +10853,56 @@
           "count"
         ],
         "title": "UnreadCountResponse",
+        "type": "object"
+      },
+      "UpNextRow": {
+        "properties": {
+          "after": {
+            "items": {
+              "type": "string"
+            },
+            "title": "After",
+            "type": "array"
+          },
+          "area": {
+            "title": "Area",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "phase": {
+            "$ref": "#/components/schemas/NextPhaseRef"
+          },
+          "priority": {
+            "title": "Priority",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "id",
+          "title",
+          "status",
+          "priority",
+          "area",
+          "phase",
+          "after"
+        ],
+        "title": "UpNextRow",
         "type": "object"
       },
       "UserCreateRequest": {
@@ -13624,6 +14098,144 @@
         "summary": "List Labels",
         "tags": [
           "labels"
+        ]
+      }
+    },
+    "/me/available-tickets": {
+      "get": {
+        "description": "Tickets you can take right now: TODO or BACKLOG, every ticket it needs DONE or WONTFIX,\nnobody else holds it, in an open phase. This week's first, then priority, phase order and\nhow many open tickets it unblocks.",
+        "operationId": "available_tickets",
+        "parameters": [
+          {
+            "description": "One ticket area, e.g. FRONTEND",
+            "in": "query",
+            "name": "area",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "One ticket area, e.g. FRONTEND",
+              "title": "Area"
+            }
+          },
+          {
+            "description": "A phase number such as 5 or 5.2",
+            "in": "query",
+            "name": "phase",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A phase number such as 5 or 5.2",
+              "title": "Phase"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AvailableTicketsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Available Tickets",
+        "tags": [
+          "team"
+        ]
+      }
+    },
+    "/me/next-tickets": {
+      "get": {
+        "description": "Your next tickets, ranked from your own history (areas, labels, phases, the work you\nfinished) and urgency, each with a `why`; your open work and whether to finish it first;\nand `up_next`, tickets that wait only on your own open work.",
+        "operationId": "next_tickets",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 5,
+              "maximum": 20,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NextTicketsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Next Tickets",
+        "tags": [
+          "team"
         ]
       }
     },

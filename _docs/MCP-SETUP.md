@@ -26,7 +26,7 @@ Claude (claude.ai, Claude Code), ChatGPT, Cursor и Copilot **недоступн
       "url": "https://tracker.planktonic.app/mcp/",
       "headers": { "Authorization": "Bearer skut_ВАШ_ТОКЕН" },
       "disabled": false,
-      "autoApprove": ["whoami", "my_work", "board", "list_tickets", "get_ticket", "search", "ticket_history", "cycle_status", "list_cycles", "cycle_history", "team_report", "team_status", "spec_progress", "ticket_dev_status", "list_docs", "get_doc", "get_conventions", "roadmap", "list_phases", "get_phase", "tz_coverage", "team_daily", "upcoming_meetings"]
+      "autoApprove": ["whoami", "my_work", "board", "list_tickets", "get_ticket", "search", "ticket_history", "cycle_status", "list_cycles", "cycle_history", "team_report", "team_status", "spec_progress", "ticket_dev_status", "list_docs", "get_doc", "get_conventions", "roadmap", "list_phases", "get_phase", "tz_coverage", "team_daily", "upcoming_meetings", "available_tickets", "suggest_next_tickets"]
     }
   }
 }
@@ -42,7 +42,7 @@ Claude (claude.ai, Claude Code), ChatGPT, Cursor и Copilot **недоступн
       "type": "streamable-http",
       "url": "https://tracker.planktonic.app/mcp/",
       "headers": { "Authorization": "Bearer skut_ВАШ_ТОКЕН" },
-      "alwaysAllow": ["whoami", "my_work", "board", "list_tickets", "get_ticket", "search", "ticket_history", "cycle_status", "list_cycles", "cycle_history", "team_report", "team_status", "spec_progress", "ticket_dev_status", "list_docs", "get_doc", "get_conventions", "roadmap", "list_phases", "get_phase", "tz_coverage", "team_daily", "upcoming_meetings"]
+      "alwaysAllow": ["whoami", "my_work", "board", "list_tickets", "get_ticket", "search", "ticket_history", "cycle_status", "list_cycles", "cycle_history", "team_report", "team_status", "spec_progress", "ticket_dev_status", "list_docs", "get_doc", "get_conventions", "roadmap", "list_phases", "get_phase", "tz_coverage", "team_daily", "upcoming_meetings", "available_tickets", "suggest_next_tickets"]
     }
   }
 }
@@ -181,7 +181,7 @@ claude mcp add --transport http tracker https://tracker.planktonic.app/mcp/ --he
 
 ## Инструменты
 
-Всего 37 инструментов — это весь предел в 37: 10 для задач, 6 для недельных циклов, 4 для пятничного отчёта (`team_report` и `post_team_report` — только для лида), 2 для обзора команды, 2 для GitHub, 4 для документации (`save_doc` — только для лида), 3 для роадмапа (только чтение), 1 для ТЗ (только чтение), 2 для дейли (`post_daily` пишет только с `confirm`, `team_daily` только читает), 1 для созвонов (только чтение) и 2 для управления командой (только для лида). Все они плоские, каждое действие — отдельный инструмент. Аргумент `ticket` везде принимает `UL-42` или `42`.
+Всего 39 инструментов — это весь предел в 39: 10 для задач, 2 для выбора следующей задачи (только чтение), 6 для недельных циклов, 4 для пятничного отчёта (`team_report` и `post_team_report` — только для лида), 2 для обзора команды, 2 для GitHub, 4 для документации (`save_doc` — только для лида), 3 для роадмапа (только чтение), 1 для ТЗ (только чтение), 2 для дейли (`post_daily` пишет только с `confirm`, `team_daily` только читает), 1 для созвонов (только чтение) и 2 для управления командой (только для лида). Все они плоские, каждое действие — отдельный инструмент. Аргумент `ticket` везде принимает `UL-42` или `42`.
 
 ### Чтение (можно автоподтверждать)
 
@@ -210,6 +210,8 @@ claude mcp add --transport http tracker https://tracker.planktonic.app/mcp/ --he
 | `tz_coverage` | `scope` (`required` / `all`, по умолчанию `required`), `section` (код раздела, например `CHAT`); оба необязательные | Покрытие ТЗ, как на странице ТЗ: счётчики по статусам, «покрыто» (`done_pct`) и «запланировано» (`linked_pct`) в целом и по каждому разделу, непокрытые пункты (`uncovered`) и `differs_count`. С `section` — ещё пункты раздела (`items`) со статусом, подсказкой и связанными задачами (ключ, название, статус) | «Сколько ТЗ уже покрыто и что в CHAT никто не взял?» |
 | `team_daily` | `day` (`today` по умолчанию или прошедший день вида `2026-11-10`) | Дейли команды за день, как на странице Daily: день и часовой пояс команды (`TEAM_TZ`), срок (`due_at`), сколько человек написали из скольких (`posted` / `expected`), у каждого участника и лида по имени — написал ли он, когда (`posted_at`), успел ли до срока (`on_time`), тексты «Прогресс», «Блокер», «Помощь» и ключи задач из них; `not_posted` — кто ещё не написал. Будущий день или не дата — `(code: invalid_day)` | «Кто сегодня написал дейли?», «Что у команды в блокерах?» |
 | `upcoming_meetings` | `days` (1–31, по умолчанию 7), `limit` (1–50, по умолчанию 10) | Ваши ближайшие созвоны в вашем часовом поясе из профиля, по времени начала: время начала (`start`), время организатора (`organizer_start`), если оно отличается, начало и конец в UTC, вид созвона, ваш ответ (`my_rsvp`), счётчики ответов, ссылка на звонок, повестка и страницы заметок и документа (`notes_path`, `doc_path`, только если они вам доступны). Пропущенные и отменённые встречи не входят. Только чтение: созвоны и ответы меняются в веб-интерфейсе | «Какие у меня созвоны на этой неделе?» |
+| `available_tickets` | `area` (область, например `FRONTEND`), `phase` (номер фазы строкой: `5`, `5.2`), `limit` (1–100, по умолчанию 20); все необязательные | Задачи, которые вы можете взять прямо сейчас: статус TODO или BACKLOG, все зависимости закрыты (DONE или WONTFIX), никто другой их не держит (свободные или уже ваши), фаза открыта (с номером, не бэклог 999.x, не DONE). Сначала задачи этой недели, потом по приоритету, порядку фаз и числу открытых задач, которые она разблокирует (`blocks_count`). У каждой строки — фаза (`started`: её сроки уже начались), `in_current_cycle`, `assigned_to_me` и ссылка; `total` — сколько всего доступно | «Что сейчас можно взять по фронтенду?» |
+| `suggest_next_tickets` | `limit` (1–20, по умолчанию 5) | Те же доступные задачи, отсортированные лично для вас, у каждой — короткое «почему» (`why`) и причины с баллами (`reasons`): уже назначена на вас, в плане недели, приоритет, фаза уже идёт или отстаёт, сколько задач разблокирует, ваша история (области, метки `spec:*`/`needs:*` и фазы задач, которые вы сделали, держали, к которым писали PR или комментарии), продолжение вашей работы (её разблокирует сделанная вами задача, та же фаза или спек, что у вашей текущей). Главное — задачи, которые вы уже брали; PR и комментарии весят меньше. У каждой подсказки `matched` — ваши прошлые задачи, на которые она опирается («вы сделали UL-179 и UL-185 в spec:realtime; её разблокирует UL-185»). Плюс `in_progress` — что у вас уже в работе, `wip` и `advice` («сначала доделайте UL-x», если вы на лимите WIP), `up_next` — заблокированные задачи, которые ждут только вашу текущую работу. Баллы ранжируют задачи для вас, а не людей | «Что мне взять дальше?» |
 
 ### Изменения (подтверждайте вручную)
 
@@ -375,6 +377,8 @@ claude mcp add --transport http tracker https://tracker.planktonic.app/mcp/ --he
 - «Опубликуй мой дейли: прогресс …, блокер …» (`post_daily`, сначала предпросмотр)
 - «Кто сегодня ещё не написал дейли?» (`team_daily`)
 - «Какие у меня созвоны на этой неделе?» (`upcoming_meetings`)
+- «Что мне взять дальше?» (`suggest_next_tickets`; взять задачу — `take_ticket`, только после вашего выбора)
+- «Что сейчас свободно по фронтенду?» (`available_tickets`)
 
 ## Правила
 

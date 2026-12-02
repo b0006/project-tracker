@@ -405,6 +405,29 @@ const injectedRtkApi = api
         }),
         invalidatesTags: ["github"],
       }),
+      availableTickets: build.query<
+        AvailableTicketsApiResponse,
+        AvailableTicketsApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/me/available-tickets`,
+          params: {
+            area: queryArg.area,
+            phase: queryArg.phase,
+            limit: queryArg.limit,
+          },
+        }),
+        providesTags: ["team"],
+      }),
+      nextTickets: build.query<NextTicketsApiResponse, NextTicketsApiArg>({
+        query: (queryArg) => ({
+          url: `/me/next-tickets`,
+          params: {
+            limit: queryArg.limit,
+          },
+        }),
+        providesTags: ["team"],
+      }),
       getMyWork: build.query<GetMyWorkApiResponse, GetMyWorkApiArg>({
         query: () => ({ url: `/me/work` }),
         providesTags: ["team"],
@@ -1116,6 +1139,20 @@ export type MapUnmappedAccountApiResponse =
 export type MapUnmappedAccountApiArg = {
   accountId: number;
   mapUnmappedRequest: MapUnmappedRequest;
+};
+export type AvailableTicketsApiResponse =
+  /** status 200 Successful Response */ AvailableTicketsResponse;
+export type AvailableTicketsApiArg = {
+  /** One ticket area, e.g. FRONTEND */
+  area?: string | null;
+  /** A phase number such as 5 or 5.2 */
+  phase?: string | null;
+  limit?: number;
+};
+export type NextTicketsApiResponse =
+  /** status 200 Successful Response */ NextTicketsResponse;
+export type NextTicketsApiArg = {
+  limit?: number;
 };
 export type GetMyWorkApiResponse =
   /** status 200 Successful Response */ MyWorkResponse;
@@ -1997,6 +2034,100 @@ export type UnmappedAccountRow = {
 export type MapUnmappedRequest = {
   user_id: number;
 };
+export type NextPhaseRef = {
+  num: string;
+  started: boolean;
+  title: string;
+  track: string;
+};
+export type AvailableTicketRow = {
+  area: string;
+  assigned_to_me: boolean;
+  assignee_ids: number[];
+  assignees: string[];
+  blocks_count: number;
+  depends_on: string[];
+  id: number;
+  in_current_cycle: boolean;
+  key: string;
+  labels: string[];
+  phase: NextPhaseRef;
+  priority: string;
+  status: string;
+  title: string;
+};
+export type AvailableTicketsResponse = {
+  cycle_key: string;
+  tickets: AvailableTicketRow[];
+  total: number;
+};
+export type HistoryEntry = {
+  tickets: number;
+  value: string;
+};
+export type NextHistory = {
+  areas: HistoryEntry[];
+  labels: HistoryEntry[];
+  tickets: number;
+};
+export type OpenWorkRow = {
+  id: number;
+  key: string;
+  priority: string;
+  status: string;
+  title: string;
+};
+export type SuggestionReason = {
+  code: string;
+  matched: string[];
+  points: number;
+  text: string;
+};
+export type SuggestionRow = {
+  area: string;
+  assigned_to_me: boolean;
+  assignee_ids: number[];
+  assignees: string[];
+  blocks_count: number;
+  depends_on: string[];
+  id: number;
+  in_current_cycle: boolean;
+  key: string;
+  labels: string[];
+  matched: string[];
+  phase: NextPhaseRef;
+  priority: string;
+  reasons: SuggestionReason[];
+  score: number;
+  status: string;
+  title: string;
+  why: string;
+};
+export type UpNextRow = {
+  after: string[];
+  area: string;
+  id: number;
+  key: string;
+  phase: NextPhaseRef;
+  priority: string;
+  status: string;
+  title: string;
+};
+export type PersonWipState = {
+  count: number;
+  limit: number;
+  over: boolean;
+};
+export type NextTicketsResponse = {
+  advice: string;
+  available_total: number;
+  cycle_key: string;
+  history: NextHistory;
+  in_progress: OpenWorkRow[];
+  suggestions: SuggestionRow[];
+  up_next: UpNextRow[];
+  wip: PersonWipState;
+};
 export type ReportCycleInfo = {
   first_day: string;
   key: string;
@@ -2074,11 +2205,6 @@ export type WipLimits = {
   person: number;
   person_with_blocked: number;
   review: number;
-};
-export type PersonWipState = {
-  count: number;
-  limit: number;
-  over: boolean;
 };
 export type ReviewWipOut = {
   count: number;
@@ -3076,6 +3202,10 @@ export const {
   useLazyListUnmappedAccountsQuery,
   useDismissUnmappedAccountMutation,
   useMapUnmappedAccountMutation,
+  useAvailableTicketsQuery,
+  useLazyAvailableTicketsQuery,
+  useNextTicketsQuery,
+  useLazyNextTicketsQuery,
   useGetMyWorkQuery,
   useLazyGetMyWorkQuery,
   useListMeetingsQuery,

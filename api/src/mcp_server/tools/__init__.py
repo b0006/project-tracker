@@ -2,7 +2,20 @@
 
 from __future__ import annotations
 
-from . import cycles, daily, docs, github, meetings, reports, roadmap, team, tickets, tz, users
+from . import (
+    cycles,
+    daily,
+    docs,
+    github,
+    meetings,
+    next,
+    reports,
+    roadmap,
+    team,
+    tickets,
+    tz,
+    users,
+)
 
 __all__ = [
     "cycles",
@@ -10,6 +23,7 @@ __all__ = [
     "docs",
     "github",
     "meetings",
+    "next",
     "reports",
     "roadmap",
     "team",

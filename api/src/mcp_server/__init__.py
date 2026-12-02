@@ -22,6 +22,7 @@ from .tools.daily import post_daily, team_daily
 from .tools.docs import get_conventions, get_doc, list_docs, save_doc
 from .tools.github import link_pr, ticket_dev_status
 from .tools.meetings import upcoming_meetings
+from .tools.next import available_tickets, suggest_next_tickets
 from .tools.reports import (
     draft_weekly_report,
     post_team_report,
@@ -50,6 +51,7 @@ __all__ = [
     "ToolError",
     "_actor",
     "add_comment",
+    "available_tickets",
     "board",
     "build_mcp_app",
     "close_cycle",
@@ -79,6 +81,7 @@ __all__ = [
     "set_user_role",
     "spec_progress",
     "submit_weekly_report",
+    "suggest_next_tickets",
     "take_ticket",
     "team_daily",
     "team_report",

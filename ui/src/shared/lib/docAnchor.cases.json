@@ -516,6 +516,17 @@
     ]
   },
   {
+    "name": "docs/adr/0032-what-can-i-take-next.md",
+    "markdown": "## Context\n\n## Options considered\n\n## Decision\n\n## Consequences\n\n## Follow-ups\n",
+    "anchors": [
+      "context",
+      "options-considered",
+      "decision",
+      "consequences",
+      "follow-ups"
+    ]
+  },
+  {
     "name": "duplicates and a literal -1",
     "markdown": "## A\n\n## A\n\n## A\n\n## A-1\n",
     "anchors": [

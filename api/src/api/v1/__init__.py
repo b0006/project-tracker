@@ -17,6 +17,7 @@ from . import (
     labels,
     meetings,
     meta,
+    next_tickets,
     notifications,
     reports,
     roadmap,
@@ -45,6 +46,8 @@ router.include_router(cycles.router, tags=["cycles"])
 router.include_router(reports.router, tags=["reports"])
 # No prefix: /team/status, /me/work and /specs/progress (one read model, D-13).
 router.include_router(team.router, tags=["team"])
+# No prefix: /me/available-tickets and /me/next-tickets (ADR 0032, what can I take next).
+router.include_router(next_tickets.router, tags=["team"])
 # No prefix: /tickets/{ticket_ref}/development and, later, the /github/* lead routes (D-25).
 router.include_router(github.router, tags=["github"])
 # /docs/tree and /docs/pages/by-path/{path:path} (Phase 5). Later sub-resources use
