@@ -337,6 +337,69 @@ async def test_progress_counts_the_tickets_of_each_phase(
     assert r.json()["progress"]["total"] == 4
 
 
+async def _ticket_without_phase(client: AsyncClient, auth: dict, status: str) -> int:
+    r = await client.post(
+        f"{BASE}/tickets",
+        json={"title": f"Loose {status}", "area": "BACKEND", "status": status},
+        headers=auth,
+    )
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+async def test_the_project_tickets_are_zero_on_an_empty_tracker(client: AsyncClient, member_auth):
+    r = await client.get(f"{BASE}/roadmap", headers=member_auth)
+    assert r.status_code == 200, r.text
+    assert r.json()["tickets"] == {
+        "total": 0,
+        "done": 0,
+        "in_progress": 0,
+        "remaining": 0,
+        "wontfix": 0,
+        "by_status": {},
+    }
+
+
+async def test_the_project_tickets_count_every_phase_backlog_and_no_phase(
+    client: AsyncClient, lead_auth, member_auth
+):
+    await _create(client, lead_auth, **PHASE_1)
+    await _create(client, lead_auth, **_body(num="2", status="DONE"))
+    await _create(client, lead_auth, **_body(num="999.1", title="Later"))
+    for status in ("DONE", "IN_PROGRESS", "TODO", "WONTFIX"):
+        await _ticket_in_phase(client, lead_auth, "1", status)
+    for status in ("DONE", "DONE", "IN_REVIEW"):
+        await _ticket_in_phase(client, lead_auth, "2", status)
+    for status in ("IDEA", "BACKLOG"):
+        await _ticket_in_phase(client, lead_auth, "999.1", status)
+    for status in ("BLOCKED", "DONE", "WONTFIX"):
+        await _ticket_without_phase(client, lead_auth, status)
+
+    r = await client.get(f"{BASE}/roadmap", headers=member_auth)
+    assert r.status_code == 200, r.text
+    tickets = r.json()["tickets"]
+    # WONTFIX is out of the total; IN_PROGRESS and IN_REVIEW are one group; IDEA, BACKLOG, TODO
+    # and BLOCKED are what remains.
+    assert tickets == {
+        "total": 10,
+        "done": 4,
+        "in_progress": 2,
+        "remaining": 4,
+        "wontfix": 2,
+        "by_status": {
+            "IDEA": 1,
+            "BACKLOG": 1,
+            "TODO": 1,
+            "IN_PROGRESS": 1,
+            "IN_REVIEW": 1,
+            "BLOCKED": 1,
+            "DONE": 4,
+            "WONTFIX": 2,
+        },
+    }
+    assert tickets["done"] + tickets["in_progress"] + tickets["remaining"] == tickets["total"]
+
+
 @pytest.mark.parametrize(
     ("query", "expected"),
     [

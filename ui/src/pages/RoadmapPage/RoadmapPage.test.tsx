@@ -78,6 +78,7 @@ const roadmap = (over: Partial<RoadmapResponse> = {}): RoadmapResponse => ({
     total: 0,
     phases: { no_dates: 0, upcoming: 0, on_track: 0, behind: 0, overdue: 0, done: 0 },
   },
+  tickets: { total: 0, done: 0, in_progress: 0, remaining: 0, wontfix: 0, by_status: {} },
   ...over,
 })
 
@@ -123,6 +124,7 @@ const EMPTY: RoadmapResponse = {
     total: 0,
     phases: { no_dates: 0, upcoming: 0, on_track: 0, behind: 0, overdue: 0, done: 0 },
   },
+  tickets: { total: 0, done: 0, in_progress: 0, remaining: 0, wontfix: 0, by_status: {} },
 }
 
 const makeStore = (role: 'lead' | 'member' = 'member') => {

@@ -1,5 +1,10 @@
 # SkuTickr Changelog
 
+## Unreleased — One progress bar for the whole project (no migration; MCP unchanged in count)
+
+- **Project progress card** at the top of `/roadmap`: one bar over every ticket of the project, in any phase or none, split into **Done** (DONE), **In progress** (IN_PROGRESS + IN_REVIEW) and **Not started** (IDEA, BACKLOG, TODO, BLOCKED), each with its count and percent (whole percents that add up to 100). WONTFIX is out of the total and named under the bar; hovering a group lists its statuses.
+- **API:** `GET /roadmap` (and the MCP `roadmap` tool) carries `tickets {total, done, in_progress, remaining, wontfix, by_status}`, counted on the server in one GROUP BY, so no client pages the ticket list.
+
 ## Unreleased — The old droplet is retired (deploy only; no migration, no API change)
 
 - **One home:** since 2026-11-30 the tracker runs only on the Planktonic VPS (`tracker.planktonic.app`, Traefik edge). Everything of the tracker was removed from the shared DigitalOcean droplet, and `ulbi.soadap.com` no longer exists (no redirect).

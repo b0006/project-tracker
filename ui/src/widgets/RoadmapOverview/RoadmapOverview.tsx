@@ -4,6 +4,7 @@ import { sortByNum, type RoadmapResponse } from '@/entities/Phase'
 import { plural } from '@/shared/lib/plural'
 import { BacklogPanel } from './BacklogPanel'
 import { OpenPhaseRow } from './OpenPhaseRow'
+import { ProjectProgress, ProjectProgressSkeleton } from './ProjectProgress'
 import { RecentlyClosedCard } from './RecentlyClosedCard'
 
 const { Text, Title } = Typography
@@ -91,6 +92,7 @@ export const RoadmapOverviewSkeleton = () => {
   const cardBody = useCardBody()
   return (
     <Flex vertical gap={24}>
+      <ProjectProgressSkeleton />
       <Row gutter={[16, 16]}>
         {TILES.map((tile) => (
           <Col key={tile.title} xs={12} md={6}>
@@ -120,7 +122,7 @@ export const RoadmapOverviewSkeleton = () => {
 }
 
 /**
- * The roadmap overview (D-10, D-11): status tiles, then Open phases beside Recently closed and the
+ * The roadmap overview (D-10, D-11): the project progress bar, status tiles, then Open phases beside Recently closed and the
  * Backlog from xl (one column below it), or the empty state.
  * Reads no role; the page passes `isLead` and the lead's empty-state actions.
  */
@@ -134,6 +136,8 @@ export const RoadmapOverview = ({ data, isLead, emptyActions, timeline }: Props)
 
   return (
     <Flex vertical gap={24}>
+      {/* First thing on the page: the whole project's tickets, done / in progress / not started. */}
+      <ProjectProgress tickets={data.tickets} />
       <Row gutter={[16, 16]}>
         {TILES.map((tile) => (
           <Col key={tile.title} xs={12} md={6}>

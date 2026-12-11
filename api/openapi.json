@@ -6979,6 +6979,48 @@
         "title": "PrSummary",
         "type": "object"
       },
+      "ProjectTickets": {
+        "description": "Every ticket of the project, in any phase or none, for the project progress bar. `total`\nis every status but WONTFIX; `done` is DONE; `in_progress` is IN_PROGRESS and IN_REVIEW;\n`remaining` is the rest of `total` (IDEA, BACKLOG, TODO, BLOCKED), so\n`done + in_progress + remaining == total`. `wontfix` is apart from `total`; `by_status`\ncounts every status present, WONTFIX included.",
+        "properties": {
+          "by_status": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "By Status",
+            "type": "object"
+          },
+          "done": {
+            "title": "Done",
+            "type": "integer"
+          },
+          "in_progress": {
+            "title": "In Progress",
+            "type": "integer"
+          },
+          "remaining": {
+            "title": "Remaining",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "wontfix": {
+            "title": "Wontfix",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "done",
+          "in_progress",
+          "remaining",
+          "wontfix",
+          "by_status"
+        ],
+        "title": "ProjectTickets",
+        "type": "object"
+      },
       "QueueCounts": {
         "properties": {
           "failed": {
@@ -7675,6 +7717,9 @@
             "title": "Recently Closed",
             "type": "array"
           },
+          "tickets": {
+            "$ref": "#/components/schemas/ProjectTickets"
+          },
           "track": {
             "$ref": "#/components/schemas/RoadmapTrack"
           }
@@ -7684,7 +7729,8 @@
           "open",
           "recently_closed",
           "backlog",
-          "track"
+          "track",
+          "tickets"
         ],
         "title": "RoadmapResponse",
         "type": "object"

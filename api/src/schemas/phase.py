@@ -129,6 +129,21 @@ class RoadmapCounts(BaseModel):
     backlog: int
 
 
+class ProjectTickets(BaseModel):
+    """Every ticket of the project, in any phase or none, for the project progress bar. `total`
+    is every status but WONTFIX; `done` is DONE; `in_progress` is IN_PROGRESS and IN_REVIEW;
+    `remaining` is the rest of `total` (IDEA, BACKLOG, TODO, BLOCKED), so
+    `done + in_progress + remaining == total`. `wontfix` is apart from `total`; `by_status`
+    counts every status present, WONTFIX included."""
+
+    total: int
+    done: int
+    in_progress: int
+    remaining: int
+    wontfix: int
+    by_status: dict[str, int]
+
+
 class RoadmapResponse(BaseModel):
     counts: RoadmapCounts
     # Numbered TODO and IN_PROGRESS phases in number order.
@@ -138,6 +153,7 @@ class RoadmapResponse(BaseModel):
     # Every 999.x phase in number order, unpaged.
     backlog: list[PhaseRow]
     track: RoadmapTrack
+    tickets: ProjectTickets
 
 
 class PhaseListResponse(BaseModel):
@@ -305,6 +321,14 @@ def roadmap_response(view: RoadmapView) -> RoadmapResponse:
             expected_done=view.track.expected_done,
             total=view.track.total,
             phases=dict(view.track.phases),
+        ),
+        tickets=ProjectTickets(
+            total=view.tickets.total,
+            done=view.tickets.done,
+            in_progress=view.tickets.in_progress,
+            remaining=view.tickets.remaining,
+            wontfix=view.tickets.wontfix,
+            by_status=dict(view.tickets.by_status),
         ),
     )
 

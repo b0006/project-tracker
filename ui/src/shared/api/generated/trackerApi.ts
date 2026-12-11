@@ -2637,6 +2637,16 @@ export type RoadmapCounts = {
   TODO: number;
   backlog: number;
 };
+export type ProjectTickets = {
+  by_status: {
+    [key: string]: number;
+  };
+  done: number;
+  in_progress: number;
+  remaining: number;
+  total: number;
+  wontfix: number;
+};
 export type RoadmapTrack = {
   done: number;
   due_date: string | null;
@@ -2654,6 +2664,7 @@ export type RoadmapResponse = {
   counts: RoadmapCounts;
   open: PhaseRow[];
   recently_closed: PhaseRow[];
+  tickets: ProjectTickets;
   track: RoadmapTrack;
 };
 export type ImportPhaseCounts = {

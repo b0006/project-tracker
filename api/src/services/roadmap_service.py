@@ -136,6 +136,16 @@ class PhaseView:
 
 
 @dataclass(frozen=True)
+class ProjectTicketsView:
+    total: int
+    done: int
+    in_progress: int
+    remaining: int
+    wontfix: int
+    by_status: dict[str, int]
+
+
+@dataclass(frozen=True)
 class RoadmapView:
     counts: dict[str, int]
     open: list[PhaseView]
@@ -143,6 +153,8 @@ class RoadmapView:
     backlog: list[PhaseView]
     # The overall on-track line over the numbered phases (ADR 0031).
     track: phase_track.OverallTrack
+    # Every ticket of the project, in any phase or none, by group (the project progress bar).
+    tickets: ProjectTicketsView
 
 
 @dataclass(frozen=True)
@@ -212,6 +224,32 @@ async def _progress_by_phase(db: AsyncSession) -> dict[int, ProgressView]:
             by_status=by_status,
         )
     return out
+
+
+# The project progress bar's "in progress" group: work someone has started and not finished.
+IN_PROGRESS_STATUSES = ("IN_PROGRESS", "IN_REVIEW")
+
+
+async def _project_tickets(db: AsyncSession) -> ProjectTicketsView:
+    """Every ticket of the project, whatever its phase (or none), in one GROUP BY. `total` is
+    every status but WONTFIX, as the phase progress counts; `done` is DONE; `in_progress` is
+    IN_PROGRESS and IN_REVIEW; `remaining` is the rest of `total` (IDEA, BACKLOG, TODO,
+    BLOCKED). `wontfix` is reported apart; `by_status` holds every status present, in
+    workflow order."""
+    rows = (await db.execute(select(Ticket.status, func.count()).group_by(Ticket.status))).all()
+    order = {s: i for i, s in enumerate(STATUSES)}
+    by_status = dict(sorted(((s, n) for s, n in rows), key=lambda kv: order.get(kv[0], len(order))))
+    total = sum(n for s, n in by_status.items() if s != "WONTFIX")
+    done = by_status.get("DONE", 0)
+    in_progress = sum(by_status.get(s, 0) for s in IN_PROGRESS_STATUSES)
+    return ProjectTicketsView(
+        total=total,
+        done=done,
+        in_progress=in_progress,
+        remaining=total - done - in_progress,
+        wontfix=by_status.get("WONTFIX", 0),
+        by_status=by_status,
+    )
 
 
 async def _views(db: AsyncSession, *, today: date | None = None) -> list[PhaseView]:
@@ -314,6 +352,7 @@ async def overview(db: AsyncSession, *, today: date | None = None) -> RoadmapVie
             ),
             today=today,
         ),
+        tickets=await _project_tickets(db),
     )
 
 

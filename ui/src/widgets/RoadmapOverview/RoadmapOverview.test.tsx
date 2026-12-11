@@ -90,6 +90,7 @@ const roadmap = (over: Partial<RoadmapResponse> = {}): RoadmapResponse => ({
     total: 0,
     phases: { no_dates: 0, upcoming: 0, on_track: 0, behind: 0, overdue: 0, done: 0 },
   },
+  tickets: { total: 0, done: 0, in_progress: 0, remaining: 0, wontfix: 0, by_status: {} },
   ...over,
 })
 
@@ -478,5 +479,28 @@ describe('RoadmapOverview sections', () => {
     const tile = document.querySelector('.ant-statistic')!.closest('.ant-col') as HTMLElement
     expect(tile).toHaveTextContent('To do')
     expect(tile).toHaveClass('ant-col-xs-12', 'ant-col-md-6')
+  })
+})
+
+describe('RoadmapOverview project progress', () => {
+  it('puts the project progress bar first, above the status tiles', () => {
+    renderOverview(
+      roadmap({
+        tickets: {
+          total: 10,
+          done: 6,
+          in_progress: 3,
+          remaining: 1,
+          wontfix: 0,
+          by_status: { DONE: 6, IN_REVIEW: 3, TODO: 1 },
+        },
+      }),
+    )
+    const bar = screen.getByTestId('project-progress')
+    expect(bar).toHaveTextContent('10 tickets')
+    expect(screen.getByTestId('project-progress-done')).toHaveTextContent('Done660%')
+    // Nothing of the overview comes before it.
+    const tiles = screen.getAllByText('To do')[0]
+    expect(bar.compareDocumentPosition(tiles) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 })
