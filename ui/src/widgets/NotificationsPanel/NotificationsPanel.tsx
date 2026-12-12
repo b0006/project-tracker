@@ -47,9 +47,14 @@ import {
 } from '@/shared/const/router'
 import { formatClock, browserZone } from '@/shared/lib/timeZone'
 import { useUsersById } from '@/shared/lib/tickets/useUsersById'
+import { useLanguageContext } from '@/shared/lib/language'
+import type { TranslationKey } from '@/shared/lib/i18n'
 import { VisuallyHidden } from '@/shared/ui/VisuallyHidden'
 
 const { Text } = Typography
+
+/** The translate function from `useLanguageContext`, threaded through the pure helpers. */
+type T = (key: TranslationKey, params?: Record<string, string | number>) => string
 
 interface Props {
   open: boolean
@@ -58,10 +63,8 @@ interface Props {
 
 const keyOf = (event: ActivityEvent) => event.ticket_key || formatTicketKey(event.ticket_id)
 
-// D-06 (UI-SPEC U27), verbatim.
-const REMINDER_TEXT = 'Your weekly report draft is ready — review and submit it.'
-// D-16 (UI-SPEC U32), verbatim: the due time is an env value the notice carries no payload for.
-const DAILY_REMINDER_TEXT = "Post your daily — it's past the due time."
+// D-06 (UI-SPEC U27) and D-16 (UI-SPEC U32): the report and daily reminder sentences live as the
+// `notifications.reportReminder` / `notifications.dailyReminder` translation keys (verbatim).
 
 // An event-less notice opens the server's in-app link only when it is exactly the report, with an
 // optional cycle key (`/report`, `/report?cycle=current|previous|2026-W46`). Anything else, such as
@@ -79,11 +82,10 @@ const usersLinkOf = (n: Notification) =>
 
 // D-32, verbatim. A member with no GitHub login drops ", GitHub @…" so the row never shows "@null"
 // (Interaction Contract 10). The values are people-written: they only ever reach React text.
-const SUBJECT_GONE_TEXT = 'A new member registered themselves'
-const joinedTextOf = (s: NotificationSubjectUser) =>
+const joinedTextOf = (s: NotificationSubjectUser, t: T) =>
   s.github_login
-    ? `(@${s.username}, GitHub @${s.github_login}) registered themselves`
-    : `(@${s.username}) registered themselves`
+    ? t('notifications.memberJoinedWithLogin', { username: s.username, login: s.github_login })
+    : t('notifications.memberJoined', { username: s.username })
 
 // A `daily_reminder` opens today's Daily page: the server link is used only when it is exactly
 // `/daily`, anything else (another path, an absolute URL) still opens `/daily` (T-05.4-46).
@@ -91,11 +93,14 @@ const dailyLinkOf = (n: Notification) => (n.link === getRouteDaily() ? n.link : 
 
 // The neutral reason tag of a ticket row (UI-SPEC Bell, T18, T19), between the key tag and the
 // actor. Only these reasons get one; every other reason renders exactly as before.
-const REASON_TAG: Partial<Record<NotificationReason, { icon: ReactNode; text: string }>> = {
-  blocked_on_you: { icon: <WarningOutlined />, text: 'Blocked on you' },
-  review_requested: { icon: <EyeOutlined />, text: 'Review requested' },
+const REASON_TAG: Partial<Record<NotificationReason, { icon: ReactNode; key: TranslationKey }>> = {
+  blocked_on_you: { icon: <WarningOutlined />, key: 'notifications.blockedOnYou' },
+  review_requested: { icon: <EyeOutlined />, key: 'notifications.reviewRequested' },
 }
-const reasonTagOf = (n: Notification) => (n.reason ? REASON_TAG[n.reason] : undefined)
+const reasonTagOf = (n: Notification, t: T) => {
+  const entry = n.reason ? REASON_TAG[n.reason] : undefined
+  return entry ? { icon: entry.icon, text: t(entry.key) } : undefined
+}
 
 const isMeetingReason = (reason: NotificationReason | undefined) =>
   reason !== undefined && MEETING_REASONS.includes(reason)
@@ -166,13 +171,33 @@ interface MeetingNotice {
 }
 
 /**
+ * Renders a translated template, replacing its single `{title}` placeholder with a strong title.
+ */
+const renderTitle = (template: string, title: string): ReactNode => {
+  const [before, after] = template.split('{title}')
+  if (after === undefined) return template
+  return (
+    <>
+      {before}
+      <Text strong>{title}</Text>
+      {after}
+    </>
+  )
+}
+
+/**
  * The wording of a meeting notice (UI-SPEC "Bell", D-21, U35): every time in the reader's zone
  * (weekday on), with "(your time)" only when the organizer's wall time differs. The title is the
  * live one (`meeting.title`); a reader taken off a meeting may no longer see it (`meeting` null),
  * so that notice alone falls back to the title the payload kept for them. Titles, names and
  * reasons are people-written: they only ever reach React text.
  */
-const describeMeetingNotice = (n: Notification, viewerZone: string, now: number): MeetingNotice => {
+const describeMeetingNotice = (
+  n: Notification,
+  viewerZone: string,
+  now: number,
+  t: T,
+): MeetingNotice => {
   const p = n.payload ?? {}
   const reminder = n.reason === 'meeting_reminder'
   const removed = n.reason === 'meeting_cancelled' && p.scope === 'removed'
@@ -181,7 +206,9 @@ const describeMeetingNotice = (n: Notification, viewerZone: string, now: number)
 
   const organizerZone = n.meeting?.tz ?? viewerZone
   const yours = (iso: string) =>
-    formatMeetingTime(iso, { viewerZone, organizerZone }).hint ? ' (your time)' : ''
+    formatMeetingTime(iso, { viewerZone, organizerZone }).hint
+      ? t('notifications.meeting.yourTime')
+      : ''
   const date = (iso: string) => formatMeetingDate(iso, viewerZone, now)
   const clock = (iso: string) => `${formatClock(new Date(iso), viewerZone)}${yours(iso)}`
   const weekday = (iso: string) => date(iso).slice(0, 3)
@@ -189,42 +216,79 @@ const describeMeetingNotice = (n: Notification, viewerZone: string, now: number)
   const year = Number(dayKeyOf(now, viewerZone).slice(0, 4))
   const originalDay = isDayKey(p.occurrence_date) ? formatDayKey(p.occurrence_date, year) : null
   const dayOf = (iso: string | null) => (iso ? date(iso) : originalDay)
-  const t = <Text strong>{title}</Text>
   const line = (content: ReactNode): MeetingNotice => ({ reminder, text: <Text>{content}</Text> })
 
-  if (removed) return line(<>You&apos;re no longer invited to {t}.</>)
+  if (removed) return line(renderTitle(t('notifications.meeting.noLongerInvited'), title))
 
   switch (n.reason) {
     case 'meeting_created': {
       if (!start) return { reminder, text: null }
       const recurrence = p.recurrence ?? n.meeting?.recurrence
       if (recurrence === 'weekly') {
-        return line(<>New meeting: {t}, every {weekday(start)} at {clock(start)}, first on {date(start)}.</>)
+        return line(
+          renderTitle(
+            t('notifications.meeting.createdWeekly', {
+              weekday: weekday(start),
+              clock: clock(start),
+              date: date(start),
+            }),
+            title,
+          ),
+        )
       }
       if (recurrence === 'biweekly') {
         return line(
-          <>New meeting: {t}, every 2 weeks on {weekday(start)} at {clock(start)}, first on {date(start)}.</>,
+          renderTitle(
+            t('notifications.meeting.createdBiweekly', {
+              weekday: weekday(start),
+              clock: clock(start),
+              date: date(start),
+            }),
+            title,
+          ),
         )
       }
-      return line(<>New meeting: {t}, {date(start)} {clock(start)}.</>)
+      return line(
+        renderTitle(
+          t('notifications.meeting.createdOnce', { date: date(start), clock: clock(start) }),
+          title,
+        ),
+      )
     }
     case 'meeting_changed': {
       if (!start) return { reminder, text: null }
       const change = changeOf(p)
       if (change === 'retimed') {
-        return line(<>{t} now starts at {weekday(start)} {clock(start)}, from {date(start)}.</>)
+        return line(
+          renderTitle(
+            t('notifications.meeting.retimed', {
+              weekday: weekday(start),
+              clock: clock(start),
+              date: date(start),
+            }),
+            title,
+          ),
+        )
       }
       // A skipped occurrence happening again did not move from anywhere (R1 api-notify WR-05).
-      if (change === 'back_on') return line(<>{t} is back on, {date(start)} {clock(start)}.</>)
+      if (change === 'back_on')
+        return line(
+          renderTitle(t('notifications.meeting.backOn', { date: date(start), clock: clock(start) }), title),
+        )
       const from = dayOf(isInstant(p.old_start) ? p.old_start : null)
       if (!from) return { reminder, text: null }
-      return line(<>{t} on {from} moved to {date(start)} {clock(start)}.</>)
+      return line(
+        renderTitle(
+          t('notifications.meeting.moved', { from, date: date(start), clock: clock(start) }),
+          title,
+        ),
+      )
     }
     case 'meeting_cancelled': {
-      if (p.scope === 'series') return line(<>{t} is cancelled.</>)
+      if (p.scope === 'series') return line(renderTitle(t('notifications.meeting.cancelled'), title))
       const day = dayOf(start)
       if (!day) return { reminder, text: null }
-      return line(<>{t} on {day} is off.</>)
+      return line(renderTitle(t('notifications.meeting.off', { day }), title))
     }
     case 'meeting_reminder': {
       if (!start) return { reminder, text: null }
@@ -233,27 +297,42 @@ const describeMeetingNotice = (n: Notification, viewerZone: string, now: number)
       const occurrence = n.meeting?.occurrence ?? null
       if (occurrence && isOff(occurrence)) {
         const day = dayOf(start)
-        return day ? line(<>{t} on {day} is off.</>) : { reminder, text: null }
+        return day
+          ? line(renderTitle(t('notifications.meeting.off', { day }), title))
+          : { reminder, text: null }
       }
       const at = occurrence && isInstant(occurrence.start) ? occurrence.start : start
       const moved = Date.parse(at) !== Date.parse(start)
       if (p.lead === '15m' && !moved) {
         const url = n.meeting?.call_url
         const open = joinOpen(occurrence, now)
-        return { ...line(<>{t} in 15 minutes.</>), joinUrl: open && isSafeCallUrl(url) ? url : null }
+        return {
+          ...line(renderTitle(t('notifications.meeting.in15'), title)),
+          joinUrl: open && isSafeCallUrl(url) ? url : null,
+        }
       }
       const today = dayKeyOf(now, viewerZone)
       const day = dayKeyOf(at, viewerZone)
       const when =
-        day === today ? 'today at' : day === shiftDayKey(today, 1) ? 'tomorrow at' : `on ${date(at)} at`
-      return line(<>{t} {when} {clock(at)}</>)
+        day === today
+          ? t('notifications.meeting.whenToday')
+          : day === shiftDayKey(today, 1)
+            ? t('notifications.meeting.whenTomorrow')
+            : t('notifications.meeting.whenOn', { date: date(at) })
+      return line(renderTitle(t('notifications.meeting.whenAt', { when, clock: clock(at) }), title))
     }
     case 'meeting_rsvp': {
       const day = dayOf(start)
       if (!day) return { reminder, text: null }
-      const name = n.subject_user?.name || 'Someone'
+      const name = n.subject_user?.name || t('notifications.meeting.someone')
+      const [, afterName] = t('notifications.meeting.rsvp', { day }).split('{name}')
       return {
-        ...line(<><Text strong>{name}</Text> can&apos;t make {t} on {day}.</>),
+        ...line(
+          <>
+            <Text strong>{name}</Text>
+            {renderTitle(afterName ?? '', title)}
+          </>,
+        ),
         second: typeof p.reason === 'string' && p.reason ? p.reason : null,
       }
     }
@@ -263,7 +342,7 @@ const describeMeetingNotice = (n: Notification, viewerZone: string, now: number)
 }
 
 /** The 15-minute reminder's **Join**: a link button in a new tab, outside the row's button (U34). */
-const BellJoin = ({ url }: { url: string }) => {
+const BellJoin = ({ url, t }: { url: string; t: T }) => {
   const hintId = useId()
   return (
     <>
@@ -277,9 +356,9 @@ const BellJoin = ({ url }: { url: string }) => {
         aria-describedby={hintId}
         style={{ paddingInline: 0 }}
       >
-        Join
+        {t('notifications.join')}
       </Button>
-      <VisuallyHidden id={hintId}>(opens in a new tab)</VisuallyHidden>
+      <VisuallyHidden id={hintId}>{t('notifications.opensNewTab')}</VisuallyHidden>
     </>
   )
 }
@@ -288,6 +367,7 @@ export const NotificationsPanel = ({ open, onClose }: Props) => {
   const navigate = useNavigate()
   const { token } = theme.useToken()
   const { nameOf } = useUsersById()
+  const { t, language } = useLanguageContext()
   const me = useSelector(selectUser)
   const viewerZone = me?.timezone || browserZone() || 'UTC'
   // The meeting rows' clock (Join turns off when the meeting ends); it ticks only while open.
@@ -307,27 +387,29 @@ export const NotificationsPanel = ({ open, onClose }: Props) => {
     <Drawer
       open={open}
       onClose={onClose}
-      title="Notifications"
+      title={t('notifications.title')}
       width={420}
       extra={
         <Button type="link" icon={<CheckOutlined />} onClick={() => markAllRead()}>
-          Mark all read
+          {t('notifications.markAllRead')}
         </Button>
       }
     >
       {isLoading && <Spin />}
-      {data && data.length === 0 && <Empty description="You're all caught up." />}
+      {data && data.length === 0 && <Empty description={t('notifications.allCaughtUp')} />}
       {data && data.length > 0 && (
         <Flex vertical>
           {data.map((n, i) => {
             const event = n.event
-            const described = event ? describeEvent(event, nameOf) : null
+            const described = event ? describeEvent(event, nameOf, language) : null
             // D-21 / U25: only `mention` has its own copy; every other reason (and none) keeps
             // the shared describeEvent summary. The excerpt is people-written text: React text only.
             const isMention = event != null && n.reason === 'mention'
             const excerpt = isMention ? String(event.payload_json.excerpt ?? '') : ''
-            const reasonTag = event ? reasonTagOf(n) : undefined
-            const meeting = isMeetingReason(n.reason) ? describeMeetingNotice(n, viewerZone, now) : null
+            const reasonTag = event ? reasonTagOf(n, t) : undefined
+            const meeting = isMeetingReason(n.reason)
+              ? describeMeetingNotice(n, viewerZone, now, t)
+              : null
             return (
               // The unread tint and the divider live on the wrapper, so the 15-minute reminder's
               // Join sits inside the row's tint but outside its button (U34: no nested controls).
@@ -362,46 +444,46 @@ export const NotificationsPanel = ({ open, onClose }: Props) => {
                       <Tag color="blue">{keyOf(event)}</Tag>
                       {reasonTag && <Tag icon={reasonTag.icon}>{reasonTag.text}</Tag>}
                       <Text strong>{described.actor}</Text>{' '}
-                      <Text>{isMention ? 'mentioned you' : described.summary}</Text>
+                      <Text>{isMention ? t('notifications.mentionedYou') : described.summary}</Text>
                     </span>
                   ) : meeting ? (
                     // A meeting notice (D-21, U34-U36): the Meeting or Reminder tag and the sentence
                     // in the reader's zone; long titles, names and reasons wrap inside the drawer.
                     <span data-meeting-text="" style={{ overflowWrap: 'anywhere' }}>
                       {meeting.reminder && meeting.text ? (
-                        <Tag icon={<ClockCircleOutlined aria-hidden />}>Reminder</Tag>
+                        <Tag icon={<ClockCircleOutlined aria-hidden />}>{t('notifications.meetingReminderTag')}</Tag>
                       ) : (
-                        <Tag icon={<CalendarOutlined aria-hidden />}>Meeting</Tag>
+                        <Tag icon={<CalendarOutlined aria-hidden />}>{t('notifications.meetingTag')}</Tag>
                       )}
-                      {meeting.text ?? <Text>A meeting notice.</Text>}
+                      {meeting.text ?? <Text>{t('notifications.meetingNoticeFallback')}</Text>}
                     </span>
                   ) : n.reason === 'member_joined' ? (
                     // The leads' notice that someone registered themselves (D-32, U34). Names and
                     // logins are people-written: React text only. A 200-character name with no
                     // spaces wraps inside the drawer instead of pushing it sideways.
                     <span style={{ overflowWrap: 'anywhere' }}>
-                      <Tag icon={<UserAddOutlined />}>New member</Tag>
+                      <Tag icon={<UserAddOutlined />}>{t('notifications.newMemberTag')}</Tag>
                       {n.subject_user ? (
                         <>
                           <Text strong>{n.subject_user.name}</Text>{' '}
-                          <Text>{joinedTextOf(n.subject_user)}</Text>
+                          <Text>{joinedTextOf(n.subject_user, t)}</Text>
                         </>
                       ) : (
-                        <Text>{SUBJECT_GONE_TEXT}</Text>
+                        <Text>{t('notifications.memberGone')}</Text>
                       )}
                     </span>
                   ) : n.reason === 'daily_reminder' ? (
                     // The 13:00 daily reminder (D-16, U32): a Daily tag, and the click opens /daily.
                     <span>
-                      <Tag icon={<CarryOutOutlined aria-hidden />}>Daily</Tag>
-                      <Text>{DAILY_REMINDER_TEXT}</Text>
+                      <Tag icon={<CarryOutOutlined aria-hidden />}>{t('notifications.dailyTag')}</Tag>
+                      <Text>{t('notifications.dailyReminder')}</Text>
                     </span>
                   ) : (
                     // The event-less `report_reminder` row (D-06): no ticket, so a neutral Report tag
                     // replaces the key tag, and the click opens the report.
                     <span>
-                      <Tag icon={<FileTextOutlined />}>Report</Tag>
-                      <Text>{REMINDER_TEXT}</Text>
+                      <Tag icon={<FileTextOutlined />}>{t('notifications.reportTag')}</Tag>
+                      <Text>{t('notifications.reportReminder')}</Text>
                     </span>
                   )}
                   {isMention && excerpt && (
@@ -418,7 +500,7 @@ export const NotificationsPanel = ({ open, onClose }: Props) => {
                 </Flex>
                 {meeting?.joinUrl && (
                   <div style={{ padding: '0 16px 12px' }}>
-                    <BellJoin url={meeting.joinUrl} />
+                    <BellJoin url={meeting.joinUrl} t={t} />
                   </div>
                 )}
               </div>

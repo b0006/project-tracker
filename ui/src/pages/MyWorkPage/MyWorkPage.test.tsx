@@ -15,6 +15,18 @@ import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { RoutePaths } from '@/shared/const/router'
 import { MyWorkPage } from './MyWorkPage'
 
+vi.mock('@/shared/lib/language', async () => {
+  const { translate } = await import('@/shared/lib/i18n')
+  return {
+    useLanguageContext: () => ({
+      language: 'en' as const,
+      setLanguage: vi.fn(),
+      t: (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
+        translate('en', key, params),
+    }),
+  }
+})
+
 // AntD measures some components; jsdom has no ResizeObserver.
 class NoopResizeObserver {
   observe() {}

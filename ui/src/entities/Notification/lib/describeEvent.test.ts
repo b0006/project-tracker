@@ -18,7 +18,7 @@ const event = (
 })
 
 const summary = (kind: string, payload: Record<string, unknown> = {}) =>
-  describeEvent(event(kind, payload), nameOf).summary
+  describeEvent(event(kind, payload), nameOf, 'en').summary
 
 describe('describeEvent: CYCLE_CHANGE', () => {
   it('plan, none → K reads "added it to K"', () => {
@@ -58,12 +58,13 @@ describe('describeEvent: actor', () => {
     const d = describeEvent(
       event('CYCLE_CHANGE', { from: '2026-W45', to: '2026-W46', reason: 'carry_over' }, null),
       nameOf,
+      'en',
     )
     expect(d.actor).toBe('Tracker')
   })
 
   it('a known actor is named through nameOf', () => {
-    expect(describeEvent(event('CLOSE'), nameOf).actor).toBe('Lena')
+    expect(describeEvent(event('CLOSE'), nameOf, 'en').actor).toBe('Lena')
   })
 })
 
@@ -94,7 +95,7 @@ describe('describeEvent: existing kinds keep their wording', () => {
 
 describe('describeEvent: GitHub (D-17, U28)', () => {
   const gh = (payload: Record<string, unknown>, kind = 'GIT_LINK', actor_id: number | null = 99) =>
-    describeEvent(event(kind, payload, actor_id), nameOf)
+    describeEvent(event(kind, payload, actor_id), nameOf, 'en')
 
   it('credits the github system user (not in the users list) to GitHub', () => {
     expect(gh({ change: 'linked', kind: 'pr', pr: 12, source: 'github' }).actor).toBe('GitHub')
@@ -158,7 +159,7 @@ describe('describeEvent: GitHub (D-17, U28)', () => {
 
 describe('describeEvent: PHASE_CHANGE (D-05, U28)', () => {
   it('reads a move into a phase', () => {
-    expect(describeEvent(event('PHASE_CHANGE', { from: null, to: '5' }), nameOf)).toEqual({
+    expect(describeEvent(event('PHASE_CHANGE', { from: null, to: '5' }), nameOf, 'en')).toEqual({
       actor: 'Lena',
       summary: 'moved it to phase 5',
     })
@@ -189,7 +190,7 @@ describe('describeEvent: PHASE_CHANGE (D-05, U28)', () => {
 
 describe('describeEvent: TZ_CHANGE (D-10, U21)', () => {
   it('reads one link, credited to the actor', () => {
-    expect(describeEvent(event('TZ_CHANGE', { added: ['TZ-CHAT-03'], removed: [] }), nameOf)).toEqual({
+    expect(describeEvent(event('TZ_CHANGE', { added: ['TZ-CHAT-03'], removed: [] }), nameOf, 'en')).toEqual({
       actor: 'Lena',
       summary: 'linked TZ-CHAT-03',
     })
@@ -250,7 +251,7 @@ describe('describeEvent: TZ_CHANGE (D-10, U21)', () => {
 
 describe('describeEvent: DEPENDENCY_CHANGE (Phase 9 D-06, UI-SPEC P14)', () => {
   it('reads one added need, credited to the actor', () => {
-    expect(describeEvent(event('DEPENDENCY_CHANGE', { added: ['UL-7'], removed: [] }), nameOf)).toEqual({
+    expect(describeEvent(event('DEPENDENCY_CHANGE', { added: ['UL-7'], removed: [] }), nameOf, 'en')).toEqual({
       actor: 'Lena',
       summary: 'added UL-7 to Needs',
     })

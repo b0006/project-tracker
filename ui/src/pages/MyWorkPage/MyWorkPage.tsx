@@ -17,19 +17,31 @@ import {
 } from '@/widgets/MyWork'
 import { RecentActivityPanel } from '@/widgets/RecentActivityPanel'
 import { getRouteBacklog } from '@/shared/const/router'
-import { plural } from '@/shared/lib/plural'
+import type { Language } from '@/shared/const/languages'
+import { useLanguageContext } from '@/shared/lib/language'
 
 const { Title, Text } = Typography
 
-const UPDATES_TITLE = 'Updates on tickets I watch'
+/** `1 ticket` / `2 tickets` in English, the Russian three forms in `ru`. */
+const ticketWord = (count: number, language: Language): string => {
+  if (language === 'ru') {
+    const mod10 = count % 10
+    const mod100 = count % 100
+    if (mod10 === 1 && mod100 !== 11) return 'тикет'
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return 'тикета'
+    return 'тикетов'
+  }
+  return count === 1 ? 'ticket' : 'tickets'
+}
 
 const TitleRow = ({ work }: { work?: MyWork }) => {
   const navigate = useNavigate()
+  const { t } = useLanguageContext()
   return (
     <Flex justify="space-between" align="center" gap={8} wrap>
       <Flex align="baseline" gap={8} wrap>
         <Title level={3} style={{ margin: 0 }}>
-          My work
+          {t('myWork.title')}
         </Title>
         {work && (
           <Text type="secondary">
@@ -39,7 +51,7 @@ const TitleRow = ({ work }: { work?: MyWork }) => {
       </Flex>
       {/* Default type: on My work the report card's button is the one primary (U8). */}
       <Button icon={<PlusOutlined />} onClick={() => navigate(getRouteBacklog())}>
-        New ticket
+        {t('myWork.newTicket')}
       </Button>
     </Flex>
   )
@@ -59,6 +71,7 @@ const TitleRow = ({ work }: { work?: MyWork }) => {
 export const MyWorkPage = () => {
   const screens = Grid.useBreakpoint()
   const me = useSelector(selectUser)
+  const { t, language } = useLanguageContext()
   const stacked = screens.lg === false
   // `currentData` keeps the cards on screen during a refetch (after a mark-read, on focus). Coming
   // back to Home always asks again: opening /report creates the draft and its autosaves change
@@ -100,18 +113,18 @@ export const MyWorkPage = () => {
     />
   )
   const progress = failed ? null : (
-    <CycleProgressCard progress={work?.cycle_progress} title="Cycle progress" />
+    <CycleProgressCard progress={work?.cycle_progress} title={t('myWork.cycleProgress')} />
   )
 
   // A failed /dashboard keeps the card and says so, instead of a skeleton that never resolves.
   const updates = dashboard || dashboardError ? (
     <RecentActivityPanel
-      title={UPDATES_TITLE}
+      title={t('myWork.updatesTitle')}
       events={dashboard?.my_watched_updates ?? []}
-      emptyText={dashboard ? 'No updates on tickets you watch.' : "Couldn't load the updates."}
+      emptyText={dashboard ? t('myWork.noUpdates') : t('myWork.updatesLoadError')}
     />
   ) : (
-    <Card title={UPDATES_TITLE} size="small">
+    <Card title={t('myWork.updatesTitle')} size="small">
       <Skeleton active paragraph={{ rows: 2 }} />
     </Card>
   )
@@ -129,7 +142,11 @@ export const MyWorkPage = () => {
           showIcon
           title={
             <span style={{ overflowWrap: 'anywhere' }}>
-              {`You have ${plural(work.wip.me.count, 'ticket')} in progress (limit ${work.wip.me.limit}). Finish one before taking another.`}
+              {t('myWork.wipOverLimit', {
+                count: work.wip.me.count,
+                tickets: ticketWord(work.wip.me.count, language),
+                limit: work.wip.me.limit,
+              })}
             </span>
           }
         />

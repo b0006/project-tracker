@@ -1,3 +1,5 @@
+import type { Language } from '@/shared/const/languages'
+import { translate, type TranslationKey } from '@/shared/lib/i18n'
 import type { ActivityEvent } from '../model/types'
 
 /**
@@ -9,38 +11,53 @@ import type { ActivityEvent } from '../model/types'
  * The system actor (`actor_id: null`: lazy close, carry-over, CLI) is credited to "Tracker".
  * GitHub-driven events (D-17, UI-SPEC U28) credit the mapped teammate; the `github` system user
  * is not in the users list (D-18), so a miss on an event with `source: "github"` reads "GitHub".
+ *
+ * Every prose string goes through `translate(language, key, params)`; the caller passes the
+ * active language (React callers read it from `useLanguageContext`). `KIND_LABEL` and
+ * `SYSTEM_ACTOR` stay as the English fallback words (the `en` source of truth), so a caller that
+ * has not been migrated to a language-aware read keeps compiling and reads English. `GITHUB_ACTOR`
+ * and any brand/tech value (`GitHub`, `PR #`, branch names, `UL-` keys, «ТЗ») stay verbatim.
  */
 
-/** Fallback words for kinds without their own sentence. */
-export const KIND_LABEL: Record<string, string> = {
-  CREATE: 'created',
-  EDIT: 'edited',
-  STATUS_CHANGE: 'status change',
-  ASSIGNEE_CHANGE: 'reassigned',
-  COMMENT_ADD: 'commented',
-  ATTACHMENT_ADD: 'attached',
-  CLOSE: 'closed',
-  REOPEN: 'reopened',
-  CYCLE_CHANGE: 'cycle change',
-  GIT_LINK: 'GitHub update',
-  PHASE_CHANGE: 'phase change',
-  TZ_CHANGE: 'ТЗ links',
-  DEPENDENCY_CHANGE: 'dependencies',
+/** The translation key of each kind's fallback word. */
+const KIND_KEY: Record<string, TranslationKey> = {
+  CREATE: 'notifications.kind.created',
+  EDIT: 'notifications.kind.edited',
+  STATUS_CHANGE: 'notifications.kind.statusChange',
+  ASSIGNEE_CHANGE: 'notifications.kind.reassigned',
+  COMMENT_ADD: 'notifications.kind.commented',
+  ATTACHMENT_ADD: 'notifications.kind.attached',
+  CLOSE: 'notifications.kind.closed',
+  REOPEN: 'notifications.kind.reopened',
+  CYCLE_CHANGE: 'notifications.kind.cycleChange',
+  GIT_LINK: 'notifications.kind.githubUpdate',
+  PHASE_CHANGE: 'notifications.kind.phaseChange',
+  TZ_CHANGE: 'notifications.kind.tzLinks',
+  DEPENDENCY_CHANGE: 'notifications.kind.dependencies',
 }
 
-export const SYSTEM_ACTOR = 'Tracker'
+/** The English fallback words for kinds without their own sentence (source of truth: `en`). */
+export const KIND_LABEL: Record<string, string> = Object.fromEntries(
+  Object.entries(KIND_KEY).map(([kind, key]) => [kind, translate('en', key)]),
+) as Record<string, string>
+
+export const SYSTEM_ACTOR = translate('en', 'notifications.actorTracker')
 export const GITHUB_ACTOR = 'GitHub'
 
 const keyOrNone = (v: unknown) => (typeof v === 'string' && v ? v : 'none')
 
-const describeCycleChange = (p: Record<string, unknown>): string => {
+const describeCycleChange = (p: Record<string, unknown>, language: Language): string => {
   const from = typeof p.from === 'string' && p.from ? p.from : null
   const to = typeof p.to === 'string' && p.to ? p.to : null
-  if (p.reason === 'plan' && !from && to) return `added it to ${to}`
-  if (p.reason === 'plan' && from && !to) return `removed it from ${from}`
-  if (p.reason === 'auto_add' && to) return `added it to ${to} on moving to IN_PROGRESS`
-  if (p.reason === 'carry_over' && from && to) return `carried it over from ${from} to ${to}`
-  return `cycle ${keyOrNone(p.from)} → ${keyOrNone(p.to)}`
+  if (p.reason === 'plan' && !from && to) return translate(language, 'notifications.cycleAdded', { to })
+  if (p.reason === 'plan' && from && !to) return translate(language, 'notifications.cycleRemoved', { from })
+  if (p.reason === 'auto_add' && to) return translate(language, 'notifications.cycleAddedInProgress', { to })
+  if (p.reason === 'carry_over' && from && to)
+    return translate(language, 'notifications.cycleCarriedOver', { from, to })
+  return translate(language, 'notifications.cycleArrow', {
+    from: keyOrNone(p.from),
+    to: keyOrNone(p.to),
+  })
 }
 
 const prNumber = (v: unknown): number | null =>
@@ -49,13 +66,16 @@ const prNumber = (v: unknown): number | null =>
 const nonEmpty = (v: unknown): string | null => (typeof v === 'string' && v ? v : null)
 
 /** A roadmap move (D-05, U28): the numbers are the ones the phases had when it happened. */
-const describePhaseChange = (p: Record<string, unknown>): string => {
+const describePhaseChange = (p: Record<string, unknown>, language: Language): string => {
   const from = nonEmpty(p.from)
   const to = nonEmpty(p.to)
-  if (!from && to) return `moved it to phase ${to}`
-  if (from && to) return `moved it from phase ${from} to phase ${to}`
-  if (from && !to) return `removed it from phase ${from}`
-  return `phase ${keyOrNone(p.from)} → ${keyOrNone(p.to)}`
+  if (!from && to) return translate(language, 'notifications.phaseMovedTo', { to })
+  if (from && to) return translate(language, 'notifications.phaseMovedBetween', { from, to })
+  if (from && !to) return translate(language, 'notifications.phaseRemovedFrom', { from })
+  return translate(language, 'notifications.phaseArrow', {
+    from: keyOrNone(p.from),
+    to: keyOrNone(p.to),
+  })
 }
 
 // More codes or keys than this on one side read "and {m} more" (UI-SPEC U21, Phase 9 P14).
@@ -65,10 +85,10 @@ const stringList = (v: unknown): string[] | null =>
   Array.isArray(v) && v.every((c) => typeof c === 'string' && c) ? (v as string[]) : null
 
 /** `TZ-CHAT-03, TZ-CHAT-04` or `TZ-BE-01, TZ-BE-02, TZ-BE-03 and 4 more`. */
-const shortList = (codes: string[]): string => {
+const shortList = (codes: string[], language: Language): string => {
   const shown = codes.slice(0, LIST_SHOWN).join(', ')
   const rest = codes.length - LIST_SHOWN
-  return rest > 0 ? `${shown} and ${rest} more` : shown
+  return rest > 0 ? translate(language, 'notifications.andMore', { list: shown, count: rest }) : shown
 }
 
 /**
@@ -77,16 +97,19 @@ const shortList = (codes: string[]): string => {
  * the sentence never has two "and"s (`linked A, B, C and 4 more; unlinked D`). An empty or
  * malformed payload reads the kind word.
  */
-const describeTzChange = (p: Record<string, unknown>): string => {
+const describeTzChange = (p: Record<string, unknown>, language: Language): string => {
   const added = stringList(p.added ?? [])
   const removed = stringList(p.removed ?? [])
-  if (!added || !removed || added.length + removed.length === 0) return KIND_LABEL.TZ_CHANGE
+  if (!added || !removed || added.length + removed.length === 0)
+    return translate(language, KIND_KEY.TZ_CHANGE)
   const parts = [
-    ...(added.length ? [`linked ${shortList(added)}`] : []),
-    ...(removed.length ? [`unlinked ${shortList(removed)}`] : []),
+    ...(added.length ? [translate(language, 'notifications.linked', { list: shortList(added, language) })] : []),
+    ...(removed.length
+      ? [translate(language, 'notifications.unlinked', { list: shortList(removed, language) })]
+      : []),
   ]
   const cut = added.length > LIST_SHOWN || removed.length > LIST_SHOWN
-  return parts.join(cut ? '; ' : ' and ')
+  return parts.join(cut ? '; ' : translate(language, 'notifications.and'))
 }
 
 /**
@@ -95,101 +118,152 @@ const describeTzChange = (p: Record<string, unknown>): string => {
  * `and {m} more` and `; ` rules as the ТЗ line; backfill-made links read the same. The keys are
  * server-made strings rendered as text. An empty or malformed payload reads the kind word.
  */
-const describeDependencyChange = (p: Record<string, unknown>): string => {
+const describeDependencyChange = (p: Record<string, unknown>, language: Language): string => {
   const added = stringList(p.added ?? [])
   const removed = stringList(p.removed ?? [])
-  if (!added || !removed || added.length + removed.length === 0) return KIND_LABEL.DEPENDENCY_CHANGE
-  const addedText = added.length ? `added ${shortList(added)} to Needs` : null
-  if (!addedText) return `removed ${shortList(removed)} from Needs`
+  if (!added || !removed || added.length + removed.length === 0)
+    return translate(language, KIND_KEY.DEPENDENCY_CHANGE)
+  const addedText = added.length
+    ? translate(language, 'notifications.addedToNeeds', { list: shortList(added, language) })
+    : null
+  if (!addedText)
+    return translate(language, 'notifications.removedFromNeeds', { list: shortList(removed, language) })
   if (!removed.length) return addedText
   const cut = added.length > LIST_SHOWN || removed.length > LIST_SHOWN
-  return `${addedText}${cut ? '; ' : ' and '}removed ${shortList(removed)}`
+  return `${addedText}${cut ? '; ' : translate(language, 'notifications.and')}${translate(
+    language,
+    'notifications.removed',
+    { list: shortList(removed, language) },
+  )}`
 }
 
 /** `· from PR #12` / `· from branch feat/UL-42-login` on a GitHub-driven move. */
-const statusSuffix = (p: Record<string, unknown>): string => {
+const statusSuffix = (p: Record<string, unknown>, language: Language): string => {
   if (p.source !== 'github') return ''
   const pr = prNumber(p.pr)
-  if (pr) return ` · from PR #${pr}`
+  if (pr) return translate(language, 'notifications.fromPr', { pr })
   const ref = nonEmpty(p.ref)
-  return ref ? ` · from branch ${ref}` : ''
+  return ref ? translate(language, 'notifications.fromBranch', { ref }) : ''
 }
 
-const REVIEW_WORD: Record<string, string> = {
-  approved: 'approved',
-  changes_requested: 'changes requested',
-  review_required: 'review needed',
+const REVIEW_KEY: Record<string, TranslationKey> = {
+  approved: 'notifications.review.approved',
+  changes_requested: 'notifications.review.changesRequested',
+  review_required: 'notifications.review.reviewNeeded',
 }
 
-const CI_WORD: Record<string, string> = {
-  failure: 'CI failing',
-  success: 'CI passed',
-  pending: 'CI running',
+const CI_KEY: Record<string, TranslationKey> = {
+  failure: 'notifications.ci.failing',
+  success: 'notifications.ci.passed',
+  pending: 'notifications.ci.running',
 }
 
 /** One short summary per GIT_LINK `change` (D-17); anything unexpected reads "GitHub update". */
-const describeGitLink = (p: Record<string, unknown>): string => {
+const describeGitLink = (p: Record<string, unknown>, language: Language): string => {
   const pr = prNumber(p.pr)
   const ref = nonEmpty(p.ref)
-  const subject = p.kind === 'branch' ? (ref ? `branch ${ref}` : null) : pr ? `PR #${pr}` : null
-  const fallback = KIND_LABEL.GIT_LINK
+  const subject =
+    p.kind === 'branch'
+      ? ref
+        ? translate(language, 'notifications.branch', { ref })
+        : null
+      : pr
+        ? translate(language, 'notifications.prRef', { pr })
+        : null
+  const fallback = translate(language, KIND_KEY.GIT_LINK)
   switch (p.change) {
     case 'linked':
-      return subject ? `linked ${subject}` : fallback
+      return subject ? translate(language, 'notifications.linked', { list: subject }) : fallback
     case 'revert_linked':
-      return subject ? `linked revert ${subject} (it doesn't move the ticket)` : fallback
+      return subject ? translate(language, 'notifications.linkedRevert', { subject }) : fallback
     case 'unlinked':
-      return subject ? `unlinked ${subject}` : fallback
+      return subject ? translate(language, 'notifications.unlinked', { list: subject }) : fallback
     case 'linked_manually':
-      return pr ? `linked PR #${pr} by hand` : fallback
+      return pr ? translate(language, 'notifications.linkedByHand', { pr }) : fallback
     case 'review_requested':
       // Phase 6 D-07: GitHub asked the notified teammate to review this PR.
-      return pr ? `PR #${pr}: review requested` : fallback
+      return pr ? translate(language, 'notifications.prReviewRequested', { pr }) : fallback
     case 'review_changed': {
-      const word = REVIEW_WORD[String(p.review)]
-      return pr && word ? `PR #${pr}: ${word}` : fallback
+      const key = REVIEW_KEY[String(p.review)]
+      return pr && key
+        ? translate(language, 'notifications.prReviewWord', { pr, word: translate(language, key) })
+        : fallback
     }
     case 'ci_changed': {
-      const word = CI_WORD[String(p.ci)]
-      return pr && word ? `PR #${pr}: ${word}` : fallback
+      const key = CI_KEY[String(p.ci)]
+      return pr && key
+        ? translate(language, 'notifications.prCiWord', { pr, word: translate(language, key) })
+        : fallback
     }
     default:
       return fallback
   }
 }
 
-const describeSummary = (e: ActivityEvent): string => {
+const describeSummary = (e: ActivityEvent, language: Language): string => {
   const p = (e.payload_json ?? {}) as Record<string, unknown>
   switch (e.kind) {
-    case 'CREATE': return p.title ? `created: ${String(p.title)}` : 'created the ticket'
-    case 'EDIT': return `edited ${String(p.field ?? 'ticket')}`
-    case 'STATUS_CHANGE': return `status ${p.from} → ${p.to}${statusSuffix(p)}`
-    case 'ASSIGNEE_CHANGE': return 'assignee changed'
-    case 'AREA_CHANGE': return `area ${p.from} → ${p.to}`
-    case 'PRIORITY_CHANGE': return `priority ${p.from} → ${p.to}`
-    case 'TYPE_CHANGE': return `type ${p.from} → ${p.to}`
-    case 'LABEL_CHANGE': return 'labels updated'
-    case 'COMMENT_ADD': return `commented: "${String(p.excerpt ?? '')}"`
-    case 'COMMENT_EDIT': return 'edited a comment'
-    case 'COMMENT_DELETE': return 'deleted a comment'
-    case 'ATTACHMENT_ADD': return `attached ${String(p.filename ?? '')}`
-    case 'ATTACHMENT_DELETE': return `removed ${String(p.filename ?? 'attachment')}`
-    case 'CLOSE': return 'closed'
-    case 'REOPEN': return 'reopened'
-    case 'CYCLE_CHANGE': return describeCycleChange(p)
-    case 'GIT_LINK': return describeGitLink(p)
-    case 'PHASE_CHANGE': return describePhaseChange(p)
-    case 'TZ_CHANGE': return describeTzChange(p)
-    case 'DEPENDENCY_CHANGE': return describeDependencyChange(p)
-    default: return KIND_LABEL[e.kind] ?? String(e.kind).toLowerCase().replace(/_/g, ' ')
+    case 'CREATE':
+      return p.title
+        ? translate(language, 'notifications.createdTitle', { title: String(p.title) })
+        : translate(language, 'notifications.createdTicket')
+    case 'EDIT':
+      return translate(language, 'notifications.editedField', { field: String(p.field ?? 'ticket') })
+    case 'STATUS_CHANGE':
+      return translate(language, 'notifications.statusArrow', {
+        from: String(p.from),
+        to: String(p.to),
+      }) + statusSuffix(p, language)
+    case 'ASSIGNEE_CHANGE':
+      return translate(language, 'notifications.assigneeChanged')
+    case 'AREA_CHANGE':
+      return translate(language, 'notifications.areaArrow', { from: String(p.from), to: String(p.to) })
+    case 'PRIORITY_CHANGE':
+      return translate(language, 'notifications.priorityArrow', {
+        from: String(p.from),
+        to: String(p.to),
+      })
+    case 'TYPE_CHANGE':
+      return translate(language, 'notifications.typeArrow', { from: String(p.from), to: String(p.to) })
+    case 'LABEL_CHANGE':
+      return translate(language, 'notifications.labelsUpdated')
+    case 'COMMENT_ADD':
+      return translate(language, 'notifications.commentedExcerpt', { excerpt: String(p.excerpt ?? '') })
+    case 'COMMENT_EDIT':
+      return translate(language, 'notifications.editedComment')
+    case 'COMMENT_DELETE':
+      return translate(language, 'notifications.deletedComment')
+    case 'ATTACHMENT_ADD':
+      return translate(language, 'notifications.attachedFile', { file: String(p.filename ?? '') })
+    case 'ATTACHMENT_DELETE':
+      return translate(language, 'notifications.removedFile', {
+        file: String(p.filename ?? translate(language, 'notifications.attachment')),
+      })
+    case 'CLOSE':
+      return translate(language, KIND_KEY.CLOSE)
+    case 'REOPEN':
+      return translate(language, KIND_KEY.REOPEN)
+    case 'CYCLE_CHANGE':
+      return describeCycleChange(p, language)
+    case 'GIT_LINK':
+      return describeGitLink(p, language)
+    case 'PHASE_CHANGE':
+      return describePhaseChange(p, language)
+    case 'TZ_CHANGE':
+      return describeTzChange(p, language)
+    case 'DEPENDENCY_CHANGE':
+      return describeDependencyChange(p, language)
+    default:
+      return KIND_LABEL[e.kind] ?? String(e.kind).toLowerCase().replace(/_/g, ' ')
   }
 }
 
 const describeActor = (
   event: ActivityEvent,
   nameOf: (id: number | null | undefined) => string,
+  language: Language,
 ): string => {
-  if (event.actor_id == null) return SYSTEM_ACTOR
+  if (event.actor_id == null) return translate(language, 'notifications.actorTracker')
   const name = nameOf(event.actor_id)
   // `useUsersById` falls back to `#id` for an id outside the users list: on a GitHub-driven event
   // that is the `github` system user (D-18).
@@ -201,7 +275,8 @@ const describeActor = (
 export const describeEvent = (
   event: ActivityEvent,
   nameOf: (id: number | null | undefined) => string,
+  language: Language = 'en',
 ): { actor: string; summary: string } => ({
-  actor: describeActor(event, nameOf),
-  summary: describeSummary(event),
+  actor: describeActor(event, nameOf, language),
+  summary: describeSummary(event, language),
 })
