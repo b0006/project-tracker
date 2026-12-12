@@ -10,6 +10,18 @@ import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { APP_NAME } from '@/shared/const/app'
 import { MeetingsPage } from './MeetingsPage'
 
+vi.mock('@/shared/lib/language', async () => {
+  const { translate } = await import('@/shared/lib/i18n')
+  return {
+    useLanguageContext: () => ({
+      language: 'en' as const,
+      setLanguage: vi.fn(),
+      t: (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
+        translate('en', key, params),
+    }),
+  }
+})
+
 // Every case passes explicit zones (`me.timezone`, `tz`) and a frozen clock; nothing reads the
 // host zone (Pitfall 10). The browser zone is mocked where the page compares it.
 

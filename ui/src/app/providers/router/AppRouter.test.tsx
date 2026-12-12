@@ -8,6 +8,18 @@ import { authReducer, setUser, type User } from '@/entities/User'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { AppRouter } from './AppRouter'
 
+vi.mock('@/shared/lib/language', async () => {
+  const { translate } = await import('@/shared/lib/i18n')
+  return {
+    useLanguageContext: () => ({
+      language: 'en' as const,
+      setLanguage: vi.fn(),
+      t: (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
+        translate('en', key, params),
+    }),
+  }
+})
+
 // The route table and its guards are under test (the /github RequireLead wiring and its copy live
 // in AppRouter), not the pages: the shell and My work are stubs. Moved here from the GitHub page
 // test (ui2 IN-01), where importing `app/` went against the FSD direction.
