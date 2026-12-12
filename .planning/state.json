@@ -77,12 +77,22 @@
       "number": "11",
       "name": "DB Schema View",
       "status": "complete"
+    },
+    {
+      "number": "12",
+      "name": "PR Digest",
+      "status": "pending"
+    },
+    {
+      "number": "13",
+      "name": "UI Localization (RU/EN)",
+      "status": "pending"
     }
   ],
   "next": {
     "command": "/gsd-progress --next",
     "label": "Advance to the next step",
-    "reason": "Phase 15 of 16 · 99% · executing"
+    "reason": "Phase 16 of 17 · 88% · executing"
   },
-  "updated_at": "2026-11-25T23:36:33.754Z"
+  "updated_at": "2026-12-12T18:42:43.670Z"
 }

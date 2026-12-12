@@ -59,6 +59,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [ ] **Phase 10: Telegram Bot Queries** - Read-only bot commands (ticket card, who does what, the week, stuck, review, daily, meetings, phase, roadmap, ТЗ, search) answered in the bound team chat and in linked teammates' private chats
 - [x] **Phase 11: DB Schema View** (completed 2026-11-15) - Mermaid diagrams rendered in Docs, and a read-only Docs page generated from planktonic's `schema.prisma` (ER diagram + per-model tables), refreshed on push and by the lead
 - [ ] **Phase 12: PR Digest** - An hourly Telegram DM to the lead listing the org's new pull requests and those waiting for review, from PR snapshots the webhook already delivers
+- [ ] **Phase 13: UI Localization (RU/EN)**
 
 ## Phase Details
 
@@ -766,6 +767,7 @@ Phases 1 → 5 executed in order. After Phase 5, lanes: Lane A 5.1 → 6 (its ow
 | 10. Telegram Bot Queries | 6/7 | Executed — UAT deferred (10-07 after Phase 11) | - |
 | 11. DB Schema View | 8/8 | Complete    | 2026-11-15 |
 | 12. PR Digest | 7/7 | Executed — UAT pending (/github row; real dev-bot DM with the lead's yes) | - |
+| 13. UI Localization (RU/EN) | 0/0 | Not started | - |
 
 ### Phase 9: Ticket Dependencies
 
@@ -865,3 +867,28 @@ Plans:
 - [x] 12-05-PLAN.md — Wave 3: the delivery state machine (quiet-hours hold, one in flight, failures re-included, no backlog after relinking, demotion, stale publications, counts-only log) and the layering locks for every new module
 - [x] 12-06-PLAN.md — Wave 4: the `/github` PR digest jobs row; ADR 0030, ARCHITECTURE flow 33 / rule 38, CLAUDE.md, deploy/README, MIGRATIONS, CHANGELOG, .env.example; the phase's full local gate
 - [x] 12-07-PLAN.md — Wave 5 (not autonomous): the no-network UAT smoke and runbook; the lead's yes before one real dev-bot DM; the result recorded in ADR 0030 *(smoke and runbook done 2026-11-26; the real dev-bot DM check pending the lead's yes, batched with 10-07)*
+
+### Phase 13: UI Localization (RU/EN)
+
+**Goal:** As a teammate, I want the entire tracker UI in Russian by default with an English option, so that the Russian-speaking team reads every page, form and message in its own language without losing the original English.
+**Mode:** mvp
+**Depends on:** Phase 12
+**Requirements**: L10N-01, L10N-02, L10N-03, L10N-04, L10N-05
+**Success Criteria** (what must be TRUE):
+
+  1. Russian is the default interface language on first load; the header switcher (RU/EN, next to the theme toggle) changes it everywhere without a reload, persists the choice, and applies AntD's own texts through the `ConfigProvider` locale (`ru_RU` / `en_US`).
+  2. Every page — Settings, Board, Ticket, Team, Report, Team report, Roadmap, Phase, ТЗ, Meetings, Docs, GitHub, Users, Daily, My work — plus its widgets, forms, empty states, tooltips and aria-labels reads Russian under `ru` and English under `en`.
+  3. No hardcoded user-facing English remains in the page components: every string goes through `t()` with the flat `en`/`ru` dictionaries, and `ru` is typed to cover every key, so a missing translation fails the type check.
+  4. All existing tests pass (English-asserting tests mock the language context, as the shell tests already do), and the full vitest, lint and build gates stay green.
+
+**Plans:** 0 plans
+
+Plans:
+- [ ] TBD (run /gsd-plan-phase 13 to break down)
+
+**UI hint**: yes
+**Notes**:
+
+- UI-only: no REST, MCP, worker or migration change. API and MCP contracts stay in English (they are machine-facing); this phase is the web UI's user-facing text.
+- The foundation already landed on main via quick task 261213-1l3: `LanguageProvider` (+ `ConfigProvider` locale), `useLanguage`, the flat dictionaries and `translate()`, the header `LanguageSwitcher`, and the translated shell (header + sidebar). This phase finishes the remaining ~15 pages and their tests.
+- The quick task's follow-up (full page translation) is this phase's scope.

@@ -210,6 +210,7 @@ Decided 2026-11-08 (lead): phases 5.1–5.4 inserted (5.1 = sign-in and registra
 
 ### Roadmap Evolution
 
+- Phase 13 added (2026-12-13): UI Localization (RU/EN) — the whole web UI in Russian by default with an English option, building on the quick-task 261213-1l3 i18n foundation (LanguageProvider, dictionaries, header switcher, translated shell)
 - Phase 12 added (2026-11-25): PR Digest — an hourly Telegram DM to the lead with the org's new PRs and PRs waiting for review (lead decisions: lead only, private, new + waiting), stacked on feat/db-schema-view
 - Phase 8 added (2026-11-12): Sub-lead Ticket Assignment, a lead-set per-user `can_assign` flag for the FE/BE sub-leads (not planned yet)
 - Phase 9 added (2026-11-12): Ticket Dependencies — real "needs" links between tickets, ready/blocked status, a dependency graph, and a backfill from the `**Зависимости.**` body lines
