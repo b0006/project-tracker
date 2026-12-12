@@ -6,6 +6,7 @@ import { useTakeTicketMutation } from '@/entities/Cycle'
 import { selectUser } from '@/entities/User'
 import { toastWithWipWarnings, wipWarningLines } from '@/entities/Wip'
 import { errorMessage, getErrorCode } from '@/shared/api'
+import { useLanguageContext } from '@/shared/lib/language'
 
 interface Props {
   ticket: { id: number; key: string; title: string }
@@ -29,6 +30,7 @@ interface Props {
  */
 export const TakeButton = ({ ticket, size = 'middle', block, onConflict, ariaLabel }: Props) => {
   const { message } = App.useApp()
+  const { t, language } = useLanguageContext()
   const screens = Grid.useBreakpoint()
   const me = useSelector(selectUser)
   const [takeTicket] = useTakeTicketMutation()
@@ -41,8 +43,8 @@ export const TakeButton = ({ ticket, size = 'middle', block, onConflict, ariaLab
     setLoading(true)
     try {
       const res = await takeTicket({ ticketRef: ticket.key }).unwrap()
-      const lines = wipWarningLines(res.wip_warnings ?? [], me?.id, () => undefined)
-      toastWithWipWarnings(message, `${ticket.key} is yours.`, lines)
+      const lines = wipWarningLines(res.wip_warnings ?? [], me?.id, () => undefined, language)
+      toastWithWipWarnings(message, t('ticketAction.isYours', { key: ticket.key }), lines)
     } catch (e: unknown) {
       const code = getErrorCode(e)
       if (code === 'already_taken') {
@@ -63,10 +65,10 @@ export const TakeButton = ({ ticket, size = 'middle', block, onConflict, ariaLab
       size={size === 'small' && screens.md ? 'small' : 'middle'}
       block={block}
       loading={loading}
-      aria-label={ariaLabel ?? `Take ${ticket.key}: ${ticket.title}`}
+      aria-label={ariaLabel ?? t('ticketAction.takeAria', { key: ticket.key, title: ticket.title })}
       onClick={() => void take()}
     >
-      Take
+      {t('ticketAction.take')}
     </Button>
   )
 }

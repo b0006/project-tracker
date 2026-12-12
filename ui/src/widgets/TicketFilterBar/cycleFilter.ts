@@ -18,7 +18,7 @@ export const cycleSegmentValue = (cycle: string | undefined): CycleOption | '' =
 
 /** The tag text for a value the Segmented can't show, or null when the Segmented shows it. */
 export const cycleTagLabel = (cycle: string | undefined, language: Language = 'en'): string | null => {
-  if (cycleSegmentValue(cycle) !== '') return null
+  if (!cycle || cycleSegmentValue(cycle) !== '') return null
   return cycle === 'none'
     ? translate(language, 'list.notInCycle')
     : translate(language, 'list.cycleTag', { cycle })

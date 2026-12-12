@@ -19,6 +19,7 @@ import { selectCanAssignOthers, selectUser, useLazyMeQuery } from '@/entities/Us
 import { useUsersById } from '@/shared/lib/tickets/useUsersById'
 import { getRouteTicket } from '@/shared/const/router'
 import { errorMessage, getErrorCode } from '@/shared/api'
+import { useLanguageContext } from '@/shared/lib/language'
 
 interface Props {
   open: boolean
@@ -49,6 +50,7 @@ export const CreateTicketModal = ({
   defaultTitle,
 }: Props) => {
   const { message } = App.useApp()
+  const { t } = useLanguageContext()
   const [form] = Form.useForm<FormValues>()
   const navigate = useNavigate()
   const [createTicket, { isLoading }] = useCreateTicketMutation()
@@ -97,7 +99,7 @@ export const CreateTicketModal = ({
             ? [me.id]
             : [],
       }).unwrap()
-      message.success(`Created ${ticket.key || formatTicketKey(ticket.id)}`)
+      message.success(t('ticketAction.created', { key: ticket.key || formatTicketKey(ticket.id) }))
       onClose()
       navigate(getRouteTicket(ticket.key || ticket.id))
     } catch (e: unknown) {
@@ -119,36 +121,36 @@ export const CreateTicketModal = ({
       open={open}
       onCancel={onClose}
       onOk={handleSubmit}
-      okText="Create"
-      title="New ticket"
+      okText={t('ticketAction.create')}
+      title={t('board.newTicket')}
       width={680}
       confirmLoading={isLoading}
       destroyOnClose
     >
       <Form form={form} layout="vertical">
-        <Form.Item label="Title" name="title" rules={[{ required: true, max: 500 }]}>
-          <Input autoFocus size="large" placeholder="Short, imperative title" />
+        <Form.Item label={t('list.col.title')} name="title" rules={[{ required: true, max: 500 }]}>
+          <Input autoFocus size="large" placeholder={t('ticketAction.titlePlaceholder')} />
         </Form.Item>
-        <Form.Item label="Type" name="type">
-          <Select options={TYPES.map((t) => ({ label: t, value: t }))} />
+        <Form.Item label={t('list.col.type')} name="type">
+          <Select options={TYPES.map((type) => ({ label: type, value: type }))} />
         </Form.Item>
-        <Form.Item label="Area" name="area" rules={[{ required: true }]}>
-          <Select options={AREAS.map((a) => ({ label: a, value: a }))} />
+        <Form.Item label={t('list.col.area')} name="area" rules={[{ required: true }]}>
+          <Select options={AREAS.map((area) => ({ label: area, value: area }))} />
         </Form.Item>
-        <Form.Item label="Status" name="status">
-          <Select options={STATUSES.map((s) => ({ label: s, value: s }))} />
+        <Form.Item label={t('list.col.status')} name="status">
+          <Select options={STATUSES.map((status) => ({ label: status, value: status }))} />
         </Form.Item>
-        <Form.Item label="Priority" name="priority">
-          <Select options={PRIORITIES.map((p) => ({ label: p, value: p }))} />
+        <Form.Item label={t('list.col.priority')} name="priority">
+          <Select options={PRIORITIES.map((priority) => ({ label: priority, value: priority }))} />
         </Form.Item>
         {canAssign ? (
-          <Form.Item label="Assignees" name="assignees">
+          <Form.Item label={t('list.col.assignees')} name="assignees">
             <Select
               mode="multiple"
               allowClear
               showSearch
               optionFilterProp="label"
-              placeholder="Unassigned"
+              placeholder={t('ticketAction.unassigned')}
               options={users.map((u) => ({ label: u.name, value: u.id }))}
             />
           </Form.Item>
@@ -158,15 +160,20 @@ export const CreateTicketModal = ({
             valuePropName="checked"
             extra={
               <span style={{ fontSize: token.fontSizeSM }}>
-                Only a lead or a sub-lead can assign other people.
+                {t('ticketAction.assignOthersHint')}
               </span>
             }
           >
-            <Checkbox>Assign to me</Checkbox>
+            <Checkbox>{t('ticketAction.assignToMe')}</Checkbox>
           </Form.Item>
         )}
         <Form.Item
-          label={<span>Description <span style={{ fontWeight: 400, color: '#999' }}>(markdown)</span></span>}
+          label={
+            <span>
+              {t('ticketAction.description')}{' '}
+              <span style={{ fontWeight: 400, color: '#999' }}>{t('ticketAction.markdown')}</span>
+            </span>
+          }
           name="body_md"
         >
           <Input.TextArea rows={8} />

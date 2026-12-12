@@ -3,6 +3,18 @@ import { App } from 'antd'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CopyBranchButton } from './CopyBranchButton'
 
+vi.mock('@/shared/lib/language', async () => {
+  const { translate } = await import('@/shared/lib/i18n')
+  return {
+    useLanguageContext: () => ({
+      language: 'en' as const,
+      setLanguage: vi.fn(),
+      t: (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
+        translate('en', key, params),
+    }),
+  }
+})
+
 const stubClipboard = (writeText: (text: string) => Promise<void>) => {
   Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
 }

@@ -21,8 +21,19 @@ import {
 import { selectCanAssignOthers, selectUser, useLazyMeQuery } from '@/entities/User'
 import { errorMessage, getErrorCode, rtkApi } from '@/shared/api'
 import { useAppDispatch } from '@/shared/lib/hooks'
-import { plural } from '@/shared/lib/plural'
+import { counted, type CountForms } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 import { useUsersById } from '@/shared/lib/tickets/useUsersById'
+
+/** English `1 ticket` / `2 tickets`, Russian `1 тикет` / `2 тикета` / `5 тикетов`. */
+const TICKET_FORMS: CountForms = { one: 'ticket', ruOne: 'тикет', ruFew: 'тикета', ruMany: 'тикетов' }
+/** The noun in the Assign me / Unassign me accessible names. */
+const SELECTED_TICKET_FORMS: CountForms = {
+  one: 'selected ticket',
+  ruOne: 'выбранный тикет',
+  ruFew: 'выбранных тикета',
+  ruMany: 'выбранных тикетов',
+}
 
 interface Props {
   /** The selected rows on screen, with their current assignees (the member path needs them). */
@@ -35,6 +46,7 @@ type SelfChange = 'assign' | 'unassign'
 
 export const BulkActions = ({ tickets, onClear, onDone }: Props) => {
   const { users } = useUsersById()
+  const { t, language } = useLanguageContext()
   const { message, modal } = App.useApp()
   const [bulkPatch] = useBulkPatchTicketsMutation()
   const [deleteTicket] = useDeleteTicketMutation()
@@ -95,7 +107,9 @@ export const BulkActions = ({ tickets, onClear, onDone }: Props) => {
   }
 
   const patchAll = (patch: Record<string, unknown>) =>
-    send(ticketIds.map((id) => ({ id, ...patch })), (r) => `Updated ${plural(r.updated, 'ticket')}`)
+    send(ticketIds.map((id) => ({ id, ...patch })), (r) =>
+      t('ticketAction.updated', { n: counted(r.updated, language, TICKET_FORMS) }),
+    )
 
   // Sends the picked list once, after any request still out. Each patch replaces the whole
   // assignees array; empty = clear all assignees.
@@ -131,8 +145,8 @@ export const BulkActions = ({ tickets, onClear, onDone }: Props) => {
         items,
         (r) =>
           assign
-            ? `Assigned you to ${plural(r.updated, 'ticket')}.`
-            : `Unassigned you from ${plural(r.updated, 'ticket')}.`,
+            ? t('ticketAction.assignedYouTo', { n: counted(r.updated, language, TICKET_FORMS) })
+            : t('ticketAction.unassignedYouFrom', { n: counted(r.updated, language, TICKET_FORMS) }),
         true,
       )
     } finally {
@@ -152,12 +166,16 @@ export const BulkActions = ({ tickets, onClear, onDone }: Props) => {
         disabled={n === 0 || (pending !== null && pending !== kind)}
         aria-label={
           assign
-            ? `Assign me to ${plural(n, 'selected ticket')}`
-            : `Unassign me from ${plural(n, 'selected ticket')}`
+            ? t('ticketAction.assignMeAria', {
+                n: counted(n, language, SELECTED_TICKET_FORMS),
+              })
+            : t('ticketAction.unassignMeAria', {
+                n: counted(n, language, SELECTED_TICKET_FORMS),
+              })
         }
         onClick={() => void changeSelf(kind)}
       >
-        {assign ? 'Assign me' : 'Unassign me'}
+        {assign ? t('ticketAction.assignMe') : t('ticketAction.unassignMe')}
       </Button>
     )
     const shown: ReactNode =
@@ -173,13 +191,17 @@ export const BulkActions = ({ tickets, onClear, onDone }: Props) => {
 
   const confirmDelete = () => {
     modal.confirm({
-      title: `Delete ${ticketIds.length} ticket${ticketIds.length === 1 ? '' : 's'}?`,
-      content: 'This is permanent.',
-      okText: 'Delete',
+      title: t('ticketAction.deleteTitle', {
+        n: counted(ticketIds.length, language, TICKET_FORMS),
+      }),
+      content: t('ticketAction.deletePermanent'),
+      okText: t('ticketAction.delete'),
       okButtonProps: { danger: true },
       onOk: async () => {
         for (const id of ticketIds) await deleteTicket(id).unwrap()
-        message.success(`Deleted ${ticketIds.length}`)
+        message.success(
+          t('ticketAction.deleted', { n: counted(ticketIds.length, language, TICKET_FORMS) }),
+        )
         onDone?.()
       },
     })
@@ -197,16 +219,16 @@ export const BulkActions = ({ tickets, onClear, onDone }: Props) => {
     >
       <Space wrap>
         <span>
-          <strong>{ticketIds.length}</strong> selected
+          <strong>{ticketIds.length}</strong> {t('ticketAction.selected')}
         </span>
         <Select
-          placeholder="Set status…"
+          placeholder={t('ticketAction.setStatus')}
           style={{ width: 160 }}
           options={STATUSES.map((s) => ({ label: s, value: s }))}
           onChange={(v) => patchAll({ status: v as TicketStatus })}
         />
         <Select
-          placeholder="Set priority…"
+          placeholder={t('ticketAction.setPriority')}
           style={{ width: 160 }}
           options={PRIORITIES.map((p) => ({ label: p, value: p }))}
           onChange={(v) => patchAll({ priority: v as TicketPriority })}
@@ -214,7 +236,7 @@ export const BulkActions = ({ tickets, onClear, onDone }: Props) => {
         {canAssign ? (
           <Select<number[]>
             mode="multiple"
-            placeholder="Set assignees…"
+            placeholder={t('ticketAction.setAssignees')}
             style={{ minWidth: 240 }}
             showSearch
             optionFilterProp="label"
@@ -232,15 +254,15 @@ export const BulkActions = ({ tickets, onClear, onDone }: Props) => {
         ) : (
           me && (
             <>
-              {selfButton('assign', toAssign.length, "You're already on all the selected tickets.")}
-              {selfButton('unassign', toUnassign.length, "You're not on any of the selected tickets.")}
+              {selfButton('assign', toAssign.length, t('ticketAction.alreadyOnAll'))}
+              {selfButton('unassign', toUnassign.length, t('ticketAction.onNone'))}
             </>
           )
         )}
         <Button danger icon={<DeleteOutlined />} onClick={confirmDelete}>
-          Delete
+          {t('ticketAction.delete')}
         </Button>
-        <Button onClick={onClear}>Clear selection</Button>
+        <Button onClick={onClear}>{t('ticketAction.clearSelection')}</Button>
       </Space>
     </div>
   )

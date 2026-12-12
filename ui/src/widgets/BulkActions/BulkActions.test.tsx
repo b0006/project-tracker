@@ -8,6 +8,18 @@ import { authReducer, setUser, type User } from '@/entities/User'
 import { GENERIC_ERROR, rtkApi } from '@/shared/api'
 import { BulkActions } from './BulkActions'
 
+vi.mock('@/shared/lib/language', async () => {
+  const { translate } = await import('@/shared/lib/i18n')
+  return {
+    useLanguageContext: () => ({
+      language: 'en' as const,
+      setLanguage: vi.fn(),
+      t: (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
+        translate('en', key, params),
+    }),
+  }
+})
+
 // The bulk request, the /auth/me reread and the member's fresh ticket read are the bar's calls;
 // all are spied on. The fresh read answers nothing by default, so the rows' lists are used.
 const bulkPatch = vi.fn()

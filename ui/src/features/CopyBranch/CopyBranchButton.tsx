@@ -1,5 +1,6 @@
 import { App, Button, Tooltip } from 'antd'
 import { BranchesOutlined } from '@ant-design/icons'
+import { useLanguageContext } from '@/shared/lib/language'
 
 interface Props {
   branchName?: string | null
@@ -11,22 +12,23 @@ interface Props {
 // row is the manual fallback when the clipboard is refused.
 export const CopyBranchButton = ({ branchName }: Props) => {
   const { message } = App.useApp()
+  const { t } = useLanguageContext()
   if (!branchName) return null
   const command = `git checkout -b ${branchName}`
 
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(command)
-      message.success('Branch command copied.')
+      message.success(t('ticketAction.branchCopied'))
     } catch {
-      message.error("Couldn't copy. Select the branch name in the sidebar and copy it by hand.")
+      message.error(t('ticketAction.copyFailed'))
     }
   }
 
   return (
     <Tooltip title={command}>
       <Button icon={<BranchesOutlined />} onClick={copy}>
-        Copy branch
+        {t('ticketAction.copyBranch')}
       </Button>
     </Tooltip>
   )
