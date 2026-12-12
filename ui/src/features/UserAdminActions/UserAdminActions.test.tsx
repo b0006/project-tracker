@@ -10,6 +10,18 @@ import { SignInLinkReveal } from './SignInLinkReveal'
 import { TimeZoneModal } from './TimeZoneModal'
 import { UserAdminActions } from './UserAdminActions'
 
+vi.mock('@/shared/lib/language', async () => {
+  const { translate } = await import('@/shared/lib/i18n')
+  return {
+    useLanguageContext: () => ({
+      language: 'en' as const,
+      setLanguage: vi.fn(),
+      t: (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
+        translate('en', key, params),
+    }),
+  }
+})
+
 const resetPassword = vi.fn()
 const forgetResetResult = vi.fn()
 const setUserRole = vi.fn()

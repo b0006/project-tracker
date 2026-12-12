@@ -4,6 +4,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildTimeZoneOptions, matchZoneOption, noZoneMatch } from '../lib/useTimeZoneOptions'
 import { TimeZoneNowLine, TimeZoneSelect } from './TimeZoneSelect'
 
+vi.mock('@/shared/lib/language', async () => {
+  const { translate } = await import('@/shared/lib/i18n')
+  return {
+    useLanguageContext: () => ({
+      language: 'en' as const,
+      setLanguage: vi.fn(),
+      t: (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
+        translate('en', key, params),
+    }),
+  }
+})
+
 // The zone list (GET /meta/timezones) and this browser's Intl are fixtures, never the host's ICU
 // (Pitfall 10).
 type ZoneList = {

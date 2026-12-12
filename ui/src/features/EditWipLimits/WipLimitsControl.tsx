@@ -35,8 +35,6 @@ import { VisuallyHidden } from '@/shared/ui/VisuallyHidden'
 
 const { Text } = Typography
 
-type Range = { readonly min: number; readonly max: number }
-
 /** One team field as the lead stages it: a value, or a reset to the env default. */
 interface FieldState {
   value: number | null
@@ -118,7 +116,7 @@ interface Props {
  * ranges, never from the server's detail.
  */
 export const WipLimitsControl = ({ people }: Props) => {
-  const { t } = useLanguageContext()
+  const { t, language } = useLanguageContext()
   const isLead = useSelector(selectIsLead)
   const { data, isError, refetch } = useGetTeamSettingsQuery()
 
@@ -146,7 +144,7 @@ export const WipLimitsControl = ({ people }: Props) => {
   if (!isLead) {
     return (
       <Flex wrap gap={8} align="center">
-        <Text type="secondary">{wipLimitsSentence(data.wip)}</Text>
+        <Text type="secondary">{wipLimitsSentence(data.wip, language)}</Text>
         <WipHistoryPopover history={data.history} />
       </Flex>
     )
@@ -163,7 +161,7 @@ interface LeadCardProps {
 
 const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
   const { message } = App.useApp()
-  const { t } = useLanguageContext()
+  const { t, language } = useLanguageContext()
   const { token } = theme.useToken()
   const screens = Grid.useBreakpoint()
   const phone = !screens.md
@@ -360,7 +358,7 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
   // The card's read-only parts show the newer of the cache and the adopted answer: right after a
   // save the cache still holds the old revision until its refetch lands (or if it fails).
   const shown = settings.revision >= base.revision ? settings : base
-  const sentence = <Text type="secondary">{wipLimitsSentence(shown.wip)}</Text>
+  const sentence = <Text type="secondary">{wipLimitsSentence(shown.wip, language)}</Text>
 
   // Below md the card starts as the members' line plus Edit limits (UI-SPEC U41).
   if (phone && !expanded) {

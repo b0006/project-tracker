@@ -24,6 +24,17 @@ vi.mock('@/shared/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/api')>()),
   useListTimezonesQuery: () => zoneList,
 }))
+vi.mock('@/shared/lib/language', async () => {
+  const { translate } = await import('@/shared/lib/i18n')
+  return {
+    useLanguageContext: () => ({
+      language: 'en' as const,
+      setLanguage: vi.fn(),
+      t: (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
+        translate('en', key, params),
+    }),
+  }
+})
 // This browser's Intl list (no UTC, as Node and Chrome) and its own zone, both explicit.
 const INTL_ZONES = ZONE_FIXTURE.zones.map((z) => z.name).filter((n) => n !== 'UTC')
 const realResolvedOptions = Intl.DateTimeFormat.prototype.resolvedOptions

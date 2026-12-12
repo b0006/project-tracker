@@ -11,6 +11,18 @@ import { authReducer, setUser, type User } from '@/entities/User'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { PersonCard, SpecProgressPanel, StuckPanel, WaitingForReviewPanel } from './index'
 
+vi.mock('@/shared/lib/language', async () => {
+  const { translate } = await import('@/shared/lib/i18n')
+  return {
+    useLanguageContext: () => ({
+      language: 'en' as const,
+      setLanguage: vi.fn(),
+      t: (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
+        translate('en', key, params),
+    }),
+  }
+})
+
 // A GitHub tag by the text a screen reader reads (its visually hidden meaning, ui1 WR-03).
 const tagNamed = (scope: Pick<typeof screen, 'getByText'>, name: string) =>
   scope.getByText(name, { selector: '[data-visually-hidden]' }).closest('.ant-tag') as HTMLElement

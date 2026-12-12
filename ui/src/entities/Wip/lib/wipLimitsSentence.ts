@@ -1,3 +1,5 @@
+import { translate } from '@/shared/lib/i18n'
+import type { Language } from '@/shared/const/languages'
 import type { TeamSettingsWip } from '../model/types'
 
 type Limits = Pick<TeamSettingsWip, 'person_limit' | 'blocked_extra' | 'review_limit'>
@@ -7,7 +9,19 @@ type Limits = Pick<TeamSettingsWip, 'person_limit' | 'blocked_extra' | 'review_l
  * `WIP limits: 1 per person (+1 when blocked) · review queue 5`. The blocked part is left out
  * when the extra is 0, so the line never says "+0".
  */
-export const wipLimitsSentence = ({ person_limit, blocked_extra, review_limit }: Limits): string => {
-  const blocked = blocked_extra > 0 ? ` (+${blocked_extra} when blocked)` : ''
-  return `WIP limits: ${person_limit} per person${blocked} · review queue ${review_limit}`
+export const wipLimitsSentence = (
+  { person_limit, blocked_extra, review_limit }: Limits,
+  language: Language = 'en',
+): string => {
+  if (blocked_extra > 0) {
+    return translate(language, 'wip.limitsWithBlocked', {
+      person: person_limit,
+      blocked: blocked_extra,
+      review: review_limit,
+    })
+  }
+  return translate(language, 'wip.limitsWithoutBlocked', {
+    person: person_limit,
+    review: review_limit,
+  })
 }

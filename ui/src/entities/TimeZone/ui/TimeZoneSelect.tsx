@@ -2,9 +2,9 @@ import { useState, type Ref } from 'react'
 import { Select, Typography, theme } from 'antd'
 import type { RefSelectProps, SelectProps } from 'antd'
 import { formatClock } from '@/shared/lib/timeZone'
+import { useLanguageContext } from '@/shared/lib/language'
 import {
   matchZoneOption,
-  noZoneMatch,
   useTimeZoneOptions,
   type TimeZoneGroup,
   type TimeZoneOption,
@@ -43,6 +43,7 @@ export const TimeZoneSelect = ({
   ref,
   'aria-label': ariaLabel,
 }: TimeZoneSelectProps) => {
+  const { t } = useLanguageContext()
   const { groups, loading, failed } = useTimeZoneOptions({ value })
   const [query, setQuery] = useState('')
   return (
@@ -58,7 +59,7 @@ export const TimeZoneSelect = ({
       autoFocus={autoFocus}
       options={groups}
       showSearch={{ filterOption: matchZoneOption, onSearch: setQuery }}
-      notFoundContent={query.trim() ? noZoneMatch(query.trim()) : undefined}
+      notFoundContent={query.trim() ? t('timeZone.noMatch', { query: query.trim() }) : undefined}
       loading={loading}
       disabled={failed}
       popupMatchSelectWidth={false}
@@ -75,9 +76,10 @@ export const TimeZoneSelect = ({
  */
 export const TimeZoneNowLine = ({ zone, now }: { zone: string | null | undefined; now: Date | number }) => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   return (
     <Text type="secondary" style={{ fontSize: token.fontSizeSM, fontVariantNumeric: 'tabular-nums' }}>
-      It&apos;s {formatClock(now, zone)} there now.
+      {t('timeZone.nowLine', { time: formatClock(now, zone) })}
     </Text>
   )
 }

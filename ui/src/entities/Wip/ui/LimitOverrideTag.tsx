@@ -1,4 +1,5 @@
 import { Tag, Tooltip } from 'antd'
+import { useLanguageContext } from '@/shared/lib/language'
 
 interface Props {
   /** The lead's personal limit for this person (`GET /team/settings` `overrides[].person_limit`). */
@@ -13,11 +14,12 @@ interface Props {
  * aria-label (role="img", like `StuckTag`).
  */
 export const LimitOverrideTag = ({ limit, teamLimit }: Props) => {
-  const meaning = `A lead set a personal WIP limit of ${limit} (team limit ${teamLimit}).`
+  const { t } = useLanguageContext()
+  const meaning = t('wip.limitOverride', { limit, teamLimit })
   return (
     <Tooltip title={meaning}>
       <Tag variant="outlined" role="img" aria-label={meaning} style={{ marginInlineEnd: 0 }}>
-        {`limit ${limit}`}
+        {t('wip.limitTag', { limit })}
       </Tag>
     </Tooltip>
   )
