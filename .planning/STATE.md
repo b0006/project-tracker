@@ -4,16 +4,16 @@ current_phase: 12
 current_phase_name: PR Digest
 status: executing
 stopped_at: Completed 12-07-PLAN.md (autonomous part; the real dev-bot DM check pending the lead's yes)
-last_updated: "2026-11-26T03:25:00.000Z"
-state_head: 791310bdc5557562263530ca8033ea4f024d94a8
+last_updated: "2026-12-12T18:37:58.033Z"
+state_head: 89a16ad963dae2371e12cec144f407b30ce9a599
 progress:
   total_phases: 16
   completed_phases: 14
   total_plans: 191
   completed_plans: 190
   percent: 88
-last_activity: 2026-11-10
-last_activity_desc: Phase 7 (Meeting Calendar and Time Zones) complete — deployed in release 20261110-114314-6c1afadd and verified (production public checks + signed-in walk-through on a local copy of the same commit)
+last_activity: 2026-12-13
+last_activity_desc: Quick task 261213-1l3 complete — language switcher (ru/en, Russian default) in the header
 ---
 
 # Project State
@@ -459,6 +459,12 @@ None yet.
 - [After Phase 4 — user action, optional]: add a fine-grained `GITHUB_TOKEN` (org-owned; read Contents/Metadata/Pull requests/Commit statuses, Webhooks R/W, Members R/W) to enable the fetched resync, nightly reconcile, missed-delivery sweep and org invites. Without it, resync recomputes from stored snapshots.
 - [After Phase 4]: production ticket ids start at UL-3 (UL-1/UL-2 were the deleted smoke-test tickets; ids are never reused).
 - [Phase 6]: It is unknown whether «Еженедельные отчёты» is a Telegram group, a supergroup topic or a channel. Resolve this in research.
+
+### Quick Tasks Completed
+
+| # | Description | Date | Commit | Directory |
+|---|-------------|------|--------|-----------|
+| 261213-1l3 | Language switcher (ru/en, Russian default) in the header | 2026-12-13 | 89a16ad9 | [261213-1l3-add-a-language-switcher-to-the-header-ne](./quick/261213-1l3-add-a-language-switcher-to-the-header-ne/) |
 
 ## Deferred Items
 
