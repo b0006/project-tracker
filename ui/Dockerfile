@@ -2,8 +2,11 @@ FROM node:22-slim
 
 WORKDIR /app
 
-COPY package.json ./
-RUN npm install
+# Install against the committed lockfile, like CI and Dockerfile.prod. `npm install`
+# alone re-resolves the tree and hits an npm 10 arborist bug ("Cannot read properties
+# of null (reading 'edgesOut')") on this dependency set.
+COPY package.json package-lock.json ./
+RUN npm ci
 
 COPY tsconfig.json tsconfig.app.json tsconfig.node.json ./
 COPY vite.config.ts vitest.config.ts ./
