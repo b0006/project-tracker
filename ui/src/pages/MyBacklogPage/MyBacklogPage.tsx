@@ -20,6 +20,7 @@ import {
 } from '@/widgets/TicketFilterBar'
 import { TicketList } from '@/widgets/TicketList'
 import { CreateTicketModal } from '@/features/CreateTicket'
+import { useLanguageContext } from '@/shared/lib/language'
 
 const { Title } = Typography
 
@@ -55,6 +56,7 @@ function serializeSort(field: SortField | undefined, order: SortOrder | undefine
 export const MyBacklogPage = () => {
   const [params, setParams] = useSearchParams()
   const [createOpen, setCreateOpen] = useState(false)
+  const { t, language } = useLanguageContext()
 
   const filters: Filters = useMemo(() => ({
     q: params.get('q') || undefined,
@@ -125,10 +127,10 @@ export const MyBacklogPage = () => {
           marginBottom: 16,
         }}
       >
-        <Title level={3} style={{ margin: 0 }}>My Backlog</Title>
+        <Title level={3} style={{ margin: 0 }}>{t('nav.myBacklog')}</Title>
         <Space>
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
-            New ticket
+            {t('board.newTicket')}
           </Button>
         </Space>
       </div>
@@ -165,7 +167,7 @@ export const MyBacklogPage = () => {
           sortOrder={sort.order}
           onSortChange={changeSort}
           // Nothing is claimed about a result that hasn't arrived, or that failed to refresh.
-          emptyText={currentData && !error ? cycleListEmptyText(filters.cycle) : ' '}
+          emptyText={currentData && !error ? cycleListEmptyText(filters.cycle, language) : ' '}
         />
       )}
 

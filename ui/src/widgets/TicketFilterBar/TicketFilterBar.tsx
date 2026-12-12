@@ -12,6 +12,7 @@ import {
   type TicketType,
 } from '@/entities/Ticket'
 import { useUsersById } from '@/shared/lib/tickets/useUsersById'
+import { useLanguageContext } from '@/shared/lib/language'
 import { cycleSegmentValue, cycleTagLabel, type CycleOption } from './cycleFilter'
 
 export interface Filters {
@@ -48,6 +49,7 @@ export const TicketFilterBar = ({
   compact,
   showCycle = true,
 }: Props) => {
+  const { t, language } = useLanguageContext()
   const { users } = useUsersById()
   const labels = useCycleLabels()
   const set = <K extends keyof Filters>(k: K, v: Filters[K] | undefined) => {
@@ -61,24 +63,24 @@ export const TicketFilterBar = ({
     <Space wrap size={8} style={{ marginBottom: compact ? 0 : 16 }}>
       {showCycle && (
         <Segmented<CycleOption | ''>
-          aria-label="Cycle"
+          aria-label={t('list.filter.cycle')}
           value={cycleSegmentValue(value.cycle)}
           options={[
-            { label: 'All', value: 'all' },
-            { label: 'This week', value: 'current', tooltip: tooltipOf(labels.current) },
-            { label: 'Next week', value: 'next', tooltip: tooltipOf(labels.next) },
+            { label: t('list.filter.all'), value: 'all' },
+            { label: t('list.filter.thisWeek'), value: 'current', tooltip: tooltipOf(labels.current) },
+            { label: t('list.filter.nextWeek'), value: 'next', tooltip: tooltipOf(labels.next) },
           ]}
           onChange={(v) => set('cycle', v === 'all' || v === '' ? undefined : v)}
         />
       )}
-      {showCycle && cycleTagLabel(value.cycle) && (
+      {showCycle && cycleTagLabel(value.cycle, language) && (
         <Tag key={value.cycle} closable onClose={() => set('cycle', undefined)}>
-          {cycleTagLabel(value.cycle)}
+          {cycleTagLabel(value.cycle, language)}
         </Tag>
       )}
       <Input
         allowClear
-        placeholder="Search title/body…"
+        placeholder={t('list.filter.search')}
         prefix={<SearchOutlined />}
         value={value.q ?? ''}
         onChange={(e) => set('q', e.target.value || undefined)}
@@ -86,7 +88,7 @@ export const TicketFilterBar = ({
       />
       <Select
         allowClear
-        placeholder="Area"
+        placeholder={t('list.filter.area')}
         value={value.area}
         onChange={(v) => set('area', (v as TicketArea) || undefined)}
         options={AREAS.map((a) => ({ label: a, value: a }))}
@@ -95,7 +97,7 @@ export const TicketFilterBar = ({
       {allowStatus && (
         <Select
           allowClear
-          placeholder="Status"
+          placeholder={t('list.filter.status')}
           value={value.status}
           onChange={(v) => set('status', (v as TicketStatus) || undefined)}
           options={STATUSES.map((s) => ({ label: s, value: s }))}
@@ -104,7 +106,7 @@ export const TicketFilterBar = ({
       )}
       <Select
         allowClear
-        placeholder="Priority"
+        placeholder={t('list.filter.priority')}
         value={value.priority}
         onChange={(v) => set('priority', (v as TicketPriority) || undefined)}
         options={PRIORITIES.map((p) => ({ label: p, value: p }))}
@@ -112,17 +114,17 @@ export const TicketFilterBar = ({
       />
       <Select
         allowClear
-        placeholder="Type"
+        placeholder={t('list.filter.type')}
         value={value.type}
         onChange={(v) => set('type', (v as TicketType) || undefined)}
-        options={TYPES.map((t) => ({ label: t, value: t }))}
+        options={TYPES.map((type) => ({ label: type, value: type }))}
         style={{ width: 140 }}
       />
       <Select
         allowClear
         showSearch
         optionFilterProp="label"
-        placeholder="Assignee"
+        placeholder={t('list.filter.assignee')}
         value={value.assignee_id}
         onChange={(v) => set('assignee_id', (v as number) || undefined)}
         options={users.map((u) => ({ label: u.name, value: u.id }))}
@@ -133,7 +135,7 @@ export const TicketFilterBar = ({
           allowClear
           showSearch
           optionFilterProp="label"
-          placeholder="Label"
+          placeholder={t('list.filter.label')}
           value={value.label}
           onChange={(v) => set('label', (v as string) || undefined)}
           options={labelOptions.map((l) => ({ label: l, value: l }))}

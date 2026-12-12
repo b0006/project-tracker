@@ -1,3 +1,7 @@
+import { useLanguageContext } from '@/shared/lib/language'
 import { TicketListView } from '@/widgets/TicketListView'
 
-export const ActivePage = () => <TicketListView title="Active" view="active" />
+export const ActivePage = () => {
+  const { t } = useLanguageContext()
+  return <TicketListView title={t('nav.active')} view="active" />
+}

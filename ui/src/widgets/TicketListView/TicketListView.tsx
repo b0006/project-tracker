@@ -20,6 +20,7 @@ import {
 } from '@/widgets/TicketFilterBar'
 import { TicketList } from '@/widgets/TicketList'
 import { CreateTicketModal } from '@/features/CreateTicket'
+import { useLanguageContext } from '@/shared/lib/language'
 
 const { Title } = Typography
 
@@ -62,6 +63,7 @@ interface Props {
 export const TicketListView = ({ title, view, allowStatusFilter = true }: Props) => {
   const [params, setParams] = useSearchParams()
   const [createOpen, setCreateOpen] = useState(false)
+  const { t, language } = useLanguageContext()
 
   const filters: Filters = useMemo(() => ({
     q: params.get('q') || undefined,
@@ -141,7 +143,7 @@ export const TicketListView = ({ title, view, allowStatusFilter = true }: Props)
         <Title level={3} style={{ margin: 0 }}>{title}</Title>
         <Space>
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
-            New ticket
+            {t('board.newTicket')}
           </Button>
         </Space>
       </div>
@@ -179,7 +181,7 @@ export const TicketListView = ({ title, view, allowStatusFilter = true }: Props)
           sortOrder={sort.order}
           onSortChange={changeSort}
           // Nothing is claimed about a result that hasn't arrived, or that failed to refresh.
-          emptyText={currentData && !error ? cycleListEmptyText(filters.cycle) : ' '}
+          emptyText={currentData && !error ? cycleListEmptyText(filters.cycle, language) : ' '}
         />
       )}
 

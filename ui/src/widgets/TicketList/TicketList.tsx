@@ -6,6 +6,9 @@ import { Link } from 'react-router-dom'
 import { PrBadge } from '@/entities/GitHub'
 import { TicketBadges, TicketKey, formatTicketKey, type Ticket } from '@/entities/Ticket'
 import { getRouteTicket } from '@/shared/const/router'
+import type { Language } from '@/shared/const/languages'
+import { translate } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 import { PRIORITY_COLOR, STATUS_COLOR, TYPE_COLOR } from '@/shared/lib/tickets/display'
 import { useUsersById } from '@/shared/lib/tickets/useUsersById'
 import { BulkActions } from '@/widgets/BulkActions'
@@ -14,8 +17,8 @@ import { BulkActions } from '@/widgets/BulkActions'
 type LabelledCheckbox = Partial<Omit<CheckboxProps, 'checked' | 'defaultChecked'>> & { 'aria-label'?: string }
 
 // Each row checkbox names its ticket; the header keeps AntD's "Select all" (G-02-18).
-const selectCheckbox = (t: Ticket): LabelledCheckbox => ({
-  'aria-label': `Select ${t.key || formatTicketKey(t.id)}`,
+const selectCheckbox = (language: Language) => (t: Ticket): LabelledCheckbox => ({
+  'aria-label': translate(language, 'list.selectTicket', { key: t.key || formatTicketKey(t.id) }),
 })
 
 const { Text } = Typography
@@ -58,6 +61,7 @@ export const TicketList = ({
   onSortChange,
   emptyText,
 }: Props) => {
+  const { t, language } = useLanguageContext()
   const { nameOf } = useUsersById()
   const [selectedIds, setSelectedIds] = useState<number[]>([])
 
@@ -67,28 +71,28 @@ export const TicketList = ({
       sortField === field && sortOrder ? sortOrder : null
     return [
       {
-        title: 'Key',
+        title: t('list.col.key'),
         dataIndex: 'id',  // still sorts by id: UL-9 before UL-10
         width: 96,
         sorter: true,
         sortOrder: orderFor('id'),
-        render: (id: number, t) => <TicketKey id={id} ticketKey={t.key} />,
+        render: (id: number, ticket) => <TicketKey id={id} ticketKey={ticket.key} />,
       },
       {
-        title: 'Title',
+        title: t('list.col.title'),
         dataIndex: 'title',
         sorter: true,
         sortOrder: orderFor('title'),
-        render: (title, t) => (
+        render: (title, ticket) => (
           <Space size={8} wrap>
-            <Link to={getRouteTicket(t.key || t.id)}>{title}</Link>
-            <TicketBadges ticket={t} />
-            <PrBadge pr={t.pr} />
+            <Link to={getRouteTicket(ticket.key || ticket.id)}>{title}</Link>
+            <TicketBadges ticket={ticket} />
+            <PrBadge pr={ticket.pr} />
           </Space>
         ),
       },
       {
-        title: 'Area',
+        title: t('list.col.area'),
         dataIndex: 'area',
         width: 110,
         sorter: true,
@@ -96,7 +100,7 @@ export const TicketList = ({
         render: (a) => <Tag>{a}</Tag>,
       },
       {
-        title: 'Type',
+        title: t('list.col.type'),
         dataIndex: 'type',
         width: 110,
         sorter: true,
@@ -104,7 +108,7 @@ export const TicketList = ({
         render: (x) => <Tag color={TYPE_COLOR[x as keyof typeof TYPE_COLOR]}>{x}</Tag>,
       },
       {
-        title: 'Status',
+        title: t('list.col.status'),
         dataIndex: 'status',
         width: 130,
         sorter: true,
@@ -112,7 +116,7 @@ export const TicketList = ({
         render: (x) => <Tag color={STATUS_COLOR[x as keyof typeof STATUS_COLOR]}>{x}</Tag>,
       },
       {
-        title: 'Priority',
+        title: t('list.col.priority'),
         dataIndex: 'priority',
         width: 110,
         sorter: true,
@@ -120,7 +124,7 @@ export const TicketList = ({
         render: (x) => <Tag color={PRIORITY_COLOR[x as keyof typeof PRIORITY_COLOR]}>{x}</Tag>,
       },
       {
-        title: 'Assignees',
+        title: t('list.col.assignees'),
         dataIndex: 'assignees',
         width: 200,
         render: (ids: number[]) => (
@@ -130,7 +134,7 @@ export const TicketList = ({
         ),
       },
       {
-        title: 'Labels',
+        title: t('list.col.labels'),
         dataIndex: 'labels',
         render: (labels: string[]) =>
           labels.length === 0 ? <Text type="secondary">—</Text> : (
@@ -138,7 +142,7 @@ export const TicketList = ({
           ),
       },
       {
-        title: 'Updated',
+        title: t('list.col.updated'),
         dataIndex: 'updated_at',
         width: 150,
         sorter: true,
@@ -146,7 +150,7 @@ export const TicketList = ({
         render: (d: string) => <Text type="secondary">{new Date(d).toLocaleString()}</Text>,
       },
     ]
-  }, [nameOf, sortField, sortOrder])
+  }, [nameOf, sortField, sortOrder, t])
 
   const scrollX =
     SELECTION_WIDTH +
@@ -161,7 +165,7 @@ export const TicketList = ({
   const rowSelection: TableProps<Ticket>['rowSelection'] = {
     selectedRowKeys: visibleSelected,
     onChange: (keys) => setSelectedIds(keys as number[]),
-    getCheckboxProps: selectCheckbox,
+    getCheckboxProps: selectCheckbox(language),
   }
 
   // AntD fires onChange on pagination / filter / sort. We only dispatch

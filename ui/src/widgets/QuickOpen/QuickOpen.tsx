@@ -13,12 +13,12 @@ import {
 import { CreateTicketModal } from '@/features/CreateTicket'
 import { getErrorCode } from '@/shared/api'
 import { getRouteTicket } from '@/shared/const/router'
+import { useLanguageContext } from '@/shared/lib/language'
 
 const { Text } = Typography
 
 const SEARCH_LIMIT = 8
 const DEBOUNCE_MS = 250
-const SEARCH_FAILED = "Couldn't search. Check your connection and try again."
 
 // AutoComplete reports a picked row through onChange as well as onSelect. Row values carry this
 // prefix so onChange can tell a pick from typing and leave the query alone.
@@ -97,7 +97,7 @@ const TicketRow = ({ id, ticketKey, title, hint, snippet }: RowProps) => {
 
 const statusRow = (label: ReactNode): Option => ({ value: STATUS_ROW, disabled: true, label })
 
-const hitOption = (h: SearchHit): Option => ({
+const hitOption = (h: SearchHit, commentPrefix: string): Option => ({
   value: ticketRow(h.ticket_key),
   title: `${h.ticket_key} ${h.title}`,
   label: (
@@ -108,7 +108,7 @@ const hitOption = (h: SearchHit): Option => ({
       snippet={
         h.kind === 'comment' || h.snippet ? (
           <>
-            {h.kind === 'comment' && 'comment · '}
+            {h.kind === 'comment' && commentPrefix}
             {renderSnippet(h.snippet)}
           </>
         ) : undefined
@@ -124,6 +124,7 @@ interface SearchProps {
 }
 
 const QuickOpenSearch = ({ onOpenTicket, onCreate, onClose }: SearchProps) => {
+  const { t } = useLanguageContext()
   const [query, setQuery] = useState('')
   const text = query.trim()
   const ref = parseTicketRef(text)
@@ -138,10 +139,10 @@ const QuickOpenSearch = ({ onOpenTicket, onCreate, onClose }: SearchProps) => {
 
   const newQueryRow: Option = {
     value: NEW_QUERY_ROW,
-    title: `New ticket “${text}”`,
+    title: t('quickOpen.newTicketWith', { text }),
     label: (
       <span style={ellipsis}>
-        <PlusOutlined /> {`New ticket “${text}”`}
+        <PlusOutlined /> {t('quickOpen.newTicketWith', { text })}
       </span>
     ),
   }
@@ -154,18 +155,31 @@ const QuickOpenSearch = ({ onOpenTicket, onCreate, onClose }: SearchProps) => {
   let options: (Option | OptionGroup)[]
   if (!text) {
     // Cmd+K, Enter still creates a ticket (UI-SPEC U3).
-    options = [{ value: NEW_ROW, label: <span><PlusOutlined /> New ticket</span> }]
+    options = [{ value: NEW_ROW, label: <span><PlusOutlined /> {t('board.newTicket')}</span> }]
   } else if (ref !== null) {
     const key = formatTicketKey(ref)
-    const t = ticket.currentData
-    if (t) {
+    const found = ticket.currentData
+    if (found) {
       options = [{
-        value: ticketRow(t.key),
-        title: `${t.key} ${t.title}`,
-        label: <TicketRow id={t.id} ticketKey={t.key} title={t.title} hint="Open ticket" />,
+        value: ticketRow(found.key),
+        title: `${found.key} ${found.title}`,
+        label: (
+          <TicketRow
+            id={found.id}
+            ticketKey={found.key}
+            title={found.title}
+            hint={t('quickOpen.openTicket')}
+          />
+        ),
       }]
     } else if (ticket.isError) {
-      options = [statusRow(isNotFound(ticket.error) ? `${key} doesn't exist.` : SEARCH_FAILED)]
+      options = [
+        statusRow(
+          isNotFound(ticket.error)
+            ? t('quickOpen.notExist', { key })
+            : t('quickOpen.searchFailed'),
+        ),
+      ]
     } else {
       // Loading: no rows, so notFoundContent shows the Spin. The option list re-picks its active
       // row only when the row count changes, so a placeholder row here would leave the loaded
@@ -177,21 +191,36 @@ const QuickOpenSearch = ({ onOpenTicket, onCreate, onClose }: SearchProps) => {
   } else if (searchPending) {
     options = [statusRow(<Spin size="small" />), newQueryRow]
   } else if (search.isError || !search.currentData) {
-    options = [statusRow(SEARCH_FAILED), newQueryRow]
+    options = [statusRow(t('quickOpen.searchFailed')), newQueryRow]
   } else {
     // One row per ticket, keeping the first hit (the server puts an exact key hit first).
     const seen = new Set<number>()
     const tickets: Option[] = []
     const comments: Option[] = []
+    const commentPrefix = t('quickOpen.commentPrefix')
     for (const h of search.currentData.items) {
       if (seen.has(h.ticket_id)) continue
       seen.add(h.ticket_id)
-      ;(h.kind === 'comment' ? comments : tickets).push(hitOption(h))
+      ;(h.kind === 'comment' ? comments : tickets).push(hitOption(h, commentPrefix))
     }
     options = []
-    if (tickets.length === 0 && comments.length === 0) options.push(statusRow(`No tickets match “${text}”.`))
-    if (tickets.length > 0) options.push({ label: 'Tickets', title: 'Tickets', options: tickets })
-    if (comments.length > 0) options.push({ label: 'Comments', title: 'Comments', options: comments })
+    if (tickets.length === 0 && comments.length === 0) {
+      options.push(statusRow(t('quickOpen.noMatch', { text })))
+    }
+    if (tickets.length > 0) {
+      options.push({
+        label: t('quickOpen.groupTickets'),
+        title: t('quickOpen.groupTickets'),
+        options: tickets,
+      })
+    }
+    if (comments.length > 0) {
+      options.push({
+        label: t('quickOpen.groupComments'),
+        title: t('quickOpen.groupComments'),
+        options: comments,
+      })
+    }
     options.push(newQueryRow)
   }
 
@@ -239,8 +268,8 @@ const QuickOpenSearch = ({ onOpenTicket, onCreate, onClose }: SearchProps) => {
           size="large"
           autoFocus
           prefix={<SearchOutlined />}
-          aria-label="Search tickets or jump to a key"
-          placeholder="Type UL-42 or search tickets…"
+          aria-label={t('quickOpen.searchAria')}
+          placeholder={t('quickOpen.placeholder')}
         />
       </AutoComplete>
     </div>

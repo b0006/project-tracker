@@ -1,5 +1,6 @@
 import { Alert, Button } from 'antd'
 import { errorMessage, getErrorCode } from '@/shared/api'
+import { useLanguageContext } from '@/shared/lib/language'
 
 interface Props {
   error: unknown
@@ -31,15 +32,16 @@ const isInvalidRequest = (error: unknown) => {
  * - only a network error or a server error gets **Reload tickets**.
  */
 export const TicketLoadAlert = ({ error, onShowAll, onClearAll, onReload, stale = false }: Props) => {
+  const { t } = useLanguageContext()
   const code = getErrorCode(error)
   if (code === 'invalid_cycle_key') {
     return (
       <Alert
         type="warning"
         showIcon
-        title="That cycle filter isn't valid."
+        title={t('list.alert.invalidCycle')}
         description={errorMessage(code)}
-        action={<Button onClick={onShowAll}>Show all tickets</Button>}
+        action={<Button onClick={onShowAll}>{t('list.alert.showAll')}</Button>}
         style={{ marginBottom: 16 }}
       />
     )
@@ -49,9 +51,9 @@ export const TicketLoadAlert = ({ error, onShowAll, onClearAll, onReload, stale 
       <Alert
         type="warning"
         showIcon
-        title="This filter isn't valid."
-        description="Part of the page address isn't a value the filters accept."
-        action={<Button onClick={onClearAll}>Show all tickets</Button>}
+        title={t('list.alert.invalidFilter')}
+        description={t('list.alert.invalidFilterDesc')}
+        action={<Button onClick={onClearAll}>{t('list.alert.showAll')}</Button>}
         style={{ marginBottom: 16 }}
       />
     )
@@ -60,13 +62,9 @@ export const TicketLoadAlert = ({ error, onShowAll, onClearAll, onReload, stale 
     <Alert
       type={stale ? 'warning' : 'error'}
       showIcon
-      title={stale ? "Couldn't refresh the tickets." : "Couldn't load tickets."}
-      description={
-        stale
-          ? 'What you see may be out of date. Check your connection and try again.'
-          : 'Check your connection and try again.'
-      }
-      action={<Button onClick={onReload}>Reload tickets</Button>}
+      title={stale ? t('list.alert.refreshFailed') : t('list.alert.loadFailed')}
+      description={stale ? t('list.alert.staleDesc') : t('list.alert.retryDesc')}
+      action={<Button onClick={onReload}>{t('list.alert.reload')}</Button>}
       style={{ marginBottom: 16 }}
     />
   )
