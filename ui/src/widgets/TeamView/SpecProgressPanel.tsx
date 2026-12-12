@@ -6,6 +6,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { progressFill, useSpecProgressQuery, type SpecProgressRow } from '@/entities/Team'
 import { selectIsLead } from '@/entities/User'
 import { getRouteBoard, getRouteDoc, getRouteNewDoc } from '@/shared/const/router'
+import { useLanguageContext } from '@/shared/lib/language'
 
 const { Text } = Typography
 
@@ -19,6 +20,7 @@ const boardForLabel = (label: string) => `${getRouteBoard()}?label=${encodeURICo
  */
 const SpecArchitecture = ({ row }: { row: SpecProgressRow }) => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   const isLead = useSelector(selectIsLead)
   const screens = Grid.useBreakpoint()
   const navigate = useNavigate()
@@ -36,18 +38,18 @@ const SpecArchitecture = ({ row }: { row: SpecProgressRow }) => {
     return (
       <Link
         to={getRouteDoc(doc.path)}
-        aria-label={`Architecture for ${row.label}: ${doc.title}`}
+        aria-label={t('team.architectureAria', { label: row.label, title: doc.title })}
         title={doc.title}
         style={{ fontSize: token.fontSizeSM, flexShrink: 0 }}
       >
-        Architecture →
+        {t('team.architectureLink')}
       </Link>
     )
   }
   return (
     <Flex align="center" gap={4} style={{ flexShrink: 0 }}>
       <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-        No architecture page yet
+        {t('team.noArchitecture')}
       </Text>
       {isLead && (
         <Button
@@ -57,9 +59,9 @@ const SpecArchitecture = ({ row }: { row: SpecProgressRow }) => {
           icon={<PlusOutlined aria-hidden />}
           href={newDoc}
           onClick={inApp}
-          aria-label={`Create an architecture page for ${row.label}`}
+          aria-label={t('team.createArchitectureAria', { label: row.label })}
         >
-          Create one
+          {t('team.createOne')}
         </Button>
       )}
     </Flex>
@@ -68,9 +70,14 @@ const SpecArchitecture = ({ row }: { row: SpecProgressRow }) => {
 
 const SpecRow = ({ row, first }: { row: SpecProgressRow; first: boolean }) => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   const closed = row.total > 0 && row.closed >= row.total
   const countText =
-    row.total === 0 ? 'No tickets yet' : closed ? 'All closed' : `${row.closed} / ${row.total} closed`
+    row.total === 0
+      ? t('team.noTicketsYet')
+      : closed
+        ? t('team.allClosed')
+        : t('team.closedOfTotal', { closed: row.closed, total: row.total })
   return (
     <Flex
       align="center"
@@ -90,9 +97,9 @@ const SpecRow = ({ row, first }: { row: SpecProgressRow; first: boolean }) => {
         {...progressFill(row.closed, row.total)}
         showInfo={false}
         strokeColor={token.colorSuccess}
-        aria-label={`${row.label}: ${row.closed} of ${row.total} closed`}
+        aria-label={t('team.specAria', { label: row.label, closed: row.closed, total: row.total })}
         // AntD sets aria-valuenow to the fill percent; say the count instead (UI2-WR-05).
-        aria-valuetext={`${row.closed} of ${row.total} closed`}
+        aria-valuetext={t('team.closedOf', { closed: row.closed, total: row.total })}
         style={{ flex: '1 1 80px', minWidth: 80, margin: 0 }}
       />
       <Text type="secondary" style={{ fontSize: token.fontSizeSM, flexShrink: 0 }}>
@@ -111,6 +118,7 @@ const SpecRow = ({ row, first }: { row: SpecProgressRow; first: boolean }) => {
  * page link (D-15) or, without one, a lead's Create one. The panel owns its query, so it loads and fails on its own: a spec failure never hides the people.
  */
 export const SpecProgressPanel = () => {
+  const { t } = useLanguageContext()
   // Fresh on focus and reconnect, like the team status (Interaction Contract 4).
   const { data, isError, refetch } = useSpecProgressQuery(undefined, {
     refetchOnFocus: true,
@@ -125,9 +133,9 @@ export const SpecProgressPanel = () => {
       <Alert
         type="error"
         showIcon
-        title="Couldn't load spec progress."
-        description="Check your connection and try again."
-        action={<Button onClick={() => void refetch()}>Reload specs</Button>}
+        title={t('team.specsLoadError')}
+        description={t('team.checkConnection')}
+        action={<Button onClick={() => void refetch()}>{t('team.reloadSpecs')}</Button>}
       />
     )
   } else if (!data) {
@@ -136,7 +144,7 @@ export const SpecProgressPanel = () => {
     body = (
       <Empty
         image={Empty.PRESENTED_IMAGE_SIMPLE}
-        description="No spec labels yet. Add a label like spec:login to tickets or a doc page to follow a spec here."
+        description={t('team.noSpecs')}
       />
     )
   } else {
@@ -149,5 +157,5 @@ export const SpecProgressPanel = () => {
     )
   }
 
-  return <Card title="Specs">{body}</Card>
+  return <Card title={t('team.specs')}>{body}</Card>
 }

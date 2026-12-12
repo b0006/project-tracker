@@ -1,19 +1,14 @@
 import { Card, Empty, Flex, Typography, theme } from 'antd'
 import { PrRow, type TeamPr } from '@/entities/GitHub'
+import { daysWord } from '@/entities/Team'
 import { TicketKeyLinks } from '@/entities/Ticket'
-import { plural } from '@/shared/lib/plural'
+import { useLanguageContext } from '@/shared/lib/language'
 
 const { Text } = Typography
 
 interface Props {
   /** `prs_waiting_review` from the team status, oldest first; rendered in that order. */
   items: TeamPr[]
-}
-
-/** `Waiting since today` / `Waiting 1 day` / `Waiting 3 days`, from the server's whole team days. */
-const waitingAge = (days: number | null | undefined) => {
-  if (days == null) return null
-  return days <= 0 ? 'Waiting since today' : `Waiting ${plural(days, 'day')}`
 }
 
 /**
@@ -24,19 +19,24 @@ const waitingAge = (days: number | null | undefined) => {
  */
 export const WaitingForReviewPanel = ({ items }: Props) => {
   const { token } = theme.useToken()
+  const { t, language } = useLanguageContext()
   const small = { fontSize: token.fontSizeSM }
+  /** `Waiting since today` / `Waiting 1 day` / `Waiting 3 days`, from the server's team days. */
+  const waitingAge = (days: number | null | undefined) => {
+    if (days == null) return null
+    return days <= 0
+      ? t('team.waitingToday')
+      : t('team.waitingDays', { days: daysWord(days, language) })
+  }
 
   return (
-    <Card title="Waiting for review">
+    <Card title={t('team.waitingForReview')}>
       <Flex vertical gap={8}>
         <Text type="secondary" style={small}>
-          Ready pull requests that nobody has approved yet. Oldest first.
+          {t('team.waitingSubtitle')}
         </Text>
         {items.length === 0 ? (
-          <Empty
-            image={Empty.PRESENTED_IMAGE_SIMPLE}
-            description="No pull requests are waiting for review."
-          />
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('team.noWaitingPrs')} />
         ) : (
           <Flex vertical>
             {items.map((pr, i) => {

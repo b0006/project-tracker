@@ -21,7 +21,8 @@ export { useTeamStatusQuery, useSpecProgressQuery, useGetMyWorkQuery } from '@/s
 export { StuckTag } from './ui/StuckTag'
 export { DailyBlockerTag } from './ui/DailyBlockerTag'
 export { StuckReasonTags } from './ui/StuckReasonTags'
-export { showsAgeReason, blockerDayLabel } from './lib/stuckReasons'
+export { showsAgeReason, blockerDayLabel, relativeDay } from './lib/stuckReasons'
+export { daysWord, ticketsWord } from './lib/words'
 export { CycleProgressCard } from './ui/CycleProgressCard'
 // Moved to shared/lib (it has no Team knowledge); re-exported for the Team page panels.
 export { progressFill } from '@/shared/lib/progressFill'

@@ -6,6 +6,7 @@ import { StuckReasonTags, type TeamDaily, type TeamPerson, type TeamTicket } fro
 import { TicketKeyLinks } from '@/entities/Ticket'
 import { LimitOverrideTag, OverWipTag } from '@/entities/Wip'
 import { formatTeamDay } from '@/shared/lib/formatTeamDay'
+import { useLanguageContext } from '@/shared/lib/language'
 import { UserAvatar } from '@/shared/ui/UserAvatar'
 import { TeamTicketRow } from './TeamTicketRow'
 
@@ -38,16 +39,22 @@ const ELLIPSIS: CSSProperties = {
 }
 
 /** `Active today`, `Active yesterday`, `Last active Tue, Nov 3` or `No activity yet` (U13, U17). */
-const activityLine = (lastActiveOn: string | null, today: string) => {
-  if (!lastActiveOn) return 'No activity yet'
+const activityLine = (
+  lastActiveOn: string | null,
+  today: string,
+  t: ReturnType<typeof useLanguageContext>['t'],
+) => {
+  if (!lastActiveOn) return t('team.noActivity')
   const day = formatTeamDay(lastActiveOn, today)
-  return day === 'today' || day === 'yesterday' ? `Active ${day}` : `Last active ${day}`
+  if (day === 'today') return t('team.activeToday')
+  if (day === 'yesterday') return t('team.activeYesterday')
+  return t('team.lastActive', { day })
 }
 
 const GROUPS = [
-  { field: 'current', label: 'In progress' },
-  { field: 'in_review', label: 'In review' },
-  { field: 'blocked', label: 'Blocked' },
+  { field: 'current', label: 'team.inProgress' },
+  { field: 'in_review', label: 'team.inReview' },
+  { field: 'blocked', label: 'team.blocked' },
 ] as const
 
 /**
@@ -79,6 +86,7 @@ export const PersonCard = ({
   teamDaily,
 }: Props) => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   const label: CSSProperties = { fontSize: token.fontSizeSM }
   const openPrs = person.open_prs ?? []
 
@@ -97,10 +105,10 @@ export const PersonCard = ({
                   <Text strong title={person.name} style={ELLIPSIS}>
                     {person.name}
                   </Text>
-                  {isMe && <Tag style={{ marginInlineEnd: 0 }}>You</Tag>}
+                  {isMe && <Tag style={{ marginInlineEnd: 0 }}>{t('team.you')}</Tag>}
                   {person.free && (
                     <Tag color="lime" variant="outlined" style={{ marginInlineEnd: 0 }}>
-                      Free
+                      {t('team.free')}
                     </Tag>
                   )}
                   {person.wip?.over && <OverWipTag count={person.wip.count} limit={person.wip.limit} />}
@@ -114,7 +122,7 @@ export const PersonCard = ({
               </Flex>
             </Flex>
             <Text type="secondary" style={label}>
-              {activityLine(person.last_active_on, today)}
+              {activityLine(person.last_active_on, today, t)}
             </Text>
           </Flex>
           {teamDaily && person.daily && (
@@ -128,21 +136,21 @@ export const PersonCard = ({
           )}
         </Flex>
 
-        {GROUPS.map(({ field, label: groupLabel }) => {
+        {GROUPS.map(({ field, label: groupKey }) => {
           const tickets = person[field]
           if (tickets.length === 0) return null
           return (
             <Flex key={field} vertical gap={8}>
               <Text type="secondary" style={label}>
-                {groupLabel}
+                {t(groupKey)}
               </Text>
               <Flex vertical>
-                {tickets.map((t, i) => (
+                {tickets.map((ticket, i) => (
                   <TeamTicketRow
-                    key={t.id}
-                    ticket={t}
+                    key={ticket.id}
+                    ticket={ticket}
                     first={i === 0}
-                    trailing={<StuckReasonTags ticket={t} today={today} />}
+                    trailing={<StuckReasonTags ticket={ticket} today={today} />}
                   />
                 ))}
               </Flex>
@@ -153,7 +161,7 @@ export const PersonCard = ({
         {openPrs.length > 0 && (
           <Flex vertical gap={8}>
             <Text type="secondary" style={label}>
-              Open PRs
+              {t('team.openPrs')}
             </Text>
             <Flex vertical>
               {openPrs.map((pr, i) => (
@@ -181,7 +189,7 @@ export const PersonCard = ({
           (person.suggested_next ? (
             <Flex vertical gap={8}>
               <Text type="secondary" style={label}>
-                Suggested next:
+                {t('team.suggestedNext')}
               </Text>
               <TeamTicketRow
                 ticket={person.suggested_next}
@@ -195,7 +203,7 @@ export const PersonCard = ({
               />
             </Flex>
           ) : (
-            <Text type="secondary">Nothing unassigned in this cycle right now.</Text>
+            <Text type="secondary">{t('team.nothingUnassigned')}</Text>
           ))}
       </Flex>
     </Card>

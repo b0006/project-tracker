@@ -20,28 +20,36 @@ import {
 import { TakeButton } from '@/features/TakeTicket'
 import { WipLimitsControl } from '@/features/EditWipLimits'
 import { getRouteDaily } from '@/shared/const/router'
+import { useLanguageContext } from '@/shared/lib/language'
 
 const { Title, Text } = Typography
 
-const TitleRow = ({ status }: { status?: TeamStatus }) => (
-  <Flex align="baseline" gap={8} wrap>
-    <Title level={3} style={{ margin: 0 }}>
-      Team
-    </Title>
-    {status && (
-      <Text type="secondary">
-        {status.cycle.key} · {formatCycleRange(status.cycle.first_day, status.cycle.last_day)}
-      </Text>
-    )}
-    {/* The one daily count, team level (D-12, U29); `daily` is optional-chained so a server
-        before 5.4 renders no link. */}
-    {status?.daily && (
-      <Link to={getRouteDaily()}>
-        <CarryOutOutlined aria-hidden /> Daily: {status.daily.posted} of {status.daily.expected} posted
-      </Link>
-    )}
-  </Flex>
-)
+const TitleRow = ({ status }: { status?: TeamStatus }) => {
+  const { t } = useLanguageContext()
+  return (
+    <Flex align="baseline" gap={8} wrap>
+      <Title level={3} style={{ margin: 0 }}>
+        {t('team.title')}
+      </Title>
+      {status && (
+        <Text type="secondary">
+          {status.cycle.key} · {formatCycleRange(status.cycle.first_day, status.cycle.last_day)}
+        </Text>
+      )}
+      {/* The one daily count, team level (D-12, U29); `daily` is optional-chained so a server
+          before 5.4 renders no link. */}
+      {status?.daily && (
+        <Link to={getRouteDaily()}>
+          <CarryOutOutlined aria-hidden />{' '}
+          {t('team.dailyCount', {
+            posted: status.daily.posted,
+            expected: status.daily.expected,
+          })}
+        </Link>
+      )}
+    </Flex>
+  )
+}
 
 // UI-SPEC Interaction Contract 7: cards 2 per row at md–lg, 3 from xxl, one column on phones;
 // Stuck (with Waiting for review under it) and Specs side by side from lg, stacked below.
@@ -64,6 +72,7 @@ const SPECS_COL = { xs: 24, lg: 10 } as const
  */
 export const TeamPage = () => {
   const me = useSelector(selectUser)
+  const { t } = useLanguageContext()
   // `currentData` keeps the cards on screen during a refetch (after Take, on focus). Refetch on
   // focus and reconnect is how this page stays fresh without polling (Interaction Contract 4):
   // teammates mostly change tickets over MCP.
@@ -75,7 +84,9 @@ export const TeamPage = () => {
   })
   // Take assigns the caller, so only my own card gets the button (U12). A successful take
   // invalidates the 'team' tag; a conflict refetches before the warning shows.
-  const renderTake = (t: TeamTicket) => <TakeButton ticket={t} size="small" onConflict={refetch} />
+  const renderTake = (ticket: TeamTicket) => (
+    <TakeButton ticket={ticket} size="small" onConflict={refetch} />
+  )
   // The limit N marker (D-01c): the same GET /team/settings cache entry WipLimitsControl reads, so
   // RTK sends one request. Loading or failed settings mean no markers; the cards still render.
   const { data: settings } = useGetTeamSettingsQuery()
@@ -93,9 +104,9 @@ export const TeamPage = () => {
       <Alert
         type="error"
         showIcon
-        title="Couldn't load the team."
-        description="Check your connection and try again."
-        action={<Button onClick={() => void refetch()}>Reload team</Button>}
+        title={t('team.loadError')}
+        description={t('team.checkConnection')}
+        action={<Button onClick={() => void refetch()}>{t('team.reloadTeam')}</Button>}
       />
     )
     stuckPart = null
@@ -116,10 +127,10 @@ export const TeamPage = () => {
     )
     stuckPart = (
       <>
-        <Card title="Stuck">
+        <Card title={t('team.stuck')}>
           <Skeleton active paragraph={{ rows: 3 }} />
         </Card>
-        <Card title="Waiting for review">
+        <Card title={t('team.waitingForReview')}>
           <Skeleton active paragraph={{ rows: 2 }} />
         </Card>
       </>

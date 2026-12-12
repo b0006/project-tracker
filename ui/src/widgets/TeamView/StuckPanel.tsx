@@ -1,8 +1,8 @@
 import { Card, Empty, Flex, Tag, Tooltip, Typography, theme } from 'antd'
-import { blockerDayLabel, showsAgeReason, type StuckTicket } from '@/entities/Team'
+import { blockerDayLabel, daysWord, showsAgeReason, type StuckTicket } from '@/entities/Team'
 import type { TicketStatus } from '@/entities/Ticket'
 import { STATUS_COLOR } from '@/shared/lib/tickets/display'
-import { plural } from '@/shared/lib/plural'
+import { useLanguageContext } from '@/shared/lib/language'
 import { UserAvatar } from '@/shared/ui/UserAvatar'
 import { TeamTicketRow } from './TeamTicketRow'
 
@@ -18,7 +18,8 @@ interface Props {
 }
 
 const Assignees = ({ assignees }: Pick<StuckTicket, 'assignees'>) => {
-  if (assignees.length === 0) return <Text type="secondary">Unassigned</Text>
+  const { t } = useLanguageContext()
+  if (assignees.length === 0) return <Text type="secondary">{t('team.unassigned')}</Text>
   return (
     <Flex gap={4}>
       {assignees.map((a) => (
@@ -44,46 +45,47 @@ const Assignees = ({ assignees }: Pick<StuckTicket, 'assignees'>) => {
  */
 export const StuckPanel = ({ items, stuckAfterDays, today }: Props) => {
   const { token } = theme.useToken()
-  const n = plural(stuckAfterDays, 'day')
+  const { t, language } = useLanguageContext()
+  const n = daysWord(stuckAfterDays, language)
 
   return (
-    <Card title="Stuck">
+    <Card title={t('team.stuck')}>
       <Flex vertical gap={8}>
-        <Text type="secondary">
-          {`Tickets in progress, in review or blocked with no status change for ${n} or more, and open tickets named as a blocker in a daily since yesterday. Oldest first.`}
-        </Text>
+        <Text type="secondary">{t('team.stuckSubtitle', { days: n })}</Text>
         {items.length === 0 ? (
           <Empty
             image={Empty.PRESENTED_IMAGE_SIMPLE}
-            description={`Nothing is stuck. Every ticket in progress, in review or blocked changed status in the last ${n}, and no daily since yesterday names an open ticket as a blocker.`}
+            description={t('team.stuckEmpty', { days: n })}
           />
         ) : (
           <Flex vertical>
-            {items.map((t, i) => {
-              const blocker = t.daily_blocker ?? null
-              const when = blocker ? blockerDayLabel(blocker.day, today) : ''
+            {items.map((item, i) => {
+              const blocker = item.daily_blocker ?? null
+              const when = blocker ? blockerDayLabel(blocker.day, today, language) : ''
               return (
                 <TeamTicketRow
-                  key={t.id}
-                  ticket={t}
+                  key={item.id}
+                  ticket={item}
                   first={i === 0}
                   trailing={
                     <>
                       <Tag
-                        color={STATUS_COLOR[t.status as TicketStatus] ?? 'default'}
+                        color={STATUS_COLOR[item.status as TicketStatus] ?? 'default'}
                         style={{ marginInlineEnd: 0 }}
                       >
-                        {t.status}
+                        {item.status}
                       </Tag>
-                      <Assignees assignees={t.assignees} />
-                      {showsAgeReason(t) && (
+                      <Assignees assignees={item.assignees} />
+                      {showsAgeReason(item) && (
                         <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-                          {`No status change for ${plural(t.stuck_days, 'day')}`}
+                          {t('team.noStatusChange', {
+                            days: daysWord(item.stuck_days ?? 0, language),
+                          })}
                         </Text>
                       )}
                       {blocker && (
                         <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-                          {`Blocker in ${blocker.user_name}'s daily · ${when}`}
+                          {t('team.blockerInDaily', { name: blocker.user_name, when })}
                         </Text>
                       )}
                     </>
