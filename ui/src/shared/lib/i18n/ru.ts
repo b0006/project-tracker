@@ -1,0 +1,28 @@
+import { en } from './en'
+
+export const ru: Record<keyof typeof en, string> = {
+  'header.search': 'Поиск тикетов',
+  'header.settings': 'Настройки',
+  'header.logOut': 'Выйти',
+  'header.openNavigation': 'Открыть навигацию',
+  'header.accountMenu': 'Меню аккаунта: {name}',
+  'nav.label': 'Навигация',
+  'nav.close': 'Закрыть навигацию',
+  'nav.myWork': 'Моя работа',
+  'nav.team': 'Команда',
+  'nav.daily': 'Дейли',
+  'nav.meetings': 'Встречи',
+  'nav.report': 'Отчёт',
+  'nav.board': 'Доска',
+  'nav.cycles': 'Циклы',
+  'nav.active': 'Активные',
+  'nav.myBacklog': 'Мой бэклог',
+  'nav.backlog': 'Бэклог',
+  'nav.archive': 'Архив',
+  'nav.roadmap': 'Роадмап',
+  'nav.tz': 'ТЗ',
+  'nav.docs': 'Документы',
+  'nav.users': 'Пользователи',
+  'nav.github': 'GitHub',
+  'nav.settings': 'Настройки',
+}

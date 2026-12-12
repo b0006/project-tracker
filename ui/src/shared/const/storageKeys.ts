@@ -5,6 +5,7 @@
 export const STORAGE_KEYS = {
   // localStorage: UI preferences.
   theme: 'theme',
+  language: 'language',
   sidebarCollapsed: 'sidebarCollapsed',
   // sessionStorage: the address whose confirm-email banner was dismissed this session (U30).
   // Holds only the user's own address; no token, link or code.
