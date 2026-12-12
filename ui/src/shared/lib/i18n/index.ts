@@ -6,6 +6,8 @@ import { ru } from './ru'
 export { en } from './en'
 export type { TranslationKey } from './en'
 export { ru } from './ru'
+export { counted } from './plural'
+export type { CountForms } from './plural'
 
 const dictionaries: Record<Language, Record<TranslationKey, string>> = { ru, en }
 

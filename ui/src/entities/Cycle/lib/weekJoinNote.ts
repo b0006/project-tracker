@@ -1,3 +1,6 @@
+import type { Language } from '@/shared/const/languages'
+import { translate } from '@/shared/lib/i18n'
+
 interface Moved {
   /** The cycle key the server answered with after the move. */
   cycle_key?: string | null
@@ -18,6 +21,7 @@ export const weekJoinNote = (
   before: string | null | undefined,
   res: Moved,
   thisWeek: string | undefined,
+  language: Language = 'en',
 ): string | undefined => {
   const joined =
     status === 'IN_PROGRESS' &&
@@ -25,5 +29,5 @@ export const weekJoinNote = (
     res.cycle_key !== (before ?? null) &&
     (!thisWeek || res.cycle_key === thisWeek)
   if (!joined) return undefined
-  return res.added_mid_cycle ? 'Added to this week as mid-cycle work.' : 'Added to this week.'
+  return translate(language, res.added_mid_cycle ? 'cycle.addedMidCycle' : 'cycle.addedThisWeek')
 }

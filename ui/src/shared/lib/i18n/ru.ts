@@ -593,4 +593,31 @@ export const ru: Record<keyof typeof en, string> = {
   'team.noArchitecture': 'Страницы архитектуры пока нет',
   'team.createOne': 'Создать',
   'team.createArchitectureAria': 'Создать страницу архитектуры для {label}',
+
+  // --- Board page and the Kanban board ---
+  'board.title': 'Доска',
+  'board.newTicket': 'Новый тикет',
+  'board.columns': 'Колонки доски',
+  'board.emptyThisWeek': 'На этой неделе в цикле пока пусто.',
+  'board.planThisWeek': 'Спланировать эту неделю',
+  'board.emptyNextWeek': 'На следующую неделю пока ничего не запланировано.',
+  'board.planNextWeek': 'Спланировать следующую неделю',
+  'board.noOpenThisWeek': 'На этой неделе в цикле нет открытых тикетов.',
+  'board.noMatchThisWeek': 'На этой неделе в цикле нет открытых тикетов, подходящих под фильтры.',
+  'board.noOpenNextWeek': 'На следующей неделе в цикле нет открытых тикетов.',
+  'board.noMatchNextWeek': 'На следующей неделе в цикле нет открытых тикетов, подходящих под фильтры.',
+  'board.reviewLine': 'Очередь ревью: {count} из {limit}.',
+  'board.reviewOver': 'Очередь ревью превысила лимит ({count}/{limit}). Сначала ревью.',
+  'board.reviewFull': 'Очередь ревью заполнена ({count}/{limit}). Сначала ревью, потом новая работа.',
+  'board.reviewAria': 'На ревью: {count} из {limit}{state}.',
+  'board.reviewStateOver': ', сверх лимита',
+  'board.reviewStateFull': ', заполнена',
+  'board.teamWide': 'Счёт по всей команде. На этой доске {visible} с вашими фильтрами.',
+  'board.overWip': 'Over WIP: {names}.',
+  'board.inProgressAria': 'В работе: {visible}. {line}',
+  'board.saved': 'Сохранено.',
+
+  // The cycle membership sentence appended after a move (weekJoinNote).
+  'cycle.addedThisWeek': 'Добавлен на эту неделю.',
+  'cycle.addedMidCycle': 'Добавлен на эту неделю как внеплановый тикет.',
 }

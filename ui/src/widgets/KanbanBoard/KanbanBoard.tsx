@@ -29,13 +29,18 @@ import { useMeQuery } from '@/entities/User'
 import { toastWithWipWarnings, useGetWipQuery, wipWarningLines, type Wip } from '@/entities/Wip'
 import { errorMessage, getErrorCode } from '@/shared/api'
 import { getRouteTicket } from '@/shared/const/router'
+import type { Language } from '@/shared/const/languages'
+import { counted, translate } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 import { PRIORITY_COLOR, STATUS_COLOR, TYPE_COLOR } from '@/shared/lib/tickets/display'
-import { plural } from '@/shared/lib/plural'
 import { useThemeContext } from '@/shared/lib/theme'
 import { useUsersById } from '@/shared/lib/tickets/useUsersById'
 import { UserAvatar } from '@/shared/ui/UserAvatar'
 
 const { Text } = Typography
+
+// `4 tickets` in English, `4 тикета` in `ru` (the In progress counter's accessible name).
+const TICKET_FORMS = { one: 'ticket', ruOne: 'тикет', ruFew: 'тикета', ruMany: 'тикетов' }
 
 // The "current" view set is what we display on the Board. Finished tickets go to Archive.
 const COLUMNS: TicketStatus[] = ['TODO', 'IN_PROGRESS', 'IN_REVIEW', 'BLOCKED']
@@ -182,28 +187,36 @@ interface CounterState {
 // The In review state (D-03, D-05): the team-wide queue against its limit, never the filtered
 // card count. Full (exactly at the limit) and over read differently: warning text, then red plus
 // an icon. A board that shows fewer cards than the queue says why.
-function reviewState(review: Wip['review'], visible: number, token: GlobalToken): CounterState {
+function reviewState(
+  review: Wip['review'],
+  visible: number,
+  token: GlobalToken,
+  language: Language,
+): CounterState {
   const { count, limit } = review
-  let line = `Review queue: ${count} of ${limit}.`
+  let line = translate(language, 'board.reviewLine', { count, limit })
   let color = token.colorTextSecondary
   let state = ''
   if (review.over) {
-    line = `Review queue is over its limit (${count}/${limit}). Review first.`
+    line = translate(language, 'board.reviewOver', { count, limit })
     color = token.colorError
-    state = ', over the limit'
+    state = translate(language, 'board.reviewStateOver')
   } else if (review.full) {
-    line = `Review queue is full (${count}/${limit}). Review before starting new work.`
+    line = translate(language, 'board.reviewFull', { count, limit })
     color = token.colorWarningText
-    state = ', full'
+    state = translate(language, 'board.reviewStateFull')
   }
   const extra =
-    visible < count ? [`Team-wide count. This board shows ${visible} with your filters.`] : []
+    visible < count ? [translate(language, 'board.teamWide', { visible })] : []
   return {
     text: `${count} / ${limit}`,
     color,
     warn: review.over,
     lines: [line, ...extra],
-    label: [`In review: ${count} of ${limit}${state}.`, ...extra].join(' '),
+    label: [
+      translate(language, 'board.reviewAria', { count, limit, state }),
+      ...extra,
+    ].join(' '),
   }
 }
 
@@ -214,17 +227,20 @@ function progressState(
   visible: number,
   nameOf: ColumnCounterProps['nameOf'],
   token: GlobalToken,
+  language: Language,
 ): CounterState | null {
   const over = people.filter((p) => p.over)
   if (over.length === 0) return null
-  const names = over.map((p) => `${nameOf(p.user_id) ?? 'a teammate'} ${p.count}/${p.limit}`)
-  const line = `Over WIP: ${names.join(', ')}.`
+  const teammate = translate(language, 'wip.teammateFallback')
+  const names = over.map((p) => `${nameOf(p.user_id) ?? teammate} ${p.count}/${p.limit}`)
+  const line = translate(language, 'board.overWip', { names: names.join(', ') })
+  const visibleWord = counted(visible, language, TICKET_FORMS)
   return {
     text: String(visible),
     color: token.colorError,
     warn: true,
     lines: [line],
-    label: `In progress: ${plural(visible, 'ticket')}. ${line}`,
+    label: translate(language, 'board.inProgressAria', { visible: visibleWord, line }),
   }
 }
 
@@ -235,11 +251,12 @@ function progressState(
 // names render as React text only.
 function ColumnCounter({ status, visible, wip, nameOf }: ColumnCounterProps) {
   const { token } = theme.useToken()
+  const { language } = useLanguageContext()
   const state =
     wip && status === 'IN_REVIEW'
-      ? reviewState(wip.review, visible, token)
+      ? reviewState(wip.review, visible, token, language)
       : wip && status === 'IN_PROGRESS'
-        ? progressState(wip.people, visible, nameOf, token)
+        ? progressState(wip.people, visible, nameOf, token, language)
         : null
   if (!state) return <Text type="secondary">{visible}</Text>
   return (
@@ -303,6 +320,7 @@ function Column({ status, items, wip, nameOf, columnHeaderBg, children }: Column
 
 export const KanbanBoard = ({ tickets }: Props) => {
   const { message } = App.useApp()
+  const { t, language } = useLanguageContext()
   const [patchTicket] = usePatchTicketMutation()
   const { isDarkMode } = useThemeContext()
   const { data: me } = useMeQuery()
@@ -338,14 +356,14 @@ export const KanbanBoard = ({ tickets }: Props) => {
     try {
       const res = await patchTicket({ id, patch: { status } }).unwrap()
       const moved = `${res.key || formatTicketKey(id)} → ${status}`
-      const added = weekJoinNote(status, before, res, currentCycle?.key)
-      const warnings = wipWarningLines(res.wip_warnings ?? [], me?.id, rosterName)
+      const added = weekJoinNote(status, before, res, currentCycle?.key, language)
+      const warnings = wipWarningLines(res.wip_warnings ?? [], me?.id, rosterName, language)
       // Over a WIP limit: one toast whose line 1 is the spec's "UL-41 → IN_PROGRESS. Saved." with
       // the week suffix, then the warnings (D-06, D-07, U6). Without warnings the board's existing
       // success line stays as it was. The move is saved; nothing here reverts or disables it.
       const line =
         warnings.length > 0
-          ? [`${moved}. Saved.`, added].filter(Boolean).join(' ')
+          ? [`${moved}. ${t('board.saved')}`, added].filter(Boolean).join(' ')
           : added
             ? `${moved}. ${added}`
             : moved
@@ -378,7 +396,7 @@ export const KanbanBoard = ({ tickets }: Props) => {
   return (
     <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
       {/* The columns scroll sideways in their own box, so a phone-width page never does. */}
-      <div role="region" aria-label="Board columns" style={{ overflowX: 'auto', maxWidth: '100%' }}>
+      <div role="region" aria-label={t('board.columns')} style={{ overflowX: 'auto', maxWidth: '100%' }}>
         <div
           style={{
             display: 'grid',
@@ -395,12 +413,12 @@ export const KanbanBoard = ({ tickets }: Props) => {
               nameOf={rosterName}
               columnHeaderBg={columnHeaderBg}
             >
-              {items.map((t) => {
-                const isMine = me ? t.assignees.includes(me.id) : false
+              {items.map((ticket) => {
+                const isMine = me ? ticket.assignees.includes(me.id) : false
                 return (
                   <TicketCard
-                    key={t.id}
-                    ticket={t}
+                    key={ticket.id}
+                    ticket={ticket}
                     isMine={isMine}
                     mineBg={mineBg}
                     mineBorder={mineBorder}

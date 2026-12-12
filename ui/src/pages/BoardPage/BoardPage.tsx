@@ -11,6 +11,8 @@ import {
 } from '@/entities/Ticket'
 import { selectIsLead } from '@/entities/User'
 import { getRouteCycle, getRouteCycles } from '@/shared/const/router'
+import { type TranslationKey } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 import { TicketFilterBar, TicketLoadAlert, type Filters } from '@/widgets/TicketFilterBar'
 import { KanbanBoard } from '@/widgets/KanbanBoard'
 import { CreateTicketModal } from '@/features/CreateTicket'
@@ -25,21 +27,21 @@ const FILTER_KEYS = ['q', 'area', 'status', 'priority', 'type', 'assignee_id', '
 // all done, or whose tickets other filters rule out, says that instead (WR-GAP-03).
 const EMPTY_COPY: Record<
   string,
-  { text: string; plan: string; to: string; noOpen: string; noMatch: string }
+  { text: TranslationKey; plan: TranslationKey; to: string; noOpen: TranslationKey; noMatch: TranslationKey }
 > = {
   current: {
-    text: "Nothing in this week's cycle yet.",
-    plan: 'Plan this week',
+    text: 'board.emptyThisWeek',
+    plan: 'board.planThisWeek',
     to: `${getRouteCycles()}?plan=1`,
-    noOpen: "This week's cycle has no open tickets.",
-    noMatch: "No open tickets in this week's cycle match these filters.",
+    noOpen: 'board.noOpenThisWeek',
+    noMatch: 'board.noMatchThisWeek',
   },
   next: {
-    text: 'Nothing planned for next week yet.',
-    plan: 'Plan next week',
+    text: 'board.emptyNextWeek',
+    plan: 'board.planNextWeek',
     to: `${getRouteCycle('next')}?plan=1`,
-    noOpen: "Next week's cycle has no open tickets.",
-    noMatch: "No open tickets in next week's cycle match these filters.",
+    noOpen: 'board.noOpenNextWeek',
+    noMatch: 'board.noMatchNextWeek',
   },
 }
 
@@ -49,6 +51,7 @@ const OTHER_FILTERS = ['q', 'area', 'priority', 'type', 'assignee_id', 'label']
 export const BoardPage = () => {
   const [params, setParams] = useSearchParams()
   const [createOpen, setCreateOpen] = useState(false)
+  const { t } = useLanguageContext()
   const isLead = useSelector(selectIsLead)
   const labels = useCycleLabels()
 
@@ -104,10 +107,10 @@ export const BoardPage = () => {
           marginBottom: 16,
         }}
       >
-        <Title level={3} style={{ margin: 0 }}>Board</Title>
+        <Title level={3} style={{ margin: 0 }}>{t('board.title')}</Title>
         <Space>
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
-            New ticket
+            {t('board.newTicket')}
           </Button>
         </Space>
       </div>
@@ -133,13 +136,13 @@ export const BoardPage = () => {
       {error && (!currentData || boardEmpty) ? null : !currentData ? (
         <Spin />
       ) : boardEmpty && weekEmpty ? (
-        <Empty description={<Text type="secondary">{boardEmpty.text}</Text>}>
-          {isLead && <Link to={boardEmpty.to}>{boardEmpty.plan}</Link>}
+        <Empty description={<Text type="secondary">{t(boardEmpty.text)}</Text>}>
+          {isLead && <Link to={boardEmpty.to}>{t(boardEmpty.plan)}</Link>}
         </Empty>
       ) : boardEmpty ? (
         <Empty
           description={
-            <Text type="secondary">{otherFilters ? boardEmpty.noMatch : boardEmpty.noOpen}</Text>
+            <Text type="secondary">{t(otherFilters ? boardEmpty.noMatch : boardEmpty.noOpen)}</Text>
           }
         />
       ) : (

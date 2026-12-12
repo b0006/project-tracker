@@ -617,6 +617,33 @@ export const en = {
   'team.noArchitecture': 'No architecture page yet',
   'team.createOne': 'Create one',
   'team.createArchitectureAria': 'Create an architecture page for {label}',
+
+  // --- Board page and the Kanban board -----------------------------------------------------------
+  'board.title': 'Board',
+  'board.newTicket': 'New ticket',
+  'board.columns': 'Board columns',
+  'board.emptyThisWeek': "Nothing in this week's cycle yet.",
+  'board.planThisWeek': 'Plan this week',
+  'board.emptyNextWeek': 'Nothing planned for next week yet.',
+  'board.planNextWeek': 'Plan next week',
+  'board.noOpenThisWeek': "This week's cycle has no open tickets.",
+  'board.noMatchThisWeek': "No open tickets in this week's cycle match these filters.",
+  'board.noOpenNextWeek': "Next week's cycle has no open tickets.",
+  'board.noMatchNextWeek': "No open tickets in next week's cycle match these filters.",
+  'board.reviewLine': 'Review queue: {count} of {limit}.',
+  'board.reviewOver': 'Review queue is over its limit ({count}/{limit}). Review first.',
+  'board.reviewFull': 'Review queue is full ({count}/{limit}). Review before starting new work.',
+  'board.reviewAria': 'In review: {count} of {limit}{state}.',
+  'board.reviewStateOver': ', over the limit',
+  'board.reviewStateFull': ', full',
+  'board.teamWide': 'Team-wide count. This board shows {visible} with your filters.',
+  'board.overWip': 'Over WIP: {names}.',
+  'board.inProgressAria': 'In progress: {visible}. {line}',
+  'board.saved': 'Saved.',
+
+  // The cycle membership sentence appended after a move (weekJoinNote).
+  'cycle.addedThisWeek': 'Added to this week.',
+  'cycle.addedMidCycle': 'Added to this week as mid-cycle work.',
 } as const
 
 export type TranslationKey = keyof typeof en
