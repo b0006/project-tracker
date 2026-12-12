@@ -11,6 +11,7 @@ import { useSelector } from 'react-redux'
 import { useNavigate } from 'react-router-dom'
 import { RoleTag, isLeadUser, isSubLead, selectUser } from '@/entities/User'
 import { useLogout } from '@/features/Logout'
+import { LanguageSwitcher } from '@/features/LanguageSwitcher'
 import { useThemeContext } from '@/shared/lib/theme'
 import { getRouteSettings } from '@/shared/const/router'
 import { NotificationBell } from '@/widgets/NotificationBell'
@@ -95,6 +96,7 @@ export const Header = ({ collapsed, onOpenSearch, isPhone = false, onOpenNav, na
             )}
           </Button>
         )}
+        <LanguageSwitcher />
         <Switch
           checked={isDarkMode}
           onChange={toggleTheme}

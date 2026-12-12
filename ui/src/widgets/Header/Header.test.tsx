@@ -21,6 +21,21 @@ vi.mock('@/widgets/NotificationBell', () => ({ NotificationBell: () => null }))
 vi.mock('@/shared/lib/theme', () => ({
   useThemeContext: () => ({ isDarkMode: false, toggleTheme: vi.fn(), tokens: { colorBgHeader: '' } }),
 }))
+vi.mock('@/shared/lib/language', async () => {
+  const { translate, en } = await import('@/shared/lib/i18n')
+  return {
+    useLanguageContext: () => ({
+      language: 'en' as const,
+      setLanguage: vi.fn(),
+      t: (key: keyof typeof en, params?: Record<string, string | number>) =>
+        translate('en', key, params),
+    }),
+    LANGUAGE_CONFIGS: [
+      { id: 'ru', label: 'RU' },
+      { id: 'en', label: 'EN' },
+    ],
+  }
+})
 
 const viewport = (width: number) =>
   vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => {
