@@ -6,6 +6,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { IssueApiTokenModal } from './IssueModal'
 
+vi.mock('@/shared/lib/language', async () => {
+  const { translate } = await import('@/shared/lib/i18n')
+  return {
+    useLanguageContext: () => ({
+      language: 'en' as const,
+      setLanguage: vi.fn(),
+      t: (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
+        translate('en', key, params),
+    }),
+  }
+})
+
 const RAW = 'skut_RAW-API-TOKEN-VALUE'
 
 // AntD's TextArea measures itself; jsdom has no ResizeObserver.

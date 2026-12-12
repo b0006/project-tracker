@@ -2,34 +2,22 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { Alert, App, Button, Flex, Skeleton, Switch, Typography, theme } from 'antd'
 import { useGetMeetingPrefsQuery, usePutMeetingPrefsMutation } from '@/entities/Meeting'
 import { errorMessage, GENERIC_ERROR, getErrorCode, type MeetingPrefs } from '@/shared/api'
+import type { TranslationKey } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 
 const { Text } = Typography
 
 type PrefKey = 'remind_24h' | 'remind_15m' | 'quiet_bypass'
-
-const SAVE_FAILED = "Couldn't save. Check your connection and try again."
-
-// UI-SPEC "Settings → Meetings": the label and the on / off toast of each switch.
-const LABEL: Record<PrefKey, string> = {
-  remind_24h: 'Remind me a day before',
-  remind_15m: 'Remind me 15 minutes before',
-  quiet_bypass: 'Send the 15-minute reminder during quiet hours',
-}
-const SAVED: Record<PrefKey, string> = {
-  remind_24h: 'Day-before reminders',
-  remind_15m: '15-minute reminders',
-  quiet_bypass: 'Quiet-hours bypass',
-}
 
 /**
  * The bypass helper (U41). The quiet hours come from the server (`quiet_hours`, e.g. `22-09` in
  * team time); null means Telegram has no quiet hours, so the sentence names no times. Only the
  * 15-minute reminder comes through them, and the one-message-a-minute pace still applies (07-13).
  */
-const bypassHelper = (remind15m: boolean, quietHours: string | null) => {
-  if (!remind15m) return 'Turn on the 15-minute reminder to use this.'
+const bypassHelper = (remind15m: boolean, quietHours: string | null, t: (key: TranslationKey, params?: Record<string, string | number>) => string) => {
+  if (!remind15m) return t('meetings.turnOnReminder')
   const hours = quietHours ? ` (${quietHours})` : ''
-  return `Telegram messages wait during quiet hours${hours}. With this on, the 15-minute reminder still arrives.`
+  return t('meetings.quietHoursWait', { hours })
 }
 
 /**
@@ -46,6 +34,18 @@ const bypassHelper = (remind15m: boolean, quietHours: string | null) => {
 export const EditMeetingPrefs = () => {
   const { message } = App.useApp()
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
+  // UI-SPEC "Settings → Meetings": the label and the on / off toast of each switch.
+  const LABEL: Record<PrefKey, string> = {
+    remind_24h: t('meetings.remind24h'),
+    remind_15m: t('meetings.remind15m'),
+    quiet_bypass: t('meetings.quietBypass'),
+  }
+  const SAVED: Record<PrefKey, string> = {
+    remind_24h: t('meetings.dayBeforeReminders'),
+    remind_15m: t('meetings.fifteenMinuteReminders'),
+    quiet_bypass: t('meetings.quietHoursBypass'),
+  }
   const { data: loaded, isError, isFetching, refetch } = useGetMeetingPrefsQuery()
   const [putPrefs] = usePutMeetingPrefsMutation()
   // Each switch's value from the server's answer to its own latest save, kept against the prefs
@@ -79,11 +79,11 @@ export const EditMeetingPrefs = () => {
       <Alert
         type="error"
         showIcon
-        title="Couldn't load your meeting settings."
-        description="Check your connection and try again."
+        title={t('meetings.loadError')}
+        description={t('settings.checkConnection')}
         action={
           <Button size="small" loading={isFetching} onClick={() => void refetch()}>
-            Reload meeting settings
+            {t('meetings.reload')}
           </Button>
         }
       />
@@ -107,11 +107,11 @@ export const EditMeetingPrefs = () => {
         over,
         values: { ...(c && c.over === over ? c.values : {}), [key]: answer[key] },
       }))
-      message.success(`${SAVED[key]} ${value ? 'on' : 'off'}`)
+      message.success(`${SAVED[key]} ${value ? t('meetings.on') : t('meetings.off')}`)
     } catch (e: unknown) {
       if (!current()) return
       const copy = errorMessage(getErrorCode(e))
-      message.error(copy === GENERIC_ERROR ? SAVE_FAILED : copy)
+      message.error(copy === GENERIC_ERROR ? t('settings.saveFailed') : copy)
     } finally {
       if (current()) setSaving((s) => ({ ...s, [key]: false }))
     }
@@ -136,9 +136,9 @@ export const EditMeetingPrefs = () => {
   return (
     <Flex vertical gap={16}>
       <Flex vertical gap={4}>
-        <Text strong>Reminders</Text>
+        <Text strong>{t('meetings.reminders')}</Text>
         <Text id={introId} type="secondary">
-          {"Reminders arrive in the bell, and in Telegram when it's connected. Notices about new, moved and cancelled meetings always arrive."}
+          {t('meetings.intro')}
         </Text>
       </Flex>
       {row('remind_24h', { describedBy: introId })}
@@ -146,7 +146,7 @@ export const EditMeetingPrefs = () => {
       <Flex vertical gap={4}>
         {row('quiet_bypass', { disabled: !prefs.remind_15m, describedBy: helperId })}
         <Text id={helperId} type="secondary" style={{ fontSize: token.fontSizeSM }}>
-          {bypassHelper(prefs.remind_15m, prefs.quiet_hours)}
+          {bypassHelper(prefs.remind_15m, prefs.quiet_hours, t)}
         </Text>
       </Flex>
     </Flex>

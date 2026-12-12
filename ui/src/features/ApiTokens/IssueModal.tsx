@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Alert, Button, Input, Modal, Space, Typography } from 'antd'
 import { CopyOutlined } from '@ant-design/icons'
 import { useIssueApiTokenMutation } from '@/entities/ApiToken'
+import { useLanguageContext } from '@/shared/lib/language'
 import { App } from 'antd'
 
 const { Text, Paragraph } = Typography
@@ -13,6 +14,7 @@ interface Props {
 
 export const IssueApiTokenModal = ({ open, onClose }: Props) => {
   const { message } = App.useApp()
+  const { t } = useLanguageContext()
   const [issue, { isLoading }] = useIssueApiTokenMutation()
   const [name, setName] = useState('')
   const [token, setToken] = useState<string | null>(null)
@@ -34,21 +36,21 @@ export const IssueApiTokenModal = ({ open, onClose }: Props) => {
   const copy = async () => {
     if (!token) return
     await navigator.clipboard.writeText(token)
-    message.success('Copied to clipboard')
+    message.success(t('apiToken.copied'))
   }
 
   return (
     <Modal
       open={open}
       onCancel={reset}
-      title="Issue API token"
+      title={t('apiToken.title')}
       footer={
         token
-          ? <Button type="primary" onClick={reset}>I've saved the token</Button>
+          ? <Button type="primary" onClick={reset}>{t('apiToken.saved')}</Button>
           : <Space>
-              <Button onClick={reset}>Cancel</Button>
+              <Button onClick={reset}>{t('apiToken.cancel')}</Button>
               <Button type="primary" onClick={onSubmit} loading={isLoading} disabled={!name.trim()}>
-                Issue
+                {t('apiToken.issue')}
               </Button>
             </Space>
       }
@@ -57,13 +59,10 @@ export const IssueApiTokenModal = ({ open, onClose }: Props) => {
     >
       {!token ? (
         <>
-          <Paragraph type="secondary">
-            Name this token so you recognize it in the list later (e.g. "claude-code", "my-laptop").
-            The token's raw value is shown ONCE — copy it immediately.
-          </Paragraph>
+          <Paragraph type="secondary">{t('apiToken.intro')}</Paragraph>
           <Input
             autoFocus
-            placeholder="Token name"
+            placeholder={t('apiToken.namePlaceholder')}
             value={name}
             onChange={(e) => setName(e.target.value)}
             onPressEnter={onSubmit}
@@ -74,13 +73,13 @@ export const IssueApiTokenModal = ({ open, onClose }: Props) => {
           <Alert
             type="warning"
             showIcon
-            message="Copy this now — it won't be shown again."
+            message={t('apiToken.copyNow')}
             style={{ marginBottom: 12 }}
           />
           <Input.TextArea value={token} readOnly rows={3} style={{ fontFamily: 'monospace' }} />
-          <Button style={{ marginTop: 8 }} icon={<CopyOutlined />} onClick={copy}>Copy</Button>
+          <Button style={{ marginTop: 8 }} icon={<CopyOutlined />} onClick={copy}>{t('apiToken.copy')}</Button>
           <Paragraph type="secondary" style={{ marginTop: 12, marginBottom: 0 }}>
-            Use with: <Text code>{'Authorization: Bearer <token>'}</Text>
+            {t('apiToken.useWith')} <Text code>{'Authorization: Bearer <token>'}</Text>
           </Paragraph>
         </>
       )}

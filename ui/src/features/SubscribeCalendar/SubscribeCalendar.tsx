@@ -21,6 +21,7 @@ import {
 } from '@/entities/Meeting'
 import { errorMessage, getErrorCode } from '@/shared/api'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
+import { useLanguageContext } from '@/shared/lib/language'
 import { OneTimeSecret } from '@/shared/ui/OneTimeSecret'
 import { VisuallyHidden } from '@/shared/ui/VisuallyHidden'
 
@@ -50,6 +51,7 @@ interface RevealProps {
 
 /** The reveal's body; it puts the focus on **Copy link** once it is on the page (Contract 12). */
 const RevealBody = ({ link }: { link: CalendarLink }) => {
+  const { t } = useLanguageContext()
   const screens = Grid.useBreakpoint()
   const phone = !screens.sm
   const newTabId = useId()
@@ -65,9 +67,12 @@ const RevealBody = ({ link }: { link: CalendarLink }) => {
       label: 'Google Calendar',
       children: (
         <Text>
-          On a computer, open Google Calendar. Next to <Text strong>Other calendars</Text>, press{' '}
-          <Text strong>+</Text>, then <Text strong>From URL</Text>. Paste the link and press{' '}
-          <Text strong>Add calendar</Text>. Google refreshes it every few hours.
+          {t('calendar.stepGoogle', {
+            otherCalendars: 'Other calendars',
+            plus: '+',
+            fromUrl: 'From URL',
+            addCalendar: 'Add calendar',
+          })}
         </Text>
       ),
     },
@@ -76,9 +81,12 @@ const RevealBody = ({ link }: { link: CalendarLink }) => {
       label: 'Apple Calendar',
       children: (
         <Text>
-          Press <Text strong>Open in Apple Calendar</Text> above, or in Calendar choose{' '}
-          <Text strong>File → New Calendar Subscription</Text> and paste the link. Set{' '}
-          <Text strong>Auto-refresh</Text> to <Text strong>Every hour</Text>.
+          {t('calendar.stepApple', {
+            openInApple: 'Open in Apple Calendar',
+            fileNew: 'File → New Calendar Subscription',
+            autoRefresh: 'Auto-refresh',
+            everyHour: 'Every hour',
+          })}
         </Text>
       ),
     },
@@ -87,8 +95,10 @@ const RevealBody = ({ link }: { link: CalendarLink }) => {
       label: 'Outlook',
       children: (
         <Text>
-          In Outlook on the web, choose <Text strong>Add calendar → Subscribe from web</Text>, paste
-          the link, name it and press <Text strong>Import</Text>.
+          {t('calendar.stepOutlook', {
+            addCalendarSubscribe: 'Add calendar → Subscribe from web',
+            import: 'Import',
+          })}
         </Text>
       ),
     },
@@ -98,12 +108,12 @@ const RevealBody = ({ link }: { link: CalendarLink }) => {
     <Flex vertical gap={16} ref={bodyRef} style={{ minWidth: 0 }}>
       <OneTimeSecret
         value={link.url}
-        label="Calendar link"
-        warningTitle="Copy this link now. It's shown only once."
-        warningBody="Anyone with this link can see your meetings' titles, times, agendas and call links. Keep it to yourself."
-        copyLabel="Copy link"
-        copiedMessage="Calendar link copied."
-        copyFailedMessage="Couldn't copy. Select the link and copy it by hand."
+        label={t('calendar.link')}
+        warningTitle={t('calendar.warningTitle')}
+        warningBody={t('calendar.warningBody')}
+        copyLabel={t('calendar.copyLink')}
+        copiedMessage={t('calendar.copied')}
+        copyFailedMessage={t('calendar.copyFailed')}
       />
       {/* Anchors to a new tab (T-07-63), here only while the modal is open: destroyOnHidden. */}
       <Flex wrap gap={8} vertical={phone}>
@@ -114,7 +124,7 @@ const RevealBody = ({ link }: { link: CalendarLink }) => {
           aria-describedby={newTabId}
           block={phone}
         >
-          Add to Google Calendar
+          {t('calendar.addToGoogle')}
         </Button>
         <Button
           href={link.webcalUrl}
@@ -123,9 +133,9 @@ const RevealBody = ({ link }: { link: CalendarLink }) => {
           aria-describedby={newTabId}
           block={phone}
         >
-          Open in Apple Calendar
+          {t('calendar.openInApple')}
         </Button>
-        <VisuallyHidden id={newTabId}>(opens in a new tab)</VisuallyHidden>
+        <VisuallyHidden id={newTabId}>{t('notifications.opensNewTab')}</VisuallyHidden>
       </Flex>
       <Collapse defaultActiveKey={['google']} items={steps} />
     </Flex>
@@ -137,25 +147,28 @@ const RevealBody = ({ link }: { link: CalendarLink }) => {
  * icon, no mask or Esc close, and the only exit is **I've copied the link**; `destroyOnHidden`
  * takes the URL and the two anchors out of the DOM, and the owner drops them on `afterClose`.
  */
-export const CalendarLinkReveal = ({ open, link, onDone, afterClose }: RevealProps) => (
-  <Modal
-    open={open}
-    width={720}
-    title="Your calendar link"
-    closable={false}
-    mask={{ closable: false }}
-    keyboard={false}
-    destroyOnHidden
-    afterClose={afterClose}
-    footer={
-      <Button type="primary" onClick={onDone}>
-        I've copied the link
-      </Button>
-    }
-  >
-    {link && <RevealBody link={link} />}
-  </Modal>
-)
+export const CalendarLinkReveal = ({ open, link, onDone, afterClose }: RevealProps) => {
+  const { t } = useLanguageContext()
+  return (
+    <Modal
+      open={open}
+      width={720}
+      title={t('calendar.title')}
+      closable={false}
+      mask={{ closable: false }}
+      keyboard={false}
+      destroyOnHidden
+      afterClose={afterClose}
+      footer={
+        <Button type="primary" onClick={onDone}>
+          {t('calendar.done')}
+        </Button>
+      }
+    >
+      {link && <RevealBody link={link} />}
+    </Modal>
+  )
+}
 
 /**
  * Settings → Meetings → Calendar subscription (D-26, U37-U39; Interaction Contract 9), from
@@ -168,6 +181,7 @@ export const CalendarLinkReveal = ({ open, link, onDone, afterClose }: RevealPro
  */
 export const SubscribeCalendar = () => {
   const { message } = App.useApp()
+  const { t } = useLanguageContext()
   const { token } = theme.useToken()
   const screens = Grid.useBreakpoint()
   const phone = !screens.sm
@@ -204,7 +218,7 @@ export const SubscribeCalendar = () => {
   const revoke = async () => {
     try {
       await deleteFeed().unwrap()
-      message.success('Calendar link turned off.')
+      message.success(t('calendar.turnedOff'))
     } catch (e: unknown) {
       message.error(errorMessage(getErrorCode(e)))
     }
@@ -228,11 +242,11 @@ export const SubscribeCalendar = () => {
       <Alert
         type="error"
         showIcon
-        title="Couldn't load your calendar link."
-        description="Check your connection and try again."
+        title={t('calendar.loadError')}
+        description={t('settings.checkConnection')}
         action={
           <Button size="small" loading={isFetching} onClick={() => void refetch()}>
-            Reload calendar link
+            {t('calendar.reload')}
           </Button>
         }
       />
@@ -242,10 +256,7 @@ export const SubscribeCalendar = () => {
   } else if (!feed.active) {
     body = (
       <Flex vertical gap={8} align={phone ? 'stretch' : 'flex-start'}>
-        <Text type="secondary">
-          Add your meetings to Google Calendar, Apple Calendar or Outlook. They update by
-          themselves, about once an hour.
-        </Text>
+        <Text type="secondary">{t('calendar.notActiveBody')}</Text>
         <Button
           type="primary"
           icon={<CalendarOutlined />}
@@ -253,47 +264,48 @@ export const SubscribeCalendar = () => {
           block={phone}
           onClick={() => void issue()}
         >
-          Subscribe
+          {t('calendar.subscribe')}
         </Button>
       </Flex>
     )
   } else {
+    const since = feed.created_at ? formatTimestamp(feed.created_at) : '—'
     const fetched = feed.last_fetched_at
-      ? ` · last fetched ${formatTimestamp(feed.last_fetched_at)}`
-      : ' · not fetched yet'
+      ? t('calendar.lastFetched', { when: formatTimestamp(feed.last_fetched_at) })
+      : t('calendar.notFetchedYet')
     body = (
       <Flex vertical gap={8}>
         <Space size={4} align="start">
           <CheckCircleOutlined aria-hidden style={{ color: token.colorSuccess }} />
-          <Text>{`Subscribed since ${feed.created_at ? formatTimestamp(feed.created_at) : '—'}${fetched}`}</Text>
+          <Text>{t('calendar.subscribedSince', { since })}{fetched}</Text>
         </Space>
         <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-          The link is shown only once. Lost it? Get a new one; the old one stops working.
+          {t('calendar.shownOnce')}
         </Text>
         <Flex wrap gap={8} vertical={phone}>
           <Popconfirm
             trigger="click"
-            title="Get a new calendar link?"
-            description="The old link stops working. Calendars using it stop updating until you add the new one."
-            okText="Regenerate link"
-            cancelText="Keep this link"
+            title={t('calendar.regenerateTitle')}
+            description={t('calendar.regenerateDesc')}
+            okText={t('calendar.regenerate')}
+            cancelText={t('calendar.keepThisLink')}
             onConfirm={issue}
           >
             <Button loading={issuing} block={phone}>
-              Regenerate link
+              {t('calendar.regenerate')}
             </Button>
           </Popconfirm>
           <Popconfirm
             trigger="click"
-            title="Turn off your calendar link?"
-            description="Calendars using it stop updating. Meetings already there may stay until you remove the calendar."
-            okText="Revoke link"
-            cancelText="Keep it"
+            title={t('calendar.revokeTitle')}
+            description={t('calendar.revokeDesc')}
+            okText={t('calendar.revoke')}
+            cancelText={t('calendar.keepIt')}
             okButtonProps={{ danger: true }}
             onConfirm={revoke}
           >
             <Button danger block={phone}>
-              Revoke link
+              {t('calendar.revoke')}
             </Button>
           </Popconfirm>
         </Flex>
@@ -303,7 +315,7 @@ export const SubscribeCalendar = () => {
 
   return (
     <Flex vertical gap={8}>
-      <Text strong>Calendar subscription</Text>
+      <Text strong>{t('calendar.subscription')}</Text>
       {body}
       {reveal}
     </Flex>

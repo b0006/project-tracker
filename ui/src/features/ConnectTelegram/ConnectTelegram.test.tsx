@@ -11,6 +11,18 @@ import { ONE_TIME_LINK_TTL_MS } from '@/shared/lib/linkExpiry'
 import { commandHint } from './commandHint'
 import { ConnectTelegram, WAIT_POLL_MS, WAIT_WINDOW_MS } from './ConnectTelegram'
 
+vi.mock('@/shared/lib/language', async () => {
+  const { translate } = await import('@/shared/lib/i18n')
+  return {
+    useLanguageContext: () => ({
+      language: 'en' as const,
+      setLanguage: vi.fn(),
+      t: (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
+        translate('en', key, params),
+    }),
+  }
+})
+
 // A real store and the real generated endpoints (with the entity's cache tags) over a fetch
 // stub: polling, the cache and the one-time link are exercised as they run in the app.
 

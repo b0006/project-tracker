@@ -30,6 +30,9 @@ import {
 import { errorMessage, GENERIC_ERROR, getErrorCode } from '@/shared/api'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
 import { linkDeadline } from '@/shared/lib/linkExpiry'
+import { translate } from '@/shared/lib/i18n'
+import type { Language } from '@/shared/const/languages'
+import { useLanguageContext } from '@/shared/lib/language'
 import { VisuallyHidden } from '@/shared/ui/VisuallyHidden'
 
 import { commandHint } from './commandHint'
@@ -41,7 +44,6 @@ export const WAIT_POLL_MS = 3000
 /** How long one waiting window polls before the card says "Still not connected." (D-29). */
 export const WAIT_WINDOW_MS = 120_000
 
-const SAVE_FAILED = "Couldn't save. Check your connection and try again."
 /** The one-time deep link, held in component state only (UI-SPEC "Secrets in the browser"). */
 interface DeepLink {
   url: string
@@ -62,37 +64,40 @@ type Flow =
   | { phase: 'expired' }
   | { phase: 'connected' }
 
-// The polite live region's words change only on state changes, never per poll (Contract 8).
-const ANNOUNCE: Partial<Record<Flow['phase'], string>> = {
-  waiting: 'Waiting for Telegram',
-  timedOut: 'Still not connected',
-  expired: 'The link expired',
-  connected: 'Telegram connected',
-}
-
 type FocusTarget = 'open' | 'switch' | 'connect' | 'renew'
 
 type QuietHours = NonNullable<TelegramMe['quiet_hours']>
 
 /** "Moscow time" from `Europe/Moscow`: the zone's last segment, as the server's `label` names it. */
-const zoneName = (tz: string) => `${(tz.split('/').pop() ?? tz).replace(/_/g, ' ')} time`
+const zoneName = (tz: string, language: Language) =>
+  translate(language, 'telegram.zoneTime', { label: (tz.split('/').pop() ?? tz).replace(/_/g, ' ') })
 
 // `quiet_hours` is null when the server has quiet hours off (TELEGRAM_QUIET_HOURS empty): then
 // messages go out at any hour, so the copy makes no quiet-hours promise at all (UI-SPEC, A19).
 // The sentences are built from `start`/`end`/`tz`, not from the en-dash `label`, so they read
 // "between 22:00 and 09:00" and hold for a daytime window too (review round 1 WR-01).
-const quietBetween = (q: QuietHours | null) =>
+const quietBetween = (q: QuietHours | null, language: Language) =>
   q
-    ? ` Messages that arrive between ${q.start} and ${q.end} ${zoneName(q.tz)} wait until the quiet hours end.`
+    ? translate(language, 'telegram.quietBetween', {
+        start: q.start,
+        end: q.end,
+        zone: zoneName(q.tz, language),
+      })
     : ''
 
-const quietHelper = (q: QuietHours | null) =>
-  q ? ` Quiet from ${q.start} to ${q.end} ${zoneName(q.tz)}.` : ''
+const quietHelper = (q: QuietHours | null, language: Language) =>
+  q
+    ? translate(language, 'telegram.quietFrom', {
+        start: q.start,
+        end: q.end,
+        zone: zoneName(q.tz, language),
+      })
+    : ''
 
-const notLinkedBody = (me: TelegramMe) =>
-  `You'll get a message when you're assigned, mentioned or asked for a review, when a PR on your ticket has changes requested or failing CI, and for the Friday report reminder.${quietBetween(
-    me.quiet_hours,
-  )} The bell keeps everything either way.`
+const notLinkedBody = (me: TelegramMe, language: Language) =>
+  translate(language, 'telegram.notLinkedBody', {
+    quiet: quietBetween(me.quiet_hours, language),
+  })
 
 /** A Telegram username or profile handle with exactly one `@`, as React text. */
 const at = (name: string) => `@${name.replace(/^@/, '')}`
@@ -105,6 +110,14 @@ const at = (name: string) => `@${name.replace(/^@/, '')}`
 export const ConnectTelegram = () => {
   const { message } = App.useApp()
   const { token } = theme.useToken()
+  const { t, language } = useLanguageContext()
+  // The polite live region's words change only on state changes, never per poll (Contract 8).
+  const ANNOUNCE: Partial<Record<Flow['phase'], string>> = {
+    waiting: t('telegram.announceWaiting'),
+    timedOut: t('telegram.announceTimedOut'),
+    expired: t('telegram.announceExpired'),
+    connected: t('telegram.announceConnected'),
+  }
   const screens = Grid.useBreakpoint()
   // Below `sm` the main action of each row is block-level (UI-SPEC Responsive layout, T26).
   const phone = !screens.sm
@@ -156,11 +169,12 @@ export const ConnectTelegram = () => {
   // connected" over a not-linked card (review round 1 IN-02).
   else if (flow.phase === 'connected' && me && !me.linked) setFlow({ phase: 'idle' })
 
+  const connectedToast = t('telegram.announceConnected')
   useEffect(() => {
     if (flow.phase !== 'connected') return
-    message.success('Telegram connected')
+    message.success(connectedToast)
     switchRef.current?.focus()
-  }, [flow.phase, message])
+  }, [flow.phase, message, connectedToast])
 
   // One waiting window: after WAIT_WINDOW_MS without a link the card stops polling and says so.
   const waitingRound = flow.phase === 'waiting' ? flow.round : null
@@ -241,11 +255,11 @@ export const ConnectTelegram = () => {
   const saveNotify = async (enabled: boolean) => {
     try {
       await setNotify({ telegramNotifyRequest: { enabled } }).unwrap()
-      message.success(enabled ? 'Telegram messages on' : 'Telegram messages off')
+      message.success(enabled ? t('telegram.messagesOn') : t('telegram.messagesOff'))
     } catch (e: unknown) {
       const code = getErrorCode(e)
       const copy = errorMessage(code)
-      message.error(copy === GENERIC_ERROR ? SAVE_FAILED : copy)
+      message.error(copy === GENERIC_ERROR ? t('settings.saveFailed') : copy)
     }
   }
 
@@ -254,7 +268,7 @@ export const ConnectTelegram = () => {
     try {
       await deleteLink().unwrap()
       pendingFocus.current = 'connect'
-      message.success('Telegram disconnected')
+      message.success(t('telegram.disconnected'))
     } catch (e: unknown) {
       message.error(errorMessage(getErrorCode(e)))
     }
@@ -263,9 +277,9 @@ export const ConnectTelegram = () => {
   const copyLink = async (url: string) => {
     try {
       await navigator.clipboard.writeText(url)
-      message.success('Link copied. Open it on the device where you use Telegram.')
+      message.success(t('telegram.linkCopied'))
     } catch {
-      message.error("Couldn't copy. Press Open Telegram instead.")
+      message.error(t('telegram.copyFailed'))
     }
   }
 
@@ -277,11 +291,11 @@ export const ConnectTelegram = () => {
       <Alert
         type="error"
         showIcon
-        title="Couldn't load your Telegram status."
-        description="Check your connection and try again."
+        title={t('telegram.loadError')}
+        description={t('settings.checkConnection')}
         action={
           <Button size="small" loading={isFetching} onClick={() => void refetch()}>
-            Reload Telegram status
+            {t('telegram.reload')}
           </Button>
         }
       />
@@ -290,11 +304,7 @@ export const ConnectTelegram = () => {
     )
   } else if (!me.enabled) {
     // D-26: no bot token on the server. The bell is untouched, so there is nothing to do here.
-    body = (
-      <Text type="secondary">
-        Telegram isn't set up on this server yet. Notifications stay in the bell.
-      </Text>
-    )
+    body = <Text type="secondary">{t('telegram.notSetUp')}</Text>
   } else if (me.linked) {
     body = (
       <Flex vertical gap={16}>
@@ -304,12 +314,12 @@ export const ConnectTelegram = () => {
             <Text style={{ overflowWrap: 'anywhere' }}>
               {me.telegram_username ? (
                 <>
-                  Connected as <Text strong>{at(me.telegram_username)}</Text>
+                  {t('telegram.connectedAs')} <Text strong>{at(me.telegram_username)}</Text>
                 </>
               ) : (
-                'Connected'
+                t('telegram.connected')
               )}
-              {me.linked_at ? ` since ${formatTimestamp(me.linked_at)}.` : '.'}
+              {me.linked_at ? ` ${t('telegram.since', { when: formatTimestamp(me.linked_at) })}.` : '.'}
             </Text>
           </Space>
           {/* D-01, T9: a neutral hint, never a block. The handle is the saved one from `me`, not
@@ -321,7 +331,10 @@ export const ConnectTelegram = () => {
                 style={{ fontSize: token.fontSizeSM, color: token.colorTextSecondary }}
               />
               <Text type="secondary" style={{ fontSize: token.fontSizeSM, overflowWrap: 'anywhere' }}>
-                {`Your profile says ${at(me.telegram_handle)}, but Telegram says ${at(me.telegram_username)}. If your username changed, update it in Profile above.`}
+                {t('telegram.handleMismatch', {
+                  profile: at(me.telegram_handle),
+                  telegram: at(me.telegram_username),
+                })}
               </Text>
             </Space>
           )}
@@ -337,28 +350,26 @@ export const ConnectTelegram = () => {
               aria-describedby={switchHelpId}
               onChange={(enabled) => void saveNotify(enabled)}
             />
-            <Text id={switchLabelId}>Send me Telegram messages</Text>
+            <Text id={switchLabelId}>{t('telegram.sendMessages')}</Text>
           </Flex>
           <Text id={switchHelpId} type="secondary" style={{ fontSize: token.fontSizeSM }}>
             {me.notify
-              ? `For assignments, mentions, review requests, blocked PRs and the Friday reminder.${quietHelper(
-                  me.quiet_hours,
-                )}`
-              : 'Telegram messages are off. You still get everything in the bell.'}
+              ? t('telegram.messagesOnHelper', { quiet: quietHelper(me.quiet_hours, language) })
+              : t('telegram.messagesOffHelper')}
           </Text>
         </Flex>
         <div>
           <Popconfirm
             trigger="click"
-            title="Disconnect Telegram?"
-            description="You'll stop getting Telegram messages. The bell keeps everything, and you can connect again any time."
-            okText="Disconnect"
-            cancelText="Keep connected"
+            title={t('telegram.disconnectTitle')}
+            description={t('telegram.disconnectDesc')}
+            okText={t('telegram.disconnect')}
+            cancelText={t('telegram.keepConnected')}
             okButtonProps={{ danger: true }}
             onConfirm={disconnect}
           >
             <Button danger icon={<DisconnectOutlined />}>
-              Disconnect
+              {t('telegram.disconnect')}
             </Button>
           </Popconfirm>
         </div>
@@ -371,23 +382,25 @@ export const ConnectTelegram = () => {
       <Flex vertical gap={16}>
         <div>
           {timedOut ? (
-            <Text strong>Still not connected.</Text>
+            <Text strong>{t('telegram.stillNotConnected')}</Text>
           ) : (
             <Space size={8}>
               <Spin size="small" />
-              <Text strong>Waiting for Telegram…</Text>
+              <Text strong>{t('telegram.waitingForTelegram')}</Text>
             </Space>
           )}
           <Text type="secondary" style={{ display: 'block' }}>
             {timedOut ? (
-              'The link works for 30 minutes. Open it again, or check again after pressing Start in Telegram.'
+              t('telegram.timedOutBody')
             ) : (
               <>
-                Open the bot in Telegram and press <Text strong>Start</Text>. This page updates by itself.
+                {t('telegram.pressStartBefore')}
+                <Text strong>{t('telegram.start')}</Text>
+                {t('telegram.pressStartAfter')}
               </>
             )}
           </Text>
-          <VisuallyHidden id={newTabId}>(opens in a new tab)</VisuallyHidden>
+          <VisuallyHidden id={newTabId}>{t('notifications.opensNewTab')}</VisuallyHidden>
         </div>
         <Flex wrap gap={8}>
           {/* A real anchor, not window.open after an await: popup blockers (iOS Safari) refuse
@@ -406,18 +419,18 @@ export const ConnectTelegram = () => {
             block={phone}
             onClick={(e) => openLink(e, link)}
           >
-            Open Telegram
+            {t('telegram.openTelegram')}
           </Button>
           {timedOut ? (
             <Button type="link" loading={isFetching} onClick={() => void refetch()}>
-              Check again
+              {t('telegram.checkAgain')}
             </Button>
           ) : (
             <Button type="link" icon={<CopyOutlined />} onClick={() => void copyLink(link.url)}>
-              Copy link
+              {t('telegram.copyLink')}
             </Button>
           )}
-          <Button onClick={cancel}>Cancel</Button>
+          <Button onClick={cancel}>{t('telegram.cancel')}</Button>
         </Flex>
       </Flex>
     )
@@ -426,10 +439,12 @@ export const ConnectTelegram = () => {
       <Flex vertical gap={16}>
         <div>
           <Text strong style={{ display: 'block' }}>
-            The link expired.
+            {t('telegram.linkExpired')}
           </Text>
           <Text type="secondary">
-            Links work for 30 minutes. Get a new one, then press <Text strong>Start</Text> in Telegram.
+            {t('telegram.expiredBodyBefore')}
+            <Text strong>{t('telegram.start')}</Text>
+            {t('telegram.expiredBodyAfter')}
           </Text>
         </div>
         <Flex wrap gap={8}>
@@ -441,9 +456,9 @@ export const ConnectTelegram = () => {
             block={phone}
             onClick={() => void connect()}
           >
-            Get a new link
+            {t('telegram.getNewLink')}
           </Button>
-          <Button onClick={cancel}>Cancel</Button>
+          <Button onClick={cancel}>{t('telegram.cancel')}</Button>
         </Flex>
       </Flex>
     )
@@ -452,9 +467,9 @@ export const ConnectTelegram = () => {
       <Flex vertical gap={16}>
         <div>
           <Text strong style={{ display: 'block' }}>
-            Get Telegram messages when work needs you.
+            {t('telegram.getMessages')}
           </Text>
-          <Text type="secondary">{notLinkedBody(me)}</Text>
+          <Text type="secondary">{notLinkedBody(me, language)}</Text>
         </div>
         <Flex wrap gap={8}>
           <Button
@@ -466,7 +481,7 @@ export const ConnectTelegram = () => {
             block={phone}
             onClick={() => void connect()}
           >
-            Connect Telegram
+            {t('telegram.connectTelegram')}
           </Button>
         </Flex>
       </Flex>
@@ -480,7 +495,7 @@ export const ConnectTelegram = () => {
         <Flex vertical gap={16}>
           {body}
           <Text type="secondary" style={{ fontSize: token.fontSizeSM, overflowWrap: 'anywhere' }}>
-            {commandHint(me.bot_username)}
+            {commandHint(me.bot_username, language)}
           </Text>
         </Flex>
       ) : (

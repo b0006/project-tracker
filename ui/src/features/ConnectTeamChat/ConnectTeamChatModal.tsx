@@ -12,6 +12,8 @@ import { errorMessage, getErrorCode } from '@/shared/api'
 import { getRouteSettings } from '@/shared/const/router'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
 import { linkDeadline } from '@/shared/lib/linkExpiry'
+import { translate } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 import { VisuallyHidden } from '@/shared/ui/VisuallyHidden'
 
 const { Text } = Typography
@@ -45,14 +47,6 @@ type Flow =
   | { phase: 'timedOut'; bind: BindToken }
   | { phase: 'expired' }
   | { phase: 'bound'; title: string | null }
-
-// The polite live region's words change only on state changes, never per poll (Contract 8).
-const ANNOUNCE: Partial<Record<Flow['phase'], string>> = {
-  waiting: 'Waiting for the chat',
-  timedOut: 'Still waiting for the chat',
-  expired: 'The link expired',
-  bound: 'Team chat connected',
-}
 
 export type ConnectTeamChatMode = 'connect' | 'change'
 
@@ -103,6 +97,14 @@ export const ConnectTeamChatModal = ({
 }: Props) => {
   const { message } = App.useApp()
   const { token } = theme.useToken()
+  const { t, language } = useLanguageContext()
+  // The polite live region's words change only on state changes, never per poll (Contract 8).
+  const ANNOUNCE: Partial<Record<Flow['phase'], string>> = {
+    waiting: t('teamChat.announceWaiting'),
+    timedOut: t('teamChat.announceTimedOut'),
+    expired: t('teamChat.announceExpired'),
+    bound: t('teamChat.announceBound'),
+  }
   const navigate = useNavigate()
   const [flow, setFlow] = useState<Flow>({ phase: 'idle' })
   const waiting = flow.phase === 'waiting'
@@ -241,12 +243,14 @@ export const ConnectTeamChatModal = ({
     if (boundTitle === undefined) return
     message.success(
       <span style={{ overflowWrap: 'anywhere' }}>
-        {boundTitle ? `Team chat connected: ${boundTitle}` : 'Team chat connected'}
+        {boundTitle
+          ? translate(language, 'teamChat.connectedWithTitle', { title: boundTitle })
+          : translate(language, 'teamChat.connected')}
       </span>,
     )
     session.current += 1
     onCloseRef.current()
-  }, [boundTitle, message])
+  }, [boundTitle, message, language])
 
   // Opening focuses the primary (Contract 8): Add the bot to a chat, or Open Telegram settings.
   const showsAdd = hasToken
@@ -265,9 +269,9 @@ export const ConnectTeamChatModal = ({
   const copyCommand = async (command: string) => {
     try {
       await navigator.clipboard.writeText(command)
-      message.success('Command copied. Paste it in the team chat.')
+      message.success(t('teamChat.commandCopied'))
     } catch {
-      message.error("Couldn't copy. Select the command and copy it by hand.")
+      message.error(t('teamChat.copyFailed'))
     }
   }
 
@@ -282,11 +286,11 @@ export const ConnectTeamChatModal = ({
       <Alert
         type="error"
         showIcon
-        title="Couldn't load your Telegram status."
-        description="Check your connection and try again."
+        title={t('telegram.loadError')}
+        description={t('settings.checkConnection')}
         action={
           <Button size="small" loading={meFetching} onClick={() => void refetchMe()}>
-            Try again
+            {t('teamChat.tryAgain')}
           </Button>
         }
       />
@@ -301,12 +305,12 @@ export const ConnectTeamChatModal = ({
         <Alert
           type="info"
           showIcon
-          title="Connect your own Telegram first."
-          description="The bot accepts the chat only from your Telegram account, so link it in Settings, then come back."
+          title={t('teamChat.connectOwnFirst')}
+          description={t('teamChat.connectOwnFirstDesc')}
         />
         <div>
           <Button key="settings" ref={settingsRef} type="primary" onClick={openSettings}>
-            Open Telegram settings
+            {t('teamChat.openTelegramSettings')}
           </Button>
         </div>
       </Flex>
@@ -316,11 +320,11 @@ export const ConnectTeamChatModal = ({
       <Alert
         type="error"
         showIcon
-        title="Couldn't prepare the link."
+        title={t('teamChat.prepareError')}
         description={errorMessage(flow.code)}
         action={
           <Button size="small" onClick={() => setFlow({ phase: 'issuing' })}>
-            Try again
+            {t('teamChat.tryAgain')}
           </Button>
         }
       />
@@ -328,7 +332,7 @@ export const ConnectTeamChatModal = ({
   } else if (flow.phase === 'expired') {
     body = (
       <Flex vertical gap={16} align="flex-start">
-        <Text>The link and the command have expired. Get a new pair to connect the chat.</Text>
+        <Text>{t('teamChat.expiredBody')}</Text>
         <Button
           key="renew"
           ref={renewRef}
@@ -336,7 +340,7 @@ export const ConnectTeamChatModal = ({
           icon={<SendOutlined />}
           onClick={() => setFlow({ phase: 'issuing' })}
         >
-          Get a new link
+          {t('teamChat.getNewLink')}
         </Button>
       </Flex>
     )
@@ -347,10 +351,7 @@ export const ConnectTeamChatModal = ({
         <ol style={{ margin: 0, paddingInlineStart: token.paddingLG }}>
           <li style={{ marginBottom: token.margin }}>
             <Flex vertical gap={8} align="flex-start">
-              <Text>
-                Open Telegram and pick the team chat. Telegram adds the bot and sends the command for
-                you.
-              </Text>
+              <Text>{t('teamChat.step1')}</Text>
               {/* A plain t.me anchor (no preview, no script), never window.open after an await. Its
                   own key: AntD's Button keeps the first ref it got. */}
               <Button
@@ -369,17 +370,14 @@ export const ConnectTeamChatModal = ({
                   setFlow({ phase: 'expired' })
                 }}
               >
-                Add the bot to a chat
+                {t('teamChat.addBot')}
               </Button>
-              <VisuallyHidden id={newTabId}>(opens in a new tab)</VisuallyHidden>
+              <VisuallyHidden id={newTabId}>{t('notifications.opensNewTab')}</VisuallyHidden>
             </Flex>
           </li>
           <li style={{ marginBottom: token.margin }}>
             <Flex vertical gap={8} align="flex-start">
-              <Text>
-                If the chat has topics, or the bot is already in the chat, send this message in the
-                chat yourself (in the topic for reports):
-              </Text>
+              <Text>{t('teamChat.step2')}</Text>
               <Text code style={{ overflowWrap: 'anywhere' }}>
                 {bind.command}
               </Text>
@@ -389,37 +387,34 @@ export const ConnectTeamChatModal = ({
                 style={{ paddingInline: 0 }}
                 onClick={() => void copyCommand(bind.command)}
               >
-                Copy command
+                {t('teamChat.copyCommand')}
               </Button>
             </Flex>
           </li>
           <li>
-            <Text>
-              The bot replies "This chat will receive the team's Friday report." This window closes
-              by itself.
-            </Text>
+            <Text>{t('teamChat.step3')}</Text>
           </li>
         </ol>
         {flow.phase === 'timedOut' ? (
           <Text>
-            Still waiting for the chat. Send the command again, or{' '}
+            {t('teamChat.stillWaiting')}
             <Button
               type="link"
               loading={chatFetching}
               style={{ paddingInline: 0, height: 'auto' }}
               onClick={() => void refetchChat()}
             >
-              Check again
+              {t('teamChat.checkAgain')}
             </Button>
           </Text>
         ) : (
           <Space size={8}>
             <Spin size="small" />
-            <Text>Waiting for the chat…</Text>
+            <Text>{t('teamChat.waitingForChat')}</Text>
           </Space>
         )}
         <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-          The link and the command work once, until {formatTimestamp(bind.expiresAt)}.
+          {t('teamChat.worksUntil', { until: formatTimestamp(bind.expiresAt) })}
         </Text>
       </Flex>
     )
@@ -434,12 +429,14 @@ export const ConnectTeamChatModal = ({
   return (
     <>
       {/* Beside the modal, so "Team chat connected" outlives its close. */}
-      <VisuallyHidden aria-live="polite">{connected ? 'Team chat connected' : ''}</VisuallyHidden>
+      <VisuallyHidden aria-live="polite">
+        {connected ? t('teamChat.connected') : ''}
+      </VisuallyHidden>
       <Modal
         open={open}
-        title={mode === 'change' ? 'Connect a different team chat' : 'Connect the team chat'}
+        title={mode === 'change' ? t('teamChat.connectDifferentTitle') : t('teamChat.connectTitle')}
         onCancel={close}
-        footer={<Button onClick={close}>Close</Button>}
+        footer={<Button onClick={close}>{t('teamChat.close')}</Button>}
         // The hidden modal keeps its last children unless they are destroyed: the token must not
         // linger in the DOM. Reopening issues a fresh token, which supersedes this one (D-17).
         destroyOnHidden

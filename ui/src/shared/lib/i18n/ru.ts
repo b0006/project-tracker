@@ -458,6 +458,19 @@ export const ru: Record<keyof typeof en, string> = {
     'Нажмите {openInApple} выше, или в Calendar выберите {fileNew} и вставьте ссылку. Поставьте {autoRefresh} на {everyHour}.',
   'calendar.stepOutlook': 'В Outlook в вебе выберите {addCalendarSubscribe}, вставьте ссылку, назовите и нажмите {import}.',
 
+  // --- API tokens ---
+  'apiToken.title': 'Выпустить API-токен',
+  'apiToken.intro':
+    'Назовите токен, чтобы узнать его в списке (например «claude-code», «my-laptop»). Сырое значение показывается ОДИН раз — скопируйте сразу.',
+  'apiToken.namePlaceholder': 'Название токена',
+  'apiToken.issue': 'Выпустить',
+  'apiToken.cancel': 'Отмена',
+  'apiToken.saved': 'Я сохранил токен',
+  'apiToken.copyNow': 'Скопируйте сейчас — больше он не покажется.',
+  'apiToken.copy': 'Копировать',
+  'apiToken.copied': 'Скопировано в буфер обмена',
+  'apiToken.useWith': 'Использовать с:',
+
   // --- WIP limits and warnings ---
   'wip.title': 'Лимиты WIP',
   'wip.loadError': 'Не удалось загрузить лимиты WIP.',

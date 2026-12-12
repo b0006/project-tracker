@@ -483,6 +483,19 @@ export const en = {
   'calendar.stepOutlook':
     'In Outlook on the web, choose {addCalendarSubscribe}, paste the link, name it and press {import}.',
 
+  // --- API tokens ---------------------------------------------------------------------------------
+  'apiToken.title': 'Issue API token',
+  'apiToken.intro':
+    'Name this token so you recognize it in the list later (e.g. "claude-code", "my-laptop"). The token\'s raw value is shown ONCE — copy it immediately.',
+  'apiToken.namePlaceholder': 'Token name',
+  'apiToken.issue': 'Issue',
+  'apiToken.cancel': 'Cancel',
+  'apiToken.saved': "I've saved the token",
+  'apiToken.copyNow': "Copy this now — it won't be shown again.",
+  'apiToken.copy': 'Copy',
+  'apiToken.copied': 'Copied to clipboard',
+  'apiToken.useWith': 'Use with:',
+
   // --- WIP limits and warnings --------------------------------------------------------------------
   'wip.title': 'WIP limits',
   'wip.loadError': "Couldn't load the WIP limits.",

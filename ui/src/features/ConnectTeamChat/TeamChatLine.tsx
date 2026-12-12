@@ -4,6 +4,7 @@ import { CheckCircleOutlined, DisconnectOutlined, SendOutlined } from '@ant-desi
 import { useDeleteTeamChatMutation, type TeamChat } from '@/entities/Telegram'
 import { errorMessage, getErrorCode } from '@/shared/api'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
+import { useLanguageContext } from '@/shared/lib/language'
 import { ConnectTeamChatModal, type ConnectTeamChatMode } from './ConnectTeamChatModal'
 
 const { Text } = Typography
@@ -37,6 +38,7 @@ const LINK_STYLE = { paddingInline: 0, height: 'auto' } as const
 export const TeamChatLine = ({ teamChat }: { teamChat: TeamChatQuery }) => {
   const { message } = App.useApp()
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   const screens = Grid.useBreakpoint()
   // Below `sm` the text comes first and the actions get their own line (UI-SPEC Responsive).
   const phone = !screens.sm
@@ -68,7 +70,7 @@ export const TeamChatLine = ({ teamChat }: { teamChat: TeamChatQuery }) => {
   const disconnect = async () => {
     try {
       await deleteTeamChat().unwrap()
-      message.success('Team chat disconnected')
+      message.success(t('teamChat.disconnected'))
     } catch (e: unknown) {
       message.error(errorMessage(getErrorCode(e)))
     }
@@ -79,9 +81,9 @@ export const TeamChatLine = ({ teamChat }: { teamChat: TeamChatQuery }) => {
     if (!isError) return null
     line = (
       <Text type="secondary">
-        Couldn't load the team chat status.{' '}
+        {t('teamChat.loadError')}{' '}
         <Button type="link" loading={isFetching} style={LINK_STYLE} onClick={() => void refetch()}>
-          Reload
+          {t('teamChat.reload')}
         </Button>
       </Text>
     )
@@ -90,9 +92,7 @@ export const TeamChatLine = ({ teamChat }: { teamChat: TeamChatQuery }) => {
     line = (
       <Space size={8} align="start">
         <SendOutlined aria-hidden style={{ color: token.colorTextSecondary }} />
-        <Text type="secondary">
-          Telegram isn't set up on this server yet, so the report can only be copied.
-        </Text>
+        <Text type="secondary">{t('teamChat.notSetUp')}</Text>
       </Space>
     )
   } else if (chat.bound && chat.broken) {
@@ -103,13 +103,13 @@ export const TeamChatLine = ({ teamChat }: { teamChat: TeamChatQuery }) => {
         showIcon
         title={
           <span style={{ overflowWrap: 'anywhere' }}>
-            The bot can't post to {chat.chat_title ?? 'the team chat'} anymore.
+            {t('teamChat.brokenTitle', { title: chat.chat_title ?? t('teamChat.theTeamChat') })}
           </span>
         }
-        description="It was removed from the chat or lost access. Connect the chat again to keep posting."
+        description={t('teamChat.brokenDesc')}
         action={
           <Button size="small" onClick={() => openModal('connect')}>
-            Connect team chat
+            {t('teamChat.connectTeamChat')}
           </Button>
         }
       />
@@ -122,31 +122,34 @@ export const TeamChatLine = ({ teamChat }: { teamChat: TeamChatQuery }) => {
           <Space size={8} align="start">
             <CheckCircleOutlined aria-hidden style={{ color: token.colorSuccess }} />
             <Text style={{ overflowWrap: 'anywhere' }}>
-              Team chat:{' '}
-              {title ? <Text strong style={{ overflowWrap: 'anywhere' }}>{title}</Text> : 'connected'}
-              {chat.thread && ', in a topic'}
+              {t('teamChat.lineLabel')}{' '}
+              {title ? (
+                <Text strong style={{ overflowWrap: 'anywhere' }}>{title}</Text>
+              ) : (
+                t('teamChat.connectedShort')
+              )}
+              {chat.thread && t('teamChat.inATopic')}
             </Text>
           </Space>
           <Flex wrap gap={8}>
             <Button type="link" style={LINK_STYLE} onClick={() => openModal('change')}>
-              Change
+              {t('teamChat.change')}
             </Button>
             <Popconfirm
               trigger="click"
-              title="Disconnect the team chat?"
+              title={t('teamChat.disconnectTitle')}
               description={
                 <span style={{ overflowWrap: 'anywhere' }}>
-                  The tracker stops posting to {title ?? 'the team chat'}. The bot stays in the chat
-                  until someone removes it.
+                  {t('teamChat.disconnectDesc', { title: title ?? t('teamChat.theTeamChat') })}
                 </span>
               }
-              okText="Disconnect"
-              cancelText="Keep it"
+              okText={t('teamChat.disconnect')}
+              cancelText={t('teamChat.keepIt')}
               okButtonProps={{ danger: true }}
               onConfirm={disconnect}
             >
               <Button type="link" danger icon={<DisconnectOutlined />} style={LINK_STYLE}>
-                Disconnect
+                {t('teamChat.disconnect')}
               </Button>
             </Popconfirm>
           </Flex>
@@ -154,8 +157,11 @@ export const TeamChatLine = ({ teamChat }: { teamChat: TeamChatQuery }) => {
         {chat.bound_at && (
           <Text type="secondary" style={{ fontSize: token.fontSizeSM, overflowWrap: 'anywhere' }}>
             {chat.bound_by
-              ? `Connected by ${chat.bound_by} on ${formatTimestamp(chat.bound_at)}.`
-              : `Connected on ${formatTimestamp(chat.bound_at)}.`}
+              ? t('teamChat.connectedBy', {
+                  name: chat.bound_by,
+                  when: formatTimestamp(chat.bound_at),
+                })
+              : t('teamChat.connectedOn', { when: formatTimestamp(chat.bound_at) })}
           </Text>
         )}
       </Flex>
@@ -165,10 +171,10 @@ export const TeamChatLine = ({ teamChat }: { teamChat: TeamChatQuery }) => {
       <Flex {...row}>
         <Space size={8} align="start">
           <SendOutlined aria-hidden style={{ color: token.colorTextSecondary }} />
-          <Text>Team chat: not connected. Connect it to post the report from here.</Text>
+          <Text>{t('teamChat.notConnected')}</Text>
         </Space>
         <Button type="link" style={LINK_STYLE} onClick={() => openModal('connect')}>
-          Connect team chat
+          {t('teamChat.connectTeamChat')}
         </Button>
       </Flex>
     )

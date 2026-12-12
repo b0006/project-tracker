@@ -29,22 +29,13 @@ import {
   type WipLimitField,
 } from '@/entities/Wip'
 import { errorMessage, getErrorCode, getErrorExtra } from '@/shared/api'
+import { useLanguageContext } from '@/shared/lib/language'
 import { UserAvatar } from '@/shared/ui/UserAvatar'
 import { VisuallyHidden } from '@/shared/ui/VisuallyHidden'
 
 const { Text } = Typography
 
-const LABEL: Record<WipLimitField, string> = {
-  person_limit: 'Per person',
-  blocked_extra: 'Extra when blocked',
-  review_limit: 'Review queue',
-}
-
 type Range = { readonly min: number; readonly max: number }
-
-const rangeLine = ({ min, max }: Range) => `From ${min} to ${max}.`
-const emptyLine = ({ min, max }: Range) => `Enter a number from ${min} to ${max}.`
-const outOfRangeLine = ({ min, max }: Range) => `Use a whole number from ${min} to ${max}.`
 
 /** One team field as the lead stages it: a value, or a reset to the env default. */
 interface FieldState {
@@ -127,6 +118,7 @@ interface Props {
  * ranges, never from the server's detail.
  */
 export const WipLimitsControl = ({ people }: Props) => {
+  const { t } = useLanguageContext()
   const isLead = useSelector(selectIsLead)
   const { data, isError, refetch } = useGetTeamSettingsQuery()
 
@@ -135,16 +127,16 @@ export const WipLimitsControl = ({ people }: Props) => {
       <Alert
         type="error"
         showIcon
-        title="Couldn't load the WIP limits."
-        description="Check your connection and try again."
-        action={<Button onClick={() => void refetch()}>Reload limits</Button>}
+        title={t('wip.loadError')}
+        description={t('settings.checkConnection')}
+        action={<Button onClick={() => void refetch()}>{t('wip.reloadLimits')}</Button>}
       />
     )
   }
   if (!data) {
     const skeleton = <Skeleton active title={false} paragraph={{ rows: 1 }} />
     return isLead ? (
-      <Card size="small" title="WIP limits">
+      <Card size="small" title={t('wip.title')}>
         {skeleton}
       </Card>
     ) : (
@@ -171,9 +163,15 @@ interface LeadCardProps {
 
 const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
   const { message } = App.useApp()
+  const { t } = useLanguageContext()
   const { token } = theme.useToken()
   const screens = Grid.useBreakpoint()
   const phone = !screens.md
+  const LABEL: Record<WipLimitField, string> = {
+    person_limit: t('wip.perPerson'),
+    blocked_extra: t('wip.extraWhenBlocked'),
+    review_limit: t('wip.reviewQueue'),
+  }
   const [patch, { isLoading: saving }] = usePatchTeamSettingsMutation()
 
   // The answer the form was initialised from: its revision goes with the next Save.
@@ -285,10 +283,12 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
   const checkEmpty = (staged: StagedOverride[]): boolean => {
     const fe: Partial<Record<WipLimitField, string>> = {}
     for (const f of WIP_LIMIT_FIELDS) {
-      if (!form[f].reset && form[f].value === null) fe[f] = emptyLine(WIP_LIMIT_RANGES[f])
+      if (!form[f].reset && form[f].value === null)
+        fe[f] = t('wip.emptyLine', { min: WIP_LIMIT_RANGES[f].min, max: WIP_LIMIT_RANGES[f].max })
     }
     const re: Record<number, string> = {}
-    for (const o of staged) if (o.value === null) re[o.user_id] = emptyLine(OVERRIDE_RANGE)
+    for (const o of staged)
+      if (o.value === null) re[o.user_id] = t('wip.emptyLine', { min: OVERRIDE_RANGE.min, max: OVERRIDE_RANGE.max })
     setFieldErrors(fe)
     setRowErrors(re)
     if (Object.keys(re).length > 0) setPanelOpen(true)
@@ -310,11 +310,13 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
         const field = typeof extra.field === 'string' ? extra.field : undefined
         if (field !== undefined && Object.hasOwn(WIP_LIMIT_RANGES, field)) {
           const f = field as WipLimitField
-          setFieldErrors({ [f]: outOfRangeLine(WIP_LIMIT_RANGES[f]) })
+          setFieldErrors({
+            [f]: t('wip.outOfRangeLine', { min: WIP_LIMIT_RANGES[f].min, max: WIP_LIMIT_RANGES[f].max }),
+          })
           return
         }
         if (field === 'override' && rowShown) {
-          setRowErrors({ [userId]: outOfRangeLine(OVERRIDE_RANGE) })
+          setRowErrors({ [userId]: t('wip.outOfRangeLine', { min: OVERRIDE_RANGE.min, max: OVERRIDE_RANGE.max }) })
           setPanelOpen(true)
           return
         }
@@ -347,7 +349,7 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
       const res = await patch({ teamSettingsPatch: body }).unwrap()
       adopt(res)
       setExpanded(false)
-      message.success('WIP limits saved.')
+      message.success(t('wip.saved'))
     } catch (e) {
       showServerError(e, toSave)
     } finally {
@@ -366,7 +368,7 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
       <Flex wrap gap={8} align="center">
         {sentence}
         <WipHistoryPopover history={shown.history} />
-        <Button onClick={() => setExpanded(true)}>Edit limits</Button>
+        <Button onClick={() => setExpanded(true)}>{t('wip.editLimits')}</Button>
       </Flex>
     )
   }
@@ -375,11 +377,11 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
   const linkSize = phone ? 'middle' : 'small'
 
   const helper = (f: WipLimitField): ReactNode => {
-    if (form[f].reset) return 'Default — saves on Save limits.'
+    if (form[f].reset) return t('wip.resetSavesOnSave')
     if (base.overridden[f]) {
       return (
         <>
-          Default {base.defaults[f]} ·{' '}
+          {t('wip.defaultWithValue', { value: base.defaults[f] })}
           <Button
             type="link"
             size={linkSize}
@@ -388,18 +390,18 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
             disabled={saving}
             style={{ padding: 0, height: 'auto' }}
           >
-            Reset to default
+            {t('wip.resetToDefault')}
           </Button>
         </>
       )
     }
-    return form[f].value === base.defaults[f] ? 'Default' : `Default ${base.defaults[f]}`
+    return form[f].value === base.defaults[f] ? t('wip.default') : t('wip.defaultWithValue', { value: base.defaults[f] })
   }
 
   const fields = WIP_LIMIT_FIELDS.map((f) => {
     const id = `wip-limit-${f}`
     const error = fieldErrors[f]
-    const range = rangeLine(WIP_LIMIT_RANGES[f])
+    const range = t('wip.rangeLine', { min: WIP_LIMIT_RANGES[f].min, max: WIP_LIMIT_RANGES[f].max })
     return (
       <Flex key={f} vertical gap={4} style={phone ? { width: '100%' } : undefined}>
         <label htmlFor={id} style={small}>
@@ -454,7 +456,7 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
     >
       {dirty && (
         <Text type="secondary" style={small}>
-          Unsaved changes ·{' '}
+          {t('wip.unsavedChanges')}
           <Button
             type="link"
             size={linkSize}
@@ -462,7 +464,7 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
             disabled={saving}
             style={{ padding: 0, height: 'auto' }}
           >
-            Discard changes
+            {t('wip.discardChanges')}
           </Button>
         </Text>
       )}
@@ -474,13 +476,13 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
         onClick={() => void save()}
         aria-describedby={addBlocks ? 'wip-add-pending' : undefined}
       >
-        Save limits
+        {t('wip.saveLimits')}
       </Button>
       {/* Visible text, not only the disabled button's description (a disabled button is not
           in the Tab order). */}
       {addBlocks && (
         <Text type="secondary" style={small} id="wip-add-pending">
-          Add or clear the new override first.
+          {t('wip.addOrClearFirst')}
         </Text>
       )}
     </Flex>
@@ -492,17 +494,18 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
     .map((p) => ({ value: p.id, label: p.name }))
   const colorOf = (id: number) => people.find((p) => p.id === id)?.avatar_color ?? null
   const summary =
-    staged.length === 0 ? 'None' : staged.map((o) => `${o.name} ${o.value ?? '–'}`).join(', ')
+    staged.length === 0
+      ? t('wip.none')
+      : staged.map((o) => `${o.name} ${o.value ?? '–'}`).join(', ')
   const controlWidth = (w: number) => ({ width: phone ? '100%' : w })
 
   const overridesBody = (
     <Flex vertical gap={8}>
       <Text type="secondary" style={small}>
-        A personal limit replaces the per-person limit for that teammate. The extra when blocked
-        still adds on top.
+        {t('wip.overridesIntro')}
       </Text>
       {staged.length === 0 ? (
-        <Text type="secondary">No personal limits. Everyone uses the team limit.</Text>
+        <Text type="secondary">{t('wip.noOverrides')}</Text>
       ) : (
         staged.map((o) => {
           const error = rowErrors[o.user_id]
@@ -514,7 +517,7 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
                 <Text style={{ overflowWrap: 'anywhere', minWidth: 0 }}>{o.name}</Text>
                 <InputNumber
                   id={id}
-                  aria-label={`${o.name}'s limit`}
+                  aria-label={t('wip.personLimit', { name: o.name })}
                   precision={0}
                   min={OVERRIDE_RANGE.min}
                   max={OVERRIDE_RANGE.max}
@@ -528,11 +531,11 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
                 />
                 <Button
                   icon={<MinusCircleOutlined aria-hidden />}
-                  aria-label={`Remove ${o.name}'s limit`}
+                  aria-label={t('wip.removePersonLimit', { name: o.name })}
                   onClick={() => removeOverride(o.user_id)}
                   disabled={saving}
                 >
-                  Remove limit
+                  {t('wip.removeLimit')}
                 </Button>
               </Flex>
               {error && (
@@ -546,8 +549,8 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
       )}
       <Flex gap={8} align="center" wrap>
         <Select
-          aria-label="Teammate"
-          placeholder="Pick a teammate"
+          aria-label={t('wip.teammate')}
+          placeholder={t('wip.pickTeammate')}
           showSearch
           optionFilterProp="label"
           options={options}
@@ -559,7 +562,7 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
           style={controlWidth(200)}
         />
         <InputNumber
-          aria-label="New personal limit"
+          aria-label={t('wip.newPersonalLimit')}
           precision={0}
           min={OVERRIDE_RANGE.min}
           max={OVERRIDE_RANGE.max}
@@ -573,11 +576,11 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
           onClick={addOverride}
           disabled={saving || addUser === undefined || addValue === null}
         >
-          Add override
+          {t('wip.addOverride')}
         </Button>
         {pendingAdd && (
           <Button type="link" size={linkSize} onClick={clearAdd} disabled={saving}>
-            Clear
+            {t('wip.clear')}
           </Button>
         )}
       </Flex>
@@ -587,7 +590,7 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
   return (
     <Card
       size="small"
-      title="WIP limits"
+      title={t('wip.title')}
       extra={<WipHistoryPopover history={shown.history} />}
     >
       <Flex vertical gap={16}>
@@ -595,12 +598,12 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
           <Alert
             type="warning"
             showIcon
-            title="Someone changed the limits. Reload to see the latest."
-            action={<Button onClick={() => void reloadLimits()}>Reload limits</Button>}
+            title={t('wip.stale')}
+            action={<Button onClick={() => void reloadLimits()}>{t('wip.reloadLimits')}</Button>}
           />
         )}
         <Text type="secondary" style={small}>
-          Soft limits: people get a warning, nothing is blocked.
+          {t('wip.softLimits')}
         </Text>
         <Flex wrap gap={16} align="flex-start" vertical={phone}>
           {fields}
@@ -617,7 +620,7 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
               key: 'overrides',
               label: (
                 <Flex gap={8} wrap>
-                  <span>Per-person limits</span>
+                  <span>{t('wip.perPersonLimits')}</span>
                   <Text type="secondary" style={{ overflowWrap: 'anywhere' }}>
                     {summary}
                   </Text>
