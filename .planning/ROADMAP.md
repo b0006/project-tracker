@@ -881,10 +881,25 @@ Plans:
   3. No hardcoded user-facing English remains in the page components: every string goes through `t()` with the flat `en`/`ru` dictionaries, and `ru` is typed to cover every key, so a missing translation fails the type check.
   4. All existing tests pass (English-asserting tests mock the language context, as the shell tests already do), and the full vitest, lint and build gates stay green.
 
-**Plans:** 0 plans
+**Plans:** 16 plans in 16 waves (each wave touches the shared `en.ts`/`ru.ts` dictionaries, so waves are serialized)
 
 Plans:
-- [ ] TBD (run /gsd-plan-phase 13 to break down)
+- [ ] 13-01-PLAN.md — Wave 1 (tracer): My Work + notifications + describeEvent
+- [ ] 13-02-PLAN.md — Wave 2: Settings + WIP/time-zone entities
+- [ ] 13-03-PLAN.md — Wave 3: Team
+- [ ] 13-04-PLAN.md — Wave 4: Board + ticket lists + Quick open + list actions
+- [ ] 13-05-PLAN.md — Wave 5: Ticket page + Ticket entity + comments/attachments/activity
+- [ ] 13-06-PLAN.md — Wave 6: Report (my + team)
+- [ ] 13-07-PLAN.md — Wave 7: Roadmap + Phase
+- [ ] 13-08-PLAN.md — Wave 8: ТЗ coverage
+- [ ] 13-09-PLAN.md — Wave 9: Meetings
+- [ ] 13-10-PLAN.md — Wave 10: Docs
+- [ ] 13-11-PLAN.md — Wave 11: GitHub
+- [ ] 13-12-PLAN.md — Wave 12: Users
+- [ ] 13-13-PLAN.md — Wave 13: Daily
+- [ ] 13-14-PLAN.md — Wave 14: Auth + change password
+- [ ] 13-15-PLAN.md — Wave 15: Cycles
+- [ ] 13-16-PLAN.md — Wave 16: Shared (error copy + shared UI + date/age/plural helpers)
 
 **UI hint**: yes
 **Notes**:
