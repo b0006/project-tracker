@@ -2,9 +2,10 @@ import { Card, Flex, Progress, Skeleton, Typography, theme } from 'antd'
 import { Link } from 'react-router-dom'
 import { formatCycleRange } from '@/entities/Cycle'
 import { getRouteCycles } from '@/shared/const/router'
-import { plural } from '@/shared/lib/plural'
+import { useLanguageContext } from '@/shared/lib/language'
 import { progressFill } from '@/shared/lib/progressFill'
 import type { CycleProgress } from '../../model/types'
+import { ticketsWord } from '../../lib/words'
 
 const { Text } = Typography
 
@@ -20,22 +21,28 @@ interface Props {
  * and "12 of 30 tickets done", never a share or a score. Presentational, data via props, so the
  * Team page and My work (03-07) share it from `entities/Team`.
  */
-export const CycleProgressCard = ({ progress, title = 'This week' }: Props) => {
+export const CycleProgressCard = ({ progress, title }: Props) => {
   const { token } = theme.useToken()
+  const { t, language } = useLanguageContext()
+  const heading = title ?? t('team.thisWeek')
 
   let body
   if (!progress) {
     body = <Skeleton active paragraph={{ rows: 1 }} />
   } else {
     const week = `${progress.key} · ${formatCycleRange(progress.first_day, progress.last_day)}`
-    const line = `${progress.done} of ${plural(progress.total, 'ticket')} done`
+    const line = t('team.progressLine', {
+      done: progress.done,
+      total: progress.total,
+      tickets: ticketsWord(progress.total, language),
+    })
     body =
       progress.total === 0 ? (
         <Flex vertical gap={4}>
           <Text type="secondary">{week}</Text>
           <Flex gap={8} wrap align="baseline">
-            <Text>Nothing in this week's cycle yet.</Text>
-            <Link to={getRouteCycles()}>Open this week</Link>
+            <Text>{t('team.emptyWeek')}</Text>
+            <Link to={getRouteCycles()}>{t('team.openThisWeek')}</Link>
           </Flex>
         </Flex>
       ) : (
@@ -46,7 +53,7 @@ export const CycleProgressCard = ({ progress, title = 'This week' }: Props) => {
             {...progressFill(progress.done, progress.total)}
             showInfo={false}
             strokeColor={token.colorSuccess}
-            aria-label={`This week: ${line}`}
+            aria-label={`${heading}: ${line}`}
             // AntD sets aria-valuenow to the fill percent; say the count instead (UI2-WR-05).
             aria-valuetext={line}
           />
@@ -57,5 +64,5 @@ export const CycleProgressCard = ({ progress, title = 'This week' }: Props) => {
       )
   }
 
-  return <Card title={title}>{body}</Card>
+  return <Card title={heading}>{body}</Card>
 }

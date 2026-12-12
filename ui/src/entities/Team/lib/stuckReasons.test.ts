@@ -29,4 +29,11 @@ describe('blockerDayLabel', () => {
   it('shows the raw day without a server day', () => {
     expect(blockerDayLabel('2026-11-11', undefined)).toBe('2026-11-11')
   })
+
+  it('words today and yesterday in the active language', () => {
+    expect(blockerDayLabel('2026-11-12', '2026-11-12', 'ru')).toBe('сегодня')
+    expect(blockerDayLabel('2026-11-11', '2026-11-12', 'ru')).toBe('вчера')
+    // A date keeps the server's formatting in either language.
+    expect(blockerDayLabel('2026-11-09', '2026-11-12', 'ru')).toBe('Mon, Nov 9')
+  })
 })

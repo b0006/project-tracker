@@ -1,4 +1,6 @@
+import type { Language } from '@/shared/const/languages'
 import { formatTeamDay } from '@/shared/lib/formatTeamDay'
+import { translate } from '@/shared/lib/i18n'
 
 /** The stuck fields a ticket row carries (`TeamTicket` and `StuckTicket`, 05.4-14). */
 interface StuckFields {
@@ -19,9 +21,25 @@ export const showsAgeReason = ({ reasons, stuck_days }: StuckFields): boolean =>
 }
 
 /**
+ * `today` / `yesterday` when the day is within one team day of `today`, else null: the
+ * relation a daily blocker is worded by (`… daily yesterday` against `… daily on Tue, Nov 3`).
+ * `formatTeamDay` returns those two words as its own relative markers.
+ */
+export const relativeDay = (day: string, today: string | undefined): 'today' | 'yesterday' | null => {
+  if (!today) return null
+  const label = formatTeamDay(day, today)
+  return label === 'today' || label === 'yesterday' ? label : null
+}
+
+/**
  * The day a daily named the ticket as a blocker, as `today` / `yesterday` from the server's team
  * day (`today`, TEAM_TZ), or `Tue, Nov 3` when a longer window reaches further back. Without a
- * server day the raw date is shown.
+ * server day the raw date is shown. The relative words follow `language`; a date stays as the
+ * server formats it.
  */
-export const blockerDayLabel = (day: string, today: string | undefined): string =>
-  today ? formatTeamDay(day, today) : day
+export const blockerDayLabel = (day: string, today: string | undefined, language: Language = 'en'): string => {
+  const relative = relativeDay(day, today)
+  if (relative === 'today') return translate(language, 'team.today')
+  if (relative === 'yesterday') return translate(language, 'team.yesterday')
+  return today ? formatTeamDay(day, today) : day
+}

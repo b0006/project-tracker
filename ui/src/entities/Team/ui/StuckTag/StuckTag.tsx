@@ -1,6 +1,7 @@
 import { Tag, Tooltip } from 'antd'
 import { HourglassOutlined } from '@ant-design/icons'
-import { plural } from '@/shared/lib/plural'
+import { useLanguageContext } from '@/shared/lib/language'
+import { daysWord } from '../../lib/words'
 
 interface Props {
   /** Team days since the ticket's last status change (`stuck_days` from the server). */
@@ -14,7 +15,9 @@ interface Props {
  * tag takes role="img" because screen readers ignore an aria-label on a plain span (UI2-WR-04).
  */
 export const StuckTag = ({ days }: Props) => {
-  const meaning = `No status change for ${plural(days, 'day')}`
+  const { t, language } = useLanguageContext()
+  const span = daysWord(days, language)
+  const meaning = t('team.noStatusChange', { days: span })
   return (
     <Tooltip title={`${meaning}.`}>
       <Tag
@@ -25,7 +28,7 @@ export const StuckTag = ({ days }: Props) => {
         aria-label={meaning}
         style={{ marginInlineEnd: 0 }}
       >
-        {`Stuck · ${plural(days, 'day')}`}
+        {t('team.stuckTag', { days: span })}
       </Tag>
     </Tooltip>
   )
