@@ -3,7 +3,8 @@
  * every one of them. Keys are flat (dot-separated) so `t()` stays a trivial lookup.
  */
 export const en = {
-  'header.search': 'Search tickets',
+  'header.search': 'Search',
+  'header.searchTickets': 'Search tickets',
   'header.settings': 'Settings',
   'header.logOut': 'Log out',
   'header.openNavigation': 'Open navigation',

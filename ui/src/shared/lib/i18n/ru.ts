@@ -1,7 +1,8 @@
 import { en } from './en'
 
 export const ru: Record<keyof typeof en, string> = {
-  'header.search': 'Поиск тикетов',
+  'header.search': 'Поиск',
+  'header.searchTickets': 'Поиск тикетов',
   'header.settings': 'Настройки',
   'header.logOut': 'Выйти',
   'header.openNavigation': 'Открыть навигацию',

@@ -22,12 +22,12 @@ vi.mock('@/shared/lib/theme', () => ({
   useThemeContext: () => ({ isDarkMode: false, toggleTheme: vi.fn(), tokens: { colorBgHeader: '' } }),
 }))
 vi.mock('@/shared/lib/language', async () => {
-  const { translate, en } = await import('@/shared/lib/i18n')
+  const { translate } = await import('@/shared/lib/i18n')
   return {
     useLanguageContext: () => ({
       language: 'en' as const,
       setLanguage: vi.fn(),
-      t: (key: keyof typeof en, params?: Record<string, string | number>) =>
+      t: (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
         translate('en', key, params),
     }),
     LANGUAGE_CONFIGS: [

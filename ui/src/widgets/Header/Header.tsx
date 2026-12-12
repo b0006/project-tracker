@@ -13,6 +13,7 @@ import { RoleTag, isLeadUser, isSubLead, selectUser } from '@/entities/User'
 import { useLogout } from '@/features/Logout'
 import { LanguageSwitcher } from '@/features/LanguageSwitcher'
 import { useThemeContext } from '@/shared/lib/theme'
+import { useLanguageContext } from '@/shared/lib/language'
 import { getRouteSettings } from '@/shared/const/router'
 import { NotificationBell } from '@/widgets/NotificationBell'
 import { UserAvatar } from '@/shared/ui/UserAvatar'
@@ -37,15 +38,17 @@ interface Props {
 // The hint only; a wrong guess changes the label, not the shortcut (both keys work everywhere).
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.userAgent)
 const SHORTCUT_HINT = IS_MAC ? '⌘K' : 'Ctrl K'
-const SEARCH_LABEL = `Search tickets (${IS_MAC ? '⌘K' : 'Ctrl+K'})`
+const SHORTCUT_FULL = IS_MAC ? '⌘K' : 'Ctrl+K'
 
 export const Header = ({ collapsed, onOpenSearch, isPhone = false, onOpenNav, navOpen = false }: Props) => {
   const user = useSelector(selectUser)
   const navigate = useNavigate()
   const handleLogout = useLogout()
   const { isDarkMode, toggleTheme, tokens } = useThemeContext()
+  const { t } = useLanguageContext()
   const { token } = theme.useToken()
   const screens = Grid.useBreakpoint()
+  const searchLabel = `${t('header.searchTickets')} (${SHORTCUT_FULL})`
 
   return (
     <AntHeader
@@ -69,7 +72,7 @@ export const Header = ({ collapsed, onOpenSearch, isPhone = false, onOpenNav, na
           <Button
             type="text"
             icon={<MenuOutlined />}
-            aria-label="Open navigation"
+            aria-label={t('header.openNavigation')}
             aria-expanded={navOpen}
             onClick={onOpenNav}
           />
@@ -85,13 +88,13 @@ export const Header = ({ collapsed, onOpenSearch, isPhone = false, onOpenNav, na
         {onOpenSearch && (
           <Button
             icon={<SearchOutlined />}
-            aria-label={SEARCH_LABEL}
-            title={screens.sm ? undefined : SEARCH_LABEL}
+            aria-label={searchLabel}
+            title={screens.sm ? undefined : searchLabel}
             onClick={onOpenSearch}
           >
             {screens.sm && (
               <>
-                Search <Text keyboard>{SHORTCUT_HINT}</Text>
+                {t('header.search')} <Text keyboard>{SHORTCUT_HINT}</Text>
               </>
             )}
           </Button>
@@ -129,16 +132,16 @@ export const Header = ({ collapsed, onOpenSearch, isPhone = false, onOpenNav, na
                   {
                     key: 'settings',
                     icon: <SettingOutlined />,
-                    label: 'Settings',
+                    label: t('header.settings'),
                     onClick: () => navigate(getRouteSettings()),
                   },
-                  { key: 'logout', icon: <LogoutOutlined />, label: 'Log out', onClick: handleLogout },
+                  { key: 'logout', icon: <LogoutOutlined />, label: t('header.logOut'), onClick: handleLogout },
                 ],
               }}
             >
               <Button
                 type="text"
-                aria-label={`Account menu for ${user.name}`}
+                aria-label={t('header.accountMenu', { name: user.name })}
                 style={{ display: 'inline-flex', alignItems: 'center', gap: 8, paddingInline: 4 }}
               >
                 <UserAvatar name={user.name} color={user.avatar_color} size="small" />

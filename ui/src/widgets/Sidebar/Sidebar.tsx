@@ -26,6 +26,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { useSelector } from 'react-redux'
 import { selectIsLead } from '@/entities/User'
 import { useThemeContext } from '@/shared/lib/theme'
+import { useLanguageContext } from '@/shared/lib/language'
 import { APP_NAME } from '@/shared/const/app'
 import {
   getRouteActive,
@@ -78,6 +79,7 @@ export const Sidebar = ({
   const { pathname } = useLocation()
   const { token } = theme.useToken()
   const { tokens } = useThemeContext()
+  const { t } = useLanguageContext()
   const [logoHovered, setLogoHovered] = useState(false)
   // Members get no Users or GitHub item at all, not a disabled one (UI-SPEC §1). The sidebar renders
   // only after the session boot has set the user, so the item never flashes for a member.
@@ -87,37 +89,37 @@ export const Sidebar = ({
   // Dashboard item is gone and /dashboard redirects to /. Team owns TeamOutlined, so Users moved to
   // IdcardOutlined: two equal icons in the collapsed sidebar would be ambiguous (U11).
   const items = [
-    { key: getRouteRoot(),      icon: <HomeOutlined />,         label: 'My work' },
-    { key: getRouteTeam(),      icon: <TeamOutlined />,         label: 'Team' },
+    { key: getRouteRoot(),      icon: <HomeOutlined />,         label: t('nav.myWork') },
+    { key: getRouteTeam(),      icon: <TeamOutlined />,         label: t('nav.team') },
     // Everyone (D-13, UI-SPEC U2): the async daily, right after Team; the prefix match lights it
     // on /daily?day=… and /daily?user=… (the pathname carries no query).
-    { key: getRouteDaily(),     icon: <CarryOutOutlined />,     label: 'Daily' },
+    { key: getRouteDaily(),     icon: <CarryOutOutlined />,     label: t('nav.daily') },
     // Everyone (D-17, Phase 7 UI-SPEC U48): the team's meetings, right after Daily; the prefix
     // match lights it on /meetings with any query.
-    { key: getRouteMeetings(),  icon: <CalendarOutlined />,     label: 'Meetings' },
-    { key: getRouteReport(),    icon: <FileTextOutlined />,     label: 'Report' },
-    { key: getRouteBoard(),     icon: <AppstoreOutlined />,     label: 'Board' },
-    { key: getRouteCycles(),    icon: <ScheduleOutlined />,     label: 'Cycles' },
-    { key: getRouteActive(),    icon: <ThunderboltOutlined />,  label: 'Active' },
-    { key: getRouteMyBacklog(), icon: <InboxOutlined />,        label: 'My Backlog' },
-    { key: getRouteBacklog(),   icon: <UnorderedListOutlined />, label: 'Backlog' },
-    { key: getRouteArchive(),   icon: <ContainerOutlined />,    label: 'Archive' },
+    { key: getRouteMeetings(),  icon: <CalendarOutlined />,     label: t('nav.meetings') },
+    { key: getRouteReport(),    icon: <FileTextOutlined />,     label: t('nav.report') },
+    { key: getRouteBoard(),     icon: <AppstoreOutlined />,     label: t('nav.board') },
+    { key: getRouteCycles(),    icon: <ScheduleOutlined />,     label: t('nav.cycles') },
+    { key: getRouteActive(),    icon: <ThunderboltOutlined />,  label: t('nav.active') },
+    { key: getRouteMyBacklog(), icon: <InboxOutlined />,        label: t('nav.myBacklog') },
+    { key: getRouteBacklog(),   icon: <UnorderedListOutlined />, label: t('nav.backlog') },
+    { key: getRouteArchive(),   icon: <ContainerOutlined />,    label: t('nav.archive') },
     // Everyone (D-11, UI-SPEC U2): the roadmap, plan before reference, so right before Docs; the
     // prefix match lights it on /roadmap/….
-    { key: getRouteRoadmap(),   icon: <NodeIndexOutlined />,    label: 'Roadmap' },
+    { key: getRouteRoadmap(),   icon: <NodeIndexOutlined />,    label: t('nav.roadmap') },
     // Everyone (D-13, UI-SPEC U2): the ТЗ coverage, right after Roadmap; the prefix match lights
     // it on /tz with any query (the query is not part of the pathname).
-    { key: getRouteTz(),        icon: <FileDoneOutlined />,     label: 'ТЗ' },
+    { key: getRouteTz(),        icon: <FileDoneOutlined />,     label: t('nav.tz') },
     // Everyone (D-16, UI-SPEC U32): the Docs space; the prefix match lights it on /docs/….
-    { key: getRouteDocs(),      icon: <ReadOutlined />,         label: 'Docs' },
+    { key: getRouteDocs(),      icon: <ReadOutlined />,         label: t('nav.docs') },
     // Lead-only, like Users, and right after it (UI-SPEC U23): the GitHub status page.
     ...(isLead
       ? [
-          { key: getRouteUsers(),  icon: <IdcardOutlined />, label: 'Users' },
-          { key: getRouteGitHub(), icon: <GithubOutlined />, label: 'GitHub' },
+          { key: getRouteUsers(),  icon: <IdcardOutlined />, label: t('nav.users') },
+          { key: getRouteGitHub(), icon: <GithubOutlined />, label: t('nav.github') },
         ]
       : []),
-    { key: getRouteSettings(),  icon: <SettingOutlined />,      label: 'Settings' },
+    { key: getRouteSettings(),  icon: <SettingOutlined />,      label: t('nav.settings') },
   ]
 
   // My work only on exactly `/` (every path starts with `/`); a prefix match for the rest keeps
@@ -150,7 +152,7 @@ export const Sidebar = ({
   if (variant === 'drawer') {
     // One item list and one selectedKey for both variants, so members never get Users here either.
     return (
-      <nav aria-label="Navigation">
+      <nav aria-label={t('nav.label')}>
         <div
           style={{
             height: HEADER_HEIGHT,
@@ -173,7 +175,7 @@ export const Sidebar = ({
             {APP_NAME}
           </span>
           {onClose && (
-            <Button type="text" icon={<CloseOutlined />} aria-label="Close navigation" onClick={onClose} />
+            <Button type="text" icon={<CloseOutlined />} aria-label={t('nav.close')} onClick={onClose} />
           )}
         </div>
         {menu}
