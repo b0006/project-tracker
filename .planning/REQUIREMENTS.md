@@ -215,6 +215,14 @@ Cross-cutting rule for every requirement:
 - [x] **PRD-04**: `/github` Scheduled jobs lists the digest job; no REST or MCP change unless proven necessary (then OpenAPI + codegen committed); ADR, ARCHITECTURE, CLAUDE.md, deploy/README, CHANGELOG describe it.
 - [ ] **PRD-05**: Full api and ui suites green locally; UAT on the fake transport; a real-Telegram check only with the lead's yes.
 
+### Localization (Phase 13)
+
+- [ ] **L10N-01**: Russian is the default interface language on first load; the header switcher (RU/EN, next to the theme toggle) changes it everywhere without a reload, persists the choice in localStorage, and applies AntD's own texts through the `ConfigProvider` locale (`ru_RU` / `en_US`).
+- [ ] **L10N-02**: Every page — Settings, Board, Ticket, Team, Report, Team report, Roadmap, Phase, ТЗ, Meetings, Docs, GitHub, Users, Daily, My work — plus its widgets, forms, empty states, tooltips and aria-labels reads Russian under `ru` and English under `en`.
+- [ ] **L10N-03**: No hardcoded user-facing English remains in the page components: every string goes through `t()` with the flat `en`/`ru` dictionaries, and `ru` is typed to cover every key, so a missing translation fails the type check.
+- [ ] **L10N-04**: English-asserting tests mock the language context (as the shell tests already do), and the full vitest, lint and build gates stay green.
+- [ ] **L10N-05**: The phase is UI-only: no REST, MCP, worker or migration change; the API and MCP contracts stay in English (they are machine-facing).
+
 ### MCP & API
 
 - [x] **MCP-01**: Every v1 feature is available as REST endpoints and as flat, verb-named MCP tools (about 20–25 in total). Tools take human keys: `UL-42`, usernames, `2026-W46`, `spec:auth`. (Phase 5: 29 tools; ADR 0019 raised the cap to 30. Phase 5.2: 32 tools; ADR 0022 raised the cap to 36. Phase 6: 33 tools (`post_team_report`, ADR 0023). Phase 5.3: 34 tools (under ADR 0022's cap of 36).)
