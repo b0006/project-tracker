@@ -10,6 +10,18 @@ import { ChangePasswordPage } from './ChangePasswordPage'
 
 const changePassword = vi.fn()
 
+vi.mock('@/shared/lib/language', async () => {
+  const { translate } = await import('@/shared/lib/i18n')
+  return {
+    useLanguageContext: () => ({
+      language: 'en' as const,
+      setLanguage: vi.fn(),
+      t: (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
+        translate('en', key, params),
+    }),
+  }
+})
+
 vi.mock('@/entities/User', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/entities/User')>()),
   useChangePasswordMutation: () => [changePassword, { isLoading: false }],

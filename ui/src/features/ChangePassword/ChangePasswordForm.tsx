@@ -3,6 +3,7 @@ import { App, Button, Form, Input, type InputRef } from 'antd'
 import { setUser, useChangePasswordMutation } from '@/entities/User'
 import { errorMessage, getErrorCode, setAccessToken } from '@/shared/api'
 import { useAppDispatch } from '@/shared/lib/hooks'
+import { useLanguageContext } from '@/shared/lib/language'
 
 type Mode = 'forced' | 'settings'
 
@@ -27,29 +28,14 @@ interface Values {
 
 // UI-SPEC "Forced change-password page" and "Settings › Change password card". The two modes
 // differ only in wording and size; the rules and the error map are the same.
-const COPY = {
-  forced: {
-    currentLabel: 'Temporary password',
-    currentRequired: 'Enter the temporary password you were given.',
-    newExtra: "At least 10 characters. It can't be your username or the temporary password.",
-    reused: 'Choose a password different from the temporary one.',
-    sessionEnded:
-      'Your sign-in link session ended. Enter the temporary password, or sign in by email link again.',
-    submit: 'Set password',
-  },
-  settings: {
-    currentLabel: 'Current password',
-    currentRequired: 'Enter your current password.',
-    newExtra: "At least 10 characters. It can't be your username or your current password.",
-    reused: 'Choose a password different from your current one.',
-    sessionEnded:
-      'Your sign-in link session ended. Enter your current password, or sign in by email link again.',
-    submit: 'Change password',
-  },
-} as const
-
-// The new-password hint while the current password is not asked for (UI-SPEC, both modes).
-const NEW_EXTRA_LINK = "At least 10 characters. It can't be your username."
+interface Copy {
+  currentLabel: string
+  currentRequired: string
+  newExtra: string
+  reused: string
+  sessionEnded: string
+  submit: string
+}
 
 const MIN_LENGTH = 10
 // The schema limit (ChangePasswordRequest max_length); the input stops there, so no copy.
@@ -82,8 +68,25 @@ export const ChangePasswordForm = ({
   const dispatch = useAppDispatch()
   const [changePassword, { isLoading }] = useChangePasswordMutation()
   const [form] = Form.useForm<Values>()
-  const copy = COPY[mode]
+  const { t } = useLanguageContext()
   const forced = mode === 'forced'
+  const copy: Copy = forced
+    ? {
+        currentLabel: t('password.temporaryPassword'),
+        currentRequired: t('password.temporaryPasswordRequired'),
+        newExtra: t('password.newExtraTemporary'),
+        reused: t('password.reusedTemporary'),
+        sessionEnded: t('password.sessionEndedTemporary'),
+        submit: t('password.setPassword'),
+      }
+    : {
+        currentLabel: t('password.currentPassword'),
+        currentRequired: t('password.currentPasswordRequired'),
+        newExtra: t('password.newExtraCurrent'),
+        reused: t('password.reusedCurrent'),
+        sessionEnded: t('password.sessionEndedCurrent'),
+        submit: t('password.changePassword'),
+      }
   // The server answered invalid_current_password to a save without it: the window closed in
   // between (UI-SPEC Interaction Contract 4). From then on the field is asked for again.
   const [sessionEnded, setSessionEnded] = useState(false)
@@ -149,20 +152,20 @@ export const ChangePasswordForm = ({
         </Form.Item>
       )}
       <Form.Item
-        label="New password"
+        label={t('password.newPassword')}
         name="new_password"
-        extra={askCurrent ? copy.newExtra : NEW_EXTRA_LINK}
+        extra={askCurrent ? copy.newExtra : t('password.newExtraLink')}
         dependencies={['current_password']}
         // D-13 order: required, length, not the username, not the current password. Stop at
         // the first failure so only one message shows.
         validateFirst
         rules={[
-          { required: true, message: 'Enter a new password.' },
-          { min: MIN_LENGTH, message: 'Use at least 10 characters.' },
+          { required: true, message: t('password.newPasswordRequired') },
+          { min: MIN_LENGTH, message: t('password.minLength') },
           {
             validator: (_, value: string | undefined) =>
               value && value.toLowerCase() === username.toLowerCase()
-                ? Promise.reject(new Error("Your password can't be the same as your username."))
+                ? Promise.reject(new Error(t('password.matchesUsername')))
                 : Promise.resolve(),
           },
           ({ getFieldValue }) => ({
@@ -181,7 +184,7 @@ export const ChangePasswordForm = ({
         />
       </Form.Item>
       <Form.Item
-        label="Confirm new password"
+        label={t('password.confirmPassword')}
         name="confirm_password"
         dependencies={['new_password']}
         rules={[
@@ -189,7 +192,7 @@ export const ChangePasswordForm = ({
             validator: (_, value: string | undefined) =>
               (value ?? '') === (getFieldValue('new_password') ?? '')
                 ? Promise.resolve()
-                : Promise.reject(new Error("Passwords don't match.")),
+                : Promise.reject(new Error(t('password.mismatch'))),
           }),
         ]}
       >

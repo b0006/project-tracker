@@ -3,6 +3,18 @@ import { App } from 'antd'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChangePasswordForm } from './ChangePasswordForm'
 
+vi.mock('@/shared/lib/language', async () => {
+  const { translate } = await import('@/shared/lib/i18n')
+  return {
+    useLanguageContext: () => ({
+      language: 'en' as const,
+      setLanguage: vi.fn(),
+      t: (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
+        translate('en', key, params),
+    }),
+  }
+})
+
 const changePassword = vi.fn()
 // The request handle's reset: the form drops the result from the mutation cache once read.
 const forgetResult = vi.fn()

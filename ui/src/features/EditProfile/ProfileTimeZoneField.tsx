@@ -3,14 +3,10 @@ import { Button, Form, Space, Typography, theme } from 'antd'
 import type { RefSelectProps } from 'antd'
 import { InfoCircleOutlined } from '@ant-design/icons'
 import { useMinuteClock } from '@/entities/Daily'
-import {
-  TimeZoneNowLine,
-  TimeZoneSelect,
-  useTimeZoneOptions,
-  ZONE_LIST_FAILED,
-} from '@/entities/TimeZone'
+import { TimeZoneNowLine, TimeZoneSelect, useTimeZoneOptions } from '@/entities/TimeZone'
 import type { User } from '@/entities/User'
 import { HEADER_HEIGHT } from '@/shared/const/layout'
+import { useLanguageContext } from '@/shared/lib/language'
 import { teamZoneLabel, zoneOffsetLabel, zoneOffsetMinutes } from '@/shared/lib/timeZone'
 
 const { Text } = Typography
@@ -33,6 +29,7 @@ interface ProfileTimeZoneFieldProps {
  */
 export const ProfileTimeZoneField = ({ me, anchorRef, selectRef }: ProfileTimeZoneFieldProps) => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   const form = Form.useFormInstance()
   const value = (Form.useWatch('timezone', form) as string | null | undefined) ?? null
   const { failed, teamTimezone: listTeam, deviceZone } = useTimeZoneOptions({ value })
@@ -41,9 +38,11 @@ export const ProfileTimeZoneField = ({ me, anchorRef, selectRef }: ProfileTimeZo
   const zone = value ?? teamTimezone ?? null
 
   const placeholder = teamTimezone
-    ? `Team default: ${teamTimezone} (${zoneOffsetLabel(teamTimezone, now)})`
-    : 'Team default'
-  const teamWords = teamTimezone ? `${teamZoneLabel(teamTimezone)} time` : 'team time'
+    ? t('timeZone.teamDefaultWithOffset', { zone: teamTimezone, offset: zoneOffsetLabel(teamTimezone, now) })
+    : t('timeZone.teamDefault')
+  const teamWords = teamTimezone
+    ? t('timeZone.teamTime', { label: teamZoneLabel(teamTimezone) })
+    : t('timeZone.teamTimeDefault')
   const small = { fontSize: token.fontSizeSM }
 
   const showHint =
@@ -53,25 +52,22 @@ export const ProfileTimeZoneField = ({ me, anchorRef, selectRef }: ProfileTimeZo
     zoneOffsetMinutes(deviceZone, now) !== zoneOffsetMinutes(zone, now)
 
   const extra = failed ? (
-    ZONE_LIST_FAILED
+    t('timeZone.zoneListFailed')
   ) : (
     <Space orientation="vertical" size={4} style={{ display: 'flex', marginTop: token.marginXXS }}>
-      <span>
-        Meetings and reminders use this zone. Cycles, the daily deadline and the Friday report stay
-        on {teamWords}.
-      </span>
+      <span>{t('timeZone.zonePurpose', { team: teamWords })}</span>
       {zone && <TimeZoneNowLine zone={zone} now={now} />}
       {showHint && deviceZone && (
         <Text type="secondary" style={small}>
           <InfoCircleOutlined aria-hidden style={{ marginRight: token.marginXXS }} />
-          Your device is set to {deviceZone} ({zoneOffsetLabel(deviceZone, now)}).{' '}
+          {t('timeZone.deviceHint', { zone: deviceZone, offset: zoneOffsetLabel(deviceZone, now) })}{' '}
           <Button
             type="link"
             size="small"
             style={{ padding: 0, height: 'auto', fontSize: token.fontSizeSM }}
             onClick={() => form.setFields([{ name: 'timezone', value: deviceZone, touched: true }])}
           >
-            Use it
+            {t('timeZone.useDeviceZone')}
           </Button>
         </Text>
       )}
@@ -81,7 +77,7 @@ export const ProfileTimeZoneField = ({ me, anchorRef, selectRef }: ProfileTimeZo
   return (
     // id="timezone": the /settings#timezone target, below the fixed header (UI-SPEC Contract 3).
     <div id="timezone" ref={anchorRef} style={{ scrollMarginTop: HEADER_HEIGHT + token.margin }}>
-      <Form.Item label="Time zone" name="timezone" extra={extra}>
+      <Form.Item label={t('profile.timeZone')} name="timezone" extra={extra}>
         <TimeZoneSelect ref={selectRef} allowClear placeholder={placeholder} />
       </Form.Item>
     </div>

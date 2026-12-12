@@ -22,7 +22,6 @@ import { useLocation } from 'react-router-dom'
 import {
   isLeadUser,
   isSubLead,
-  LINK_SESSION_ENDED,
   RoleTag,
   selectUser,
   setUser,
@@ -54,6 +53,7 @@ import {
 import { ThemeSwitcher } from '@/features/ThemeSwitcher'
 import { ResendConfirmationButton } from '@/features/VerifyEmail'
 import { HEADER_HEIGHT } from '@/shared/const/layout'
+import { useLanguageContext } from '@/shared/lib/language'
 import { UserAvatar } from '@/shared/ui/UserAvatar'
 
 const { Title, Text } = Typography
@@ -61,7 +61,6 @@ const { Title, Text } = Typography
 // D-19: trimmed, 2–32 of [A-Za-z0-9._-]. Checked only when the username changes, so an
 // unchanged legacy username (e.g. with a space) never blocks a display-name edit.
 const USERNAME_RE = /^[A-Za-z0-9._-]{2,32}$/
-const USERNAME_INVALID = 'Use 2–32 letters, numbers, dots, dashes or underscores.'
 // Server codes shown under the Username field instead of as a toast.
 const USERNAME_CODES = new Set(['username_taken', 'username_invalid'])
 
@@ -69,6 +68,7 @@ type ProfileValues = { username: string; name: string; timezone?: string | null 
 
 export const SettingsPage = () => {
   const { message, modal } = App.useApp()
+  const { t } = useLanguageContext()
   const me = useSelector(selectUser)
   const dispatch = useAppDispatch()
   const [patchUser, { isLoading: savingProfile }] = usePatchUserMutation()
@@ -136,11 +136,12 @@ export const SettingsPage = () => {
   const profileLinkOpen = link != null && !profileSessionEnded
 
   // The field mounts on the render after the refusal; its error is set once it exists.
+  const sessionEndedCopy = t('profile.sessionEnded')
   useEffect(() => {
     if (profileSessionEnded) {
-      profileForm.setFields([{ name: 'current_password', errors: [LINK_SESSION_ENDED] }])
+      profileForm.setFields([{ name: 'current_password', errors: [sessionEndedCopy] }])
     }
-  }, [profileSessionEnded, profileForm])
+  }, [profileSessionEnded, profileForm, sessionEndedCopy])
 
   // Seed the profile form from `me`, keyed on the values, not the object: `me` gets a new
   // reference on every refetch and after an avatar-color save. A field the user is editing is
@@ -174,9 +175,9 @@ export const SettingsPage = () => {
       const updated = await patchUser({ userId: me.id, userPatchRequest: { avatar_color: color } }).unwrap()
       dispatch(setUser(updated))
       setPendingColor(undefined)
-      message.success(color ? 'Avatar color saved' : 'Avatar color reset')
+      message.success(color ? t('settings.avatarColorSaved') : t('settings.avatarColorReset'))
     } catch {
-      message.error('Failed to save color')
+      message.error(t('settings.failedToSaveColor'))
     }
   }
 
@@ -196,7 +197,7 @@ export const SettingsPage = () => {
       const zone = values.timezone ?? null
       if (values.timezone !== undefined && zone !== profileZoneOf(me)) patch.timezone = zone
       if (Object.keys(patch).length === 0) {
-        message.info('Nothing to save')
+        message.info(t('settings.nothingToSave'))
         return
       }
       const updated = await patchUser({ userId: me.id, userPatchRequest: patch }).unwrap()
@@ -212,7 +213,9 @@ export const SettingsPage = () => {
       dispatch(setUser(updated))
       const newAddress = patch.email && emailDiffers(patch.email, me.email) ? patch.email : null
       message.success(
-        newAddress ? `Profile updated. Check ${newAddress} to confirm your new address.` : 'Profile updated',
+        newAddress
+          ? t('settings.profileUpdatedCheckEmail', { email: newAddress })
+          : t('settings.profileUpdated'),
       )
     } catch (e: unknown) {
       const code = getErrorCode(e)
@@ -238,48 +241,48 @@ export const SettingsPage = () => {
     }
   }
 
-  const confirmRevoke = (t: ApiTokenListItem) => {
+  const confirmRevoke = (token: ApiTokenListItem) => {
     modal.confirm({
-      title: `Revoke "${t.name}"?`,
-      content: 'The raw token will immediately stop working.',
-      okText: 'Revoke',
+      title: t('settings.revokeTitle', { name: token.name }),
+      content: t('settings.revokeDesc'),
+      okText: t('settings.revoke'),
       okButtonProps: { danger: true },
       onOk: async () => {
-        await revoke(t.id).unwrap()
-        message.success('Token revoked')
+        await revoke(token.id).unwrap()
+        message.success(t('settings.tokenRevokedToast'))
       },
     })
   }
 
   const tokenColumns: TableColumnsType<ApiTokenListItem> = [
-    { title: 'Name', dataIndex: 'name', render: (n) => <Text strong>{n}</Text> },
+    { title: t('settings.tokenName'), dataIndex: 'name', render: (n) => <Text strong>{n}</Text> },
     {
-      title: 'Status',
-      render: (_, t) =>
-        t.revoked_at
-          ? <Tag>revoked</Tag>
-          : <Tag color="success">active</Tag>,
+      title: t('settings.tokenStatus'),
+      render: (_, token) =>
+        token.revoked_at
+          ? <Tag>{t('settings.tokenRevoked')}</Tag>
+          : <Tag color="success">{t('settings.tokenActive')}</Tag>,
       width: 120,
     },
     {
-      title: 'Created',
+      title: t('settings.tokenCreated'),
       dataIndex: 'created_at',
       render: (d: string) => new Date(d).toLocaleString(),
       width: 180,
     },
     {
-      title: 'Last used',
+      title: t('settings.tokenLastUsed'),
       dataIndex: 'last_used_at',
       render: (d: string | null) => (d ? new Date(d).toLocaleString() : '—'),
       width: 180,
     },
     {
       title: '',
-      render: (_, t) => (
-        t.revoked_at
+      render: (_, token) => (
+        token.revoked_at
           ? <Text type="secondary">—</Text>
-          : <Button danger size="small" icon={<DeleteOutlined />} onClick={() => confirmRevoke(t)}>
-              Revoke
+          : <Button danger size="small" icon={<DeleteOutlined />} onClick={() => confirmRevoke(token)}>
+              {t('settings.revoke')}
             </Button>
       ),
       width: 120,
@@ -290,18 +293,18 @@ export const SettingsPage = () => {
   // the token D25 dropped).
   return (
     <Space orientation="vertical" size={16} style={{ width: '100%' }}>
-      <Title level={3} style={{ marginBottom: 0 }}>Settings</Title>
+      <Title level={3} style={{ marginBottom: 0 }}>{t('settings.title')}</Title>
 
-      <Card title="Appearance">
+      <Card title={t('settings.appearance')}>
         <Text type="secondary" style={{ display: 'block', marginBottom: 8 }}>
-          Choose a theme. "System" follows your OS preference.
+          {t('settings.appearanceDesc')}
         </Text>
         <ThemeSwitcher />
       </Card>
 
-      <Card title="Avatar color">
+      <Card title={t('settings.avatarColor')}>
         <Text type="secondary" style={{ display: 'block', marginBottom: 8 }}>
-          Pick a color for your avatar. Leave it as "auto" to use a color derived from your name.
+          {t('settings.avatarColorDesc')}
         </Text>
         {me && (
           <Space size={16} align="center">
@@ -318,25 +321,25 @@ export const SettingsPage = () => {
               loading={savingProfile}
               onClick={() => pendingColor && saveAvatarColor(pendingColor)}
             >
-              Save
+              {t('settings.save')}
             </Button>
             <Button
               disabled={!me.avatar_color && !pendingColor}
               onClick={() => saveAvatarColor(null)}
             >
-              Reset to auto
+              {t('settings.resetToAuto')}
             </Button>
           </Space>
         )}
       </Card>
 
-      <Card title="Profile">
+      <Card title={t('settings.profile')}>
         {me && (
           <Space size={8} align="center" wrap style={{ marginBottom: 16 }}>
-            <Text strong>Role:</Text>
+            <Text strong>{t('settings.role')}</Text>
             <RoleTag isLead={isLeadUser(me)} subLead={isSubLead(me)} />
             <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-              Roles are managed by a lead on the Users page.
+              {t('settings.rolesManagedByLead')}
             </Text>
           </Space>
         )}
@@ -344,18 +347,18 @@ export const SettingsPage = () => {
             id with the Change password card's. */}
         <Form form={profileForm} name="profile" layout="vertical" style={{ maxWidth: 480 }}>
           <Form.Item
-            label="Username"
+            label={t('profile.username')}
             name="username"
-            extra="Used to log in. 2–32 letters, numbers, dots, dashes or underscores. Letter case is ignored."
+            extra={t('profile.usernameExtra')}
             rules={[
-              { required: true, whitespace: true, message: 'Enter a username.' },
+              { required: true, whitespace: true, message: t('profile.usernameRequired') },
               {
                 validator: (_, value: string | undefined) => {
                   const trimmed = (value ?? '').trim()
                   if (!trimmed || trimmed === me?.username || USERNAME_RE.test(trimmed)) {
                     return Promise.resolve()
                   }
-                  return Promise.reject(new Error(USERNAME_INVALID))
+                  return Promise.reject(new Error(t('profile.usernameInvalid')))
                 },
               },
             ]}
@@ -363,11 +366,11 @@ export const SettingsPage = () => {
             <Input autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
           </Form.Item>
           <Form.Item
-            label="Display name"
+            label={t('profile.displayName')}
             name="name"
             rules={[
-              { required: true, whitespace: true, message: 'Enter a display name.' },
-              { max: 200, message: 'Use at most 200 characters.' },
+              { required: true, whitespace: true, message: t('profile.displayNameRequired') },
+              { max: 200, message: t('profile.displayNameMax') },
             ]}
           >
             <Input />
@@ -385,7 +388,7 @@ export const SettingsPage = () => {
             <ProfileTimeZoneField me={me} anchorRef={timezoneFieldRef} selectRef={timezoneSelectRef} />
           )}
           <Button type="primary" onClick={saveProfile} loading={savingProfile}>
-            Save profile
+            {t('profile.saveProfile')}
           </Button>
         </Form>
       </Card>
@@ -394,7 +397,7 @@ export const SettingsPage = () => {
       <Card
         id="telegram"
         ref={telegramCardRef}
-        title="Telegram"
+        title={t('settings.telegram')}
         style={{ scrollMarginTop: HEADER_HEIGHT + token.margin }}
       >
         <ConnectTelegram />
@@ -405,7 +408,7 @@ export const SettingsPage = () => {
       <Card
         id="meetings"
         ref={meetingsCardRef}
-        title="Meetings"
+        title={t('settings.meetings')}
         style={{ scrollMarginTop: HEADER_HEIGHT + token.margin }}
       >
         <EditMeetingPrefs />
@@ -417,18 +420,17 @@ export const SettingsPage = () => {
       <Card
         id="password"
         ref={passwordCardRef}
-        title="Change password"
+        title={t('settings.changePassword')}
         style={{ scrollMarginTop: HEADER_HEIGHT + token.margin }}
       >
         <Text type="secondary" style={{ display: 'block', marginBottom: 8 }}>
-          Changing your password logs you out on every other device and browser. Your API tokens
-          keep working; revoke them below if you need to.
+          {t('settings.changePasswordDesc')}
         </Text>
         {link && (
           <Alert
             type="info"
             style={{ marginBottom: 16, maxWidth: 480 }}
-            title={`You signed in with an email link, so you can set a new password without the current one until ${formatTimestamp(link.until.toISOString())}.`}
+            title={t('settings.signedInWithEmailLink', { until: formatTimestamp(link.until.toISOString()) })}
           />
         )}
         {me && (
@@ -437,21 +439,21 @@ export const SettingsPage = () => {
             username={me.username}
             currentOptional={link != null}
             newPasswordRef={newPasswordRef}
-            onSuccess={() => message.success('Password changed. Other devices have been logged out.')}
+            onSuccess={() => message.success(t('settings.passwordChanged'))}
           />
         )}
       </Card>
 
       <Card
-        title="API tokens"
+        title={t('settings.apiTokens')}
         extra={
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setIssueOpen(true)}>
-            Issue token
+            {t('settings.issueToken')}
           </Button>
         }
       >
         <Text type="secondary" style={{ display: 'block', marginBottom: 8 }}>
-          Long-lived bearer tokens for scripts / Claude Code. Revoke any time.
+          {t('settings.apiTokensDesc')}
         </Text>
         <Table<ApiTokenListItem>
           rowKey="id"
