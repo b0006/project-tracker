@@ -10,6 +10,7 @@ import {
   useMinuteClock,
 } from '@/entities/Daily'
 import { getRouteDaily } from '@/shared/const/router'
+import { useLanguageContext } from '@/shared/lib/language'
 
 const { Text } = Typography
 
@@ -26,6 +27,7 @@ const WRAP = { minWidth: 0, overflowWrap: 'anywhere' } as const
  */
 export const YourDailyCard = () => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   const navigate = useNavigate()
   // Coming back to My work asks again: the daily may have been posted over MCP meanwhile.
   const { currentData: data, isError, isFetching, refetch } = useGetMyDailyQuery(undefined, {
@@ -41,10 +43,10 @@ export const YourDailyCard = () => {
       <Alert
         type="error"
         showIcon
-        title="Couldn't load your daily."
+        title={t('myWork.dailyLoadError')}
         action={
           <Button loading={isFetching} onClick={() => void refetch()}>
-            Reload your daily
+            {t('myWork.reloadDaily')}
           </Button>
         }
       />
@@ -61,26 +63,26 @@ export const YourDailyCard = () => {
     body = (
       <Flex vertical gap={8} align="flex-start">
         <Text>
-          {"You haven't posted today's daily."}{' '}
+          {t('myWork.dailyNotPosted')}{' '}
           <Text type={warn ? 'warning' : 'secondary'}>
-            {pastDue ? `Not posted yet · due ${due}` : `Due ${due}.`}
+            {pastDue ? t('myWork.dailyNotPostedDue', { due }) : t('myWork.dailyDue', { due })}
           </Text>
         </Text>
-        <Button onClick={() => navigate(getRouteDaily())}>{"Post today's daily"}</Button>
+        <Button onClick={() => navigate(getRouteDaily())}>{t('myWork.postDaily')}</Button>
       </Flex>
     )
   } else {
     body = (
       <Flex vertical gap={16} style={WRAP}>
         <Text>
-          <CheckCircleFilled style={{ color: token.colorSuccess }} aria-hidden /> Posted{' '}
-          {formatTeamTime(data.post.posted_at, data.tz)}
+          <CheckCircleFilled style={{ color: token.colorSuccess }} aria-hidden />{' '}
+          {t('myWork.posted', { time: formatTeamTime(data.post.posted_at, data.tz) })}
         </Text>
         <DailyPostBody post={data.post} />
-        <Link to={getRouteDaily()}>Edit on the Daily page</Link>
+        <Link to={getRouteDaily()}>{t('myWork.editDaily')}</Link>
       </Flex>
     )
   }
 
-  return <Card title="Your daily">{body}</Card>
+  return <Card title={t('myWork.yourDaily')}>{body}</Card>
 }

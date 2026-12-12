@@ -1,6 +1,7 @@
 import { Card, Empty, Flex, Skeleton, Typography, theme } from 'antd'
 import { PrRow, type TeamPr } from '@/entities/GitHub'
 import { TicketKeyLinks } from '@/entities/Ticket'
+import { useLanguageContext } from '@/shared/lib/language'
 import { formatTeamDay } from '@/shared/lib/formatTeamDay'
 
 const { Text } = Typography
@@ -22,6 +23,7 @@ interface Props {
  */
 export const ReviewsRequestedPanel = ({ items, hasHandle, today }: Props) => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
 
   let body
   if (!items) {
@@ -30,11 +32,7 @@ export const ReviewsRequestedPanel = ({ items, hasHandle, today }: Props) => {
     body = (
       <Empty
         image={Empty.PRESENTED_IMAGE_SIMPLE}
-        description={
-          hasHandle
-            ? 'No reviews requested from you.'
-            : 'Review requests show up here once your lead adds your GitHub handle.'
-        }
+        description={hasHandle ? t('myWork.noReviews') : t('myWork.reviewsNeedHandle')}
       />
     )
   } else {
@@ -52,7 +50,9 @@ export const ReviewsRequestedPanel = ({ items, hasHandle, today }: Props) => {
                   type="secondary"
                   style={{ fontSize: token.fontSizeSM, marginInlineStart: 'auto' }}
                 >
-                  {`requested ${today ? formatTeamDay(pr.requested_on, today) : pr.requested_on}`}
+                  {t('myWork.requestedDay', {
+                    day: today ? formatTeamDay(pr.requested_on, today) : pr.requested_on,
+                  })}
                 </Text>
               )
             }
@@ -62,5 +62,5 @@ export const ReviewsRequestedPanel = ({ items, hasHandle, today }: Props) => {
     )
   }
 
-  return <Card title="Reviews requested">{body}</Card>
+  return <Card title={t('myWork.reviewsRequested')}>{body}</Card>
 }

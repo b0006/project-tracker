@@ -3,19 +3,21 @@ import { Link } from 'react-router-dom'
 import { StuckReasonTags, type MyWorkGroup, type TeamTicket } from '@/entities/Team'
 import { TicketKey, type TicketPriority } from '@/entities/Ticket'
 import { getRouteCycles, getRouteTicket } from '@/shared/const/router'
+import { useLanguageContext } from '@/shared/lib/language'
+import type { TranslationKey } from '@/shared/lib/i18n'
 import { PRIORITY_COLOR } from '@/shared/lib/tickets/display'
 
 const { Text } = Typography
 
 // Group labels are words, not status enums (UI-SPEC Copywriting). The server sends the groups in
 // this order and only the non-empty ones; the UI keeps its order and never counts.
-const GROUP_LABEL: Record<string, string> = {
-  IN_PROGRESS: 'In progress',
-  IN_REVIEW: 'In review',
-  BLOCKED: 'Blocked',
-  TODO: 'To do',
-  BACKLOG: 'Backlog',
-  DONE: 'Done this week',
+const GROUP_KEY: Record<string, TranslationKey> = {
+  IN_PROGRESS: 'myWork.group.inProgress',
+  IN_REVIEW: 'myWork.group.inReview',
+  BLOCKED: 'myWork.group.blocked',
+  TODO: 'myWork.group.toDo',
+  BACKLOG: 'myWork.group.backlog',
+  DONE: 'myWork.group.doneThisWeek',
 }
 
 interface Props {
@@ -82,6 +84,7 @@ const TicketRow = ({ ticket, done, first, today }: RowProps) => {
  */
 export const MyCycleTicketsPanel = ({ groups, isError, onReload, today }: Props) => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
 
   let body
   if (isError && !groups) {
@@ -89,9 +92,9 @@ export const MyCycleTicketsPanel = ({ groups, isError, onReload, today }: Props)
       <Alert
         type="error"
         showIcon
-        title="Couldn't load your work."
-        description="Check your connection and try again."
-        action={<Button onClick={onReload}>Reload my work</Button>}
+        title={t('myWork.workLoadError')}
+        description={t('myWork.workLoadErrorDesc')}
+        action={<Button onClick={onReload}>{t('myWork.reloadWork')}</Button>}
       />
     )
   } else if (!groups) {
@@ -102,24 +105,24 @@ export const MyCycleTicketsPanel = ({ groups, isError, onReload, today }: Props)
         image={Empty.PRESENTED_IMAGE_SIMPLE}
         description={
           <Flex vertical gap={4} align="center">
-            <Text strong>Nothing of yours in this week's cycle</Text>
-            <Text type="secondary">
-              Take a ticket from Unassigned in this cycle, or move one of yours to IN_PROGRESS and
-              it joins the week on its own.
-            </Text>
+            <Text strong>{t('myWork.cycleEmptyTitle')}</Text>
+            <Text type="secondary">{t('myWork.cycleEmptyDesc')}</Text>
           </Flex>
         }
       >
-        <Link to={getRouteCycles()}>Open this week</Link>
+        <Link to={getRouteCycles()}>{t('myWork.openThisWeek')}</Link>
       </Empty>
     )
   } else {
     body = (
       <Flex vertical gap={16}>
         {groups.map((g) => (
-          <section key={g.status} aria-label={GROUP_LABEL[g.status] ?? g.status}>
+          <section
+            key={g.status}
+            aria-label={GROUP_KEY[g.status] ? t(GROUP_KEY[g.status]) : g.status}
+          >
             <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-              {GROUP_LABEL[g.status] ?? g.status}
+              {GROUP_KEY[g.status] ? t(GROUP_KEY[g.status]) : g.status}
             </Text>
             <Flex vertical>
               {g.tickets.map((t, i) => (
@@ -138,5 +141,5 @@ export const MyCycleTicketsPanel = ({ groups, isError, onReload, today }: Props)
     )
   }
 
-  return <Card title="This week">{body}</Card>
+  return <Card title={t('myWork.thisWeek')}>{body}</Card>
 }

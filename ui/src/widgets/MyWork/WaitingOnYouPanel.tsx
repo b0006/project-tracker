@@ -6,9 +6,13 @@ import { useMarkReadMutation } from '@/entities/Notification'
 import type { MentionRow } from '@/entities/Team'
 import { TicketKey } from '@/entities/Ticket'
 import { getRouteTicket } from '@/shared/const/router'
+import { useLanguageContext } from '@/shared/lib/language'
+import type { TranslationKey } from '@/shared/lib/i18n'
 import { formatTeamDay } from '@/shared/lib/formatTeamDay'
 
 const { Text } = Typography
+
+type T = (key: TranslationKey, params?: Record<string, string | number>) => string
 
 interface Props {
   /** `waiting_on_you` from `/me/work`; `undefined` while the first load runs. */
@@ -17,7 +21,7 @@ interface Props {
   today: string | undefined
 }
 
-const actorName = (m: MentionRow) => m.actor?.name || m.actor?.username || 'Someone'
+const actorName = (m: MentionRow, t: T) => m.actor?.name || m.actor?.username || t('myWork.someone')
 
 /**
  * "Waiting on you" on My work (D-18, MENT-01, UI-SPEC U26): one row per unread @mention of the
@@ -28,6 +32,7 @@ const actorName = (m: MentionRow) => m.actor?.name || m.actor?.username || 'Some
  */
 export const WaitingOnYouPanel = ({ items, today }: Props) => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   const screens = Grid.useBreakpoint()
   const [markRead] = useMarkReadMutation()
   const { message } = App.useApp()
@@ -51,7 +56,7 @@ export const WaitingOnYouPanel = ({ items, today }: Props) => {
           next.delete(id)
           return next
         })
-        void message.error("Couldn't mark it as read. Try again.")
+        void message.error(t('myWork.markReadError'))
       })
   }
 
@@ -59,12 +64,12 @@ export const WaitingOnYouPanel = ({ items, today }: Props) => {
   if (!items) {
     body = <Skeleton active paragraph={{ rows: 2 }} />
   } else if (items.length === 0) {
-    body = <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Nothing is waiting on you." />
+    body = <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('myWork.nothingWaiting')} />
   } else {
     body = (
       <Flex vertical>
         {items.map((m, i) => {
-          const label = `Mark the mention on ${m.ticket_key} as read`
+          const label = t('myWork.markMentionRead', { key: m.ticket_key })
           return (
             <Flex
               key={m.notification_id}
@@ -95,7 +100,10 @@ export const WaitingOnYouPanel = ({ items, today }: Props) => {
                   </Link>
                 </Flex>
                 <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-                  {`${actorName(m)} mentioned you · ${today ? formatTeamDay(m.day, today) : m.day}`}
+                  {t('myWork.mentionedYouBy', {
+                    name: actorName(m, t),
+                    day: today ? formatTeamDay(m.day, today) : m.day,
+                  })}
                 </Text>
                 {m.excerpt && (
                   <Text type="secondary" ellipsis={{ tooltip: false }} title={m.excerpt}>
@@ -103,7 +111,7 @@ export const WaitingOnYouPanel = ({ items, today }: Props) => {
                   </Text>
                 )}
               </Flex>
-              <Tooltip title="Mark as read">
+              <Tooltip title={t('myWork.markAsRead')}>
                 <Button
                   type="text"
                   size={screens.md === false ? 'middle' : 'small'}
@@ -120,5 +128,5 @@ export const WaitingOnYouPanel = ({ items, today }: Props) => {
     )
   }
 
-  return <Card title="Waiting on you">{body}</Card>
+  return <Card title={t('myWork.waitingOnYou')}>{body}</Card>
 }

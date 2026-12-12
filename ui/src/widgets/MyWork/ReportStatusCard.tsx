@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { ReportStatusTag, reportStatusCopy, type ReportStatus } from '@/entities/Report'
 import type { MyWork } from '@/entities/Team'
 import { getRouteReport } from '@/shared/const/router'
+import { useLanguageContext } from '@/shared/lib/language'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
 
 const { Text } = Typography
@@ -23,6 +24,7 @@ interface Props {
  */
 export const ReportStatusCard = ({ report, isError, onReload }: Props) => {
   const navigate = useNavigate()
+  const { t } = useLanguageContext()
 
   let body
   if (isError && !report) {
@@ -30,9 +32,9 @@ export const ReportStatusCard = ({ report, isError, onReload }: Props) => {
       <Alert
         type="error"
         showIcon
-        title="Couldn't load your report status."
-        description="Check your connection and try again."
-        action={<Button onClick={onReload}>Reload report status</Button>}
+        title={t('myWork.reportLoadError')}
+        description={t('myWork.workLoadErrorDesc')}
+        action={<Button onClick={onReload}>{t('myWork.reloadReport')}</Button>}
       />
     )
   } else if (!report) {
@@ -59,5 +61,5 @@ export const ReportStatusCard = ({ report, isError, onReload }: Props) => {
     )
   }
 
-  return <Card title="My report">{body}</Card>
+  return <Card title={t('myWork.myReport')}>{body}</Card>
 }

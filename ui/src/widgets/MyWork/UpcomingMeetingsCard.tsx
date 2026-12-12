@@ -14,6 +14,7 @@ import {
 import { selectIsLead, selectUser } from '@/entities/User'
 import { MeetingAnswer } from '@/features/RsvpMeeting'
 import { getRouteMeetings } from '@/shared/const/router'
+import { useLanguageContext } from '@/shared/lib/language'
 import { browserZone } from '@/shared/lib/timeZone'
 
 const { Text } = Typography
@@ -60,6 +61,7 @@ interface RowProps {
  * Titles are React text and wrap anywhere.
  */
 const UpcomingRow = ({ occ, viewerZone, now, isLead, small }: RowProps) => {
+  const { t } = useLanguageContext()
   const time = formatMeetingTime(occ.start, {
     viewerZone,
     organizerZone: occ.tz,
@@ -83,7 +85,7 @@ const UpcomingRow = ({ occ, viewerZone, now, isLead, small }: RowProps) => {
         <span data-time-line="" style={{ fontVariantNumeric: 'tabular-nums', minWidth: 0 }}>
           <span style={NOWRAP}>
             <Text strong>{time.when}</Text>
-            {time.hint && <Text> (your time)</Text>}
+            {time.hint && <Text>{t('myWork.yourTime')}</Text>}
           </span>
           {time.hint && (
             <>
@@ -96,7 +98,7 @@ const UpcomingRow = ({ occ, viewerZone, now, isLead, small }: RowProps) => {
         </span>
         {isInProgress(occ, now) && (
           <Tag color="success" style={{ marginInlineEnd: 0 }}>
-            Now
+            {t('myWork.now')}
           </Tag>
         )}
       </Flex>
@@ -123,6 +125,7 @@ const UpcomingRow = ({ occ, viewerZone, now, isLead, small }: RowProps) => {
 export const UpcomingMeetingsCard = () => {
   const me = useSelector(selectUser)
   const isLead = useSelector(selectIsLead)
+  const { t } = useLanguageContext()
   const screens = Grid.useBreakpoint()
   const now = useMinuteClock()
   const viewerZone = me?.timezone || browserZone() || 'UTC'
@@ -132,20 +135,20 @@ export const UpcomingMeetingsCard = () => {
     refetchOnMountOrArgChange: true,
   })
 
-  const extra = <Link to={getRouteMeetings()}>All meetings</Link>
+  const extra = <Link to={getRouteMeetings()}>{t('myWork.allMeetings')}</Link>
 
   if (!currentData) {
     if (!isError) return null
     return (
-      <Card title="Upcoming meetings" extra={extra}>
+      <Card title={t('myWork.upcomingMeetings')} extra={extra}>
         <Alert
           type="error"
           showIcon
-          title="Couldn't load your meetings."
-          description="Check your connection and try again."
+          title={t('myWork.meetingsLoadError')}
+          description={t('myWork.workLoadErrorDesc')}
           action={
             <Button size="small" loading={isFetching} onClick={() => void refetch()}>
-              Reload meetings
+              {t('myWork.reloadMeetings')}
             </Button>
           }
         />
@@ -157,7 +160,7 @@ export const UpcomingMeetingsCard = () => {
   if (rows.length === 0) return null
 
   return (
-    <Card title="Upcoming meetings" extra={extra}>
+    <Card title={t('myWork.upcomingMeetings')} extra={extra}>
       <Flex vertical gap={16}>
         {rows.map((occ) => (
           <UpcomingRow
