@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 12
+open_count: 13
 waived_count: 0
 fixed_count: 11
-total_count: 23
-last_updated: 2026-12-13T09:57:17.779Z
+total_count: 24
+last_updated: 2026-12-13T13:50:00.000Z
 ---
 
 # Broken Windows Ledger
@@ -38,6 +38,7 @@ last_updated: 2026-12-13T09:57:17.779Z
 | 21 | 12 | unrun-verify | .planning/phases/12-pr-digest/12-07-PLAN.md |  | 12-07 Task 3: the real dev-bot PR digest DM check is pending the lead's yes (batched with 10-07) | open |  | 2026-11-26T03:20:20.374Z |  |
 | 22 | 13 | deviation | ui/src/features/SetTzStatus/statusChange.ts |  | Plan 13-08 localized the is-now toast and error lines; they live in statusChange.ts, which the plan file list omitted | open |  | 2026-12-13T09:57:16.983Z |  |
 | 23 | 13 | deviation | ui/src/features/ImportTz/importTzReport.ts |  | Plan 13-08 localized the import summary part words and fieldWord; they live in importTzReport.ts, which the plan file list omitted | open |  | 2026-12-13T09:57:17.779Z |  |
+| 24 | 13 | deviation | ui/src/widgets/TicketFilterBar/TicketFilterBar.tsx |  | 13-15: formatCycleRange is language-aware, but TeamReportPage, TeamPage, ReportPage, MyWorkPage, CycleProgressCard, ReportWeekSelector and TicketFilterBar still call it without language, so their week-range month word stays English under ru; 13-16 passes language at those call sites | open |  | 2026-12-13T13:50:00.000Z |  |
 
 ````json
 [
@@ -327,6 +328,19 @@ last_updated: 2026-12-13T09:57:17.779Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-13T09:57:17.779Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 24,
+    "kind": "deviation",
+    "phase": "13",
+    "file": "ui/src/widgets/TicketFilterBar/TicketFilterBar.tsx",
+    "line": null,
+    "description": "13-15: formatCycleRange is language-aware, but TeamReportPage, TeamPage, ReportPage, MyWorkPage, CycleProgressCard, ReportWeekSelector and TicketFilterBar still call it without language, so their week-range month word stays English under ru; 13-16 passes language at those call sites",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-13T13:50:00.000Z",
     "resolved_at": null,
     "milestone": null
   }
