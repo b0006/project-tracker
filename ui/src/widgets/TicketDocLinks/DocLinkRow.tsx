@@ -3,15 +3,13 @@ import { ExclamationCircleOutlined } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
 import type { TicketDocLink } from '@/entities/Ticket'
 import { getRouteDoc } from '@/shared/const/router'
+import { useLanguageContext } from '@/shared/lib/language'
 
 const { Text } = Typography
 
 interface Props {
   link: TicketDocLink
 }
-
-const MISSING_TOOLTIP =
-  "This link points to a doc that isn't there anymore. It may have been renamed. Edit the link in the description or comment."
 
 const ELLIPSIS = {
   display: 'block',
@@ -31,6 +29,7 @@ const ELLIPSIS = {
  */
 export const DocLinkRow = ({ link }: Props) => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   const anchor = link.anchor ?? undefined
   const to = getRouteDoc(link.path, anchor)
 
@@ -38,7 +37,7 @@ export const DocLinkRow = ({ link }: Props) => {
     const shown = `/docs/${link.path}${anchor ? `#${anchor}` : ''}`
     return (
       // Hover and focus: the explanation is reachable by keyboard too (as on RepoTag).
-      <Tooltip title={MISSING_TOOLTIP} trigger={['hover', 'focus']}>
+      <Tooltip title={t('ticket.docMissingTip')} trigger={['hover', 'focus']}>
         <Link to={to} style={{ display: 'block', minWidth: 0 }}>
           <Flex align="center" gap={8} wrap style={{ minWidth: 0 }}>
             <ExclamationCircleOutlined aria-hidden style={{ color: token.colorWarning }} />
@@ -46,7 +45,7 @@ export const DocLinkRow = ({ link }: Props) => {
               {shown}
             </Text>
             <Text type="secondary" style={{ fontSize: 12 }}>
-              {link.page_title ? 'Missing section' : 'Missing page'}
+              {link.page_title ? t('ticket.docMissingSection') : t('ticket.docMissingPage')}
             </Text>
           </Flex>
         </Link>

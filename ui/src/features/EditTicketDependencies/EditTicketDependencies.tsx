@@ -127,6 +127,7 @@ interface TreeSectionProps {
  */
 const TreeSection = ({ id, ticket, initialGroup }: TreeSectionProps) => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   const [direction, setGroup] = useState<Group>(initialGroup)
   const { currentData, isError, refetch } = useGetDependencyTreeQuery({ ...ticket, direction })
   const keys = useMemo(() => (currentData ? treeKeys(currentData) : { level1: [], all: [] }), [currentData])
@@ -151,10 +152,10 @@ const TreeSection = ({ id, ticket, initialGroup }: TreeSectionProps) => {
       <Alert
         type="error"
         showIcon
-        title="Couldn't load the tree."
+        title={t('ticketDeps.treeLoadFailed')}
         action={
           <Button type="link" size="small" onClick={() => void refetch()}>
-            Try again
+            {t('ticketDeps.retry')}
           </Button>
         }
       />
@@ -164,7 +165,7 @@ const TreeSection = ({ id, ticket, initialGroup }: TreeSectionProps) => {
       <Flex gap={8} align="center">
         <Spin size="small" />
         <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-          Loading the tree…
+          {t('ticketDeps.treeLoading')}
         </Text>
       </Flex>
     )
@@ -175,17 +176,17 @@ const TreeSection = ({ id, ticket, initialGroup }: TreeSectionProps) => {
       <Flex wrap gap={8} align="center" justify="space-between">
         <Segmented<Group>
           size="small"
-          aria-label="Tree direction"
+          aria-label={t('ticketDeps.treeDirectionAria')}
           options={[
-            { label: 'Needs', value: 'needs' },
-            { label: 'Blocks', value: 'blocks' },
+            { label: t('ticketDeps.needs'), value: 'needs' },
+            { label: t('ticketDeps.blocks'), value: 'blocks' },
           ]}
           value={direction}
           onChange={setGroup}
         />
         {keys.all.length > 0 && (
           <Button type="link" size="small" onClick={() => setExpanded(allExpanded ? [] : keys.all)}>
-            {allExpanded ? 'Collapse all' : 'Expand all'}
+            {allExpanded ? t('ticketDeps.collapseAll') : t('ticketDeps.expandAll')}
           </Button>
         )}
       </Flex>
@@ -210,7 +211,7 @@ interface Props {
 export const EditTicketDependencies = ({ ticket }: Props) => {
   const { message } = App.useApp()
   const { token } = theme.useToken()
-  const { language } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const screens = Grid.useBreakpoint()
   const canEdit = useSelector(selectCanAssignOthers)
   const [fetchMe] = useLazyMeQuery()
@@ -292,7 +293,7 @@ export const EditTicketDependencies = ({ ticket }: Props) => {
 
   const group = (name: Group, rows: DependencyRef[]): ReactNode => {
     const isNeeds = name === 'needs'
-    const label = isNeeds ? 'Needs' : 'Blocks'
+    const label = isNeeds ? t('ticketDeps.needs') : t('ticketDeps.blocks')
     const disabledPlus = busy || (isNeeds && atCap)
     return (
       <Flex vertical gap={8}>
@@ -313,9 +314,9 @@ export const EditTicketDependencies = ({ ticket }: Props) => {
                     canEdit
                       ? {
                           label: isNeeds
-                            ? `Remove ${row.key} from what ${ticket.key} needs`
-                            : `Remove ${ticket.key} from what ${row.key} needs`,
-                          title: isNeeds ? 'Remove from Needs' : 'Remove from Blocks',
+                            ? t('ticketDeps.removeNeedAria', { dep: row.key, ticket: ticket.key })
+                            : t('ticketDeps.removeBlockAria', { ticket: ticket.key, dep: row.key }),
+                          title: isNeeds ? t('ticketDeps.removeFromNeeds') : t('ticketDeps.removeFromBlocks'),
                           loading: pending === id,
                           disabled: busy && pending !== id,
                           size,
@@ -330,13 +331,17 @@ export const EditTicketDependencies = ({ ticket }: Props) => {
           </ul>
         ) : (
           <Text type="secondary">
-            {isNeeds ? 'Needs nothing. This ticket can start any time.' : 'No ticket needs this one.'}
+            {isNeeds ? t('ticketDeps.needsEmpty') : t('ticketDeps.blocksEmpty')}
           </Text>
         )}
         {canEdit &&
           (picking === name && !(isNeeds && atCap) ? (
             <DependencyPicker
-              ariaLabel={isNeeds ? `Find a ticket ${ticket.key} needs` : `Find a ticket that needs ${ticket.key}`}
+              ariaLabel={
+                isNeeds
+                  ? t('ticketDeps.findNeedAria', { ticket: ticket.key })
+                  : t('ticketDeps.findBlockAria', { ticket: ticket.key })
+              }
               self={ticket.key}
               excluded={excluded}
               busy={pending === plusId(name)}
@@ -354,7 +359,9 @@ export const EditTicketDependencies = ({ ticket }: Props) => {
                 size={size}
                 icon={<PlusOutlined aria-hidden />}
                 aria-label={
-                  isNeeds ? `Needs: add a ticket ${ticket.key} needs` : `Blocks: add a ticket that needs ${ticket.key}`
+                  isNeeds
+                    ? t('ticketDeps.addNeedAria', { ticket: ticket.key })
+                    : t('ticketDeps.addBlockAria', { ticket: ticket.key })
                 }
                 disabled={disabledPlus}
                 onClick={() => setPicking(name)}
@@ -380,7 +387,7 @@ export const EditTicketDependencies = ({ ticket }: Props) => {
       title={
         <Space size={8}>
           <ApartmentOutlined aria-hidden />
-          Dependencies
+          {t('ticketDeps.title')}
         </Space>
       }
     >
@@ -402,7 +409,7 @@ export const EditTicketDependencies = ({ ticket }: Props) => {
                 onClick={() => setTreeOpen((o) => !o)}
                 style={{ paddingInline: 0 }}
               >
-                {treeOpen ? 'Hide tree' : 'Show tree'}
+                {treeOpen ? t('ticketDeps.hideTree') : t('ticketDeps.showTree')}
               </Button>
               {treeOpen && (
                 <div style={{ width: '100%', minWidth: 0 }}>

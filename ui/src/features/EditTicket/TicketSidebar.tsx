@@ -29,6 +29,8 @@ import { selectCanAssignOthers, selectUser, useLazyMeQuery } from '@/entities/Us
 import { toastWithWipWarnings, wipWarningLines } from '@/entities/Wip'
 import { GENERIC_ERROR, errorMessage, getErrorCode, rtkApi } from '@/shared/api'
 import { getRoutePhase } from '@/shared/const/router'
+import type { Language } from '@/shared/const/languages'
+import { translate } from '@/shared/lib/i18n'
 import { useLanguageContext } from '@/shared/lib/language'
 import { useUsersById } from '@/shared/lib/tickets/useUsersById'
 
@@ -58,9 +60,14 @@ const phaseOption = (p: PhaseRow): PhaseOption => ({
 /**
  * None, then the Phases group (number order) and the Backlog group (999.x order; D-11). The
  * ticket's own phase is added when the list doesn't hold it yet (loading, or a phase created a
- * moment ago), so the Select shows a name instead of a bare id.
+ * moment ago), so the Select shows a name instead of a bare id. Group names follow the reader's
+ * language; titles and numbers stay verbatim.
  */
-const phaseOptions = (phases: readonly PhaseRow[], current: Ticket['phase']): PhaseOption[] => {
+const phaseOptions = (
+  phases: readonly PhaseRow[],
+  current: Ticket['phase'],
+  language: Language,
+): PhaseOption[] => {
   const sorted = sortByNum(phases)
   const rows = sorted.map((p) => ({ num: p.num, option: phaseOption(p) }))
   if (current && !rows.some((r) => r.option.value === current.id)) {
@@ -76,10 +83,15 @@ const phaseOptions = (phases: readonly PhaseRow[], current: Ticket['phase']): Ph
   }
   const numbered = rows.filter((r) => !isBacklogNum(r.num)).map((r) => r.option)
   const backlog = rows.filter((r) => isBacklogNum(r.num)).map((r) => r.option)
+  const none = translate(language, 'ticket.none')
   return [
-    { value: NO_PHASE, label: 'None', title: 'None', done: false },
-    ...(numbered.length ? [{ label: 'Phases', title: 'Phases', options: numbered }] : []),
-    ...(backlog.length ? [{ label: 'Backlog', title: 'Backlog', options: backlog }] : []),
+    { value: NO_PHASE, label: none, title: none, done: false },
+    ...(numbered.length
+      ? [{ label: translate(language, 'ticket.phasesGroup'), title: translate(language, 'ticket.phasesGroup'), options: numbered }]
+      : []),
+    ...(backlog.length
+      ? [{ label: translate(language, 'nav.backlog'), title: translate(language, 'nav.backlog'), options: backlog }]
+      : []),
   ]
 }
 
@@ -206,7 +218,7 @@ interface Props {
 export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
   const { message } = App.useApp()
   const { token } = theme.useToken()
-  const { language } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const dispatch = useDispatch()
   const me = useSelector(selectUser)
   // A lead or a sub-lead gets the full picker; a plain member only adds or removes themselves
@@ -248,7 +260,7 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
     try {
       const res = await patch({ id: ticket.id, patch: body }).unwrap()
       if (wipLine !== undefined) {
-        const lines = wipWarningLines(res.wip_warnings ?? [], me?.id, (id) => byId.get(id)?.name)
+        const lines = wipWarningLines(res.wip_warnings ?? [], me?.id, (id) => byId.get(id)?.name, language)
         if (lines.length > 0) toastWithWipWarnings(message, wipLine(res), lines)
       }
       return true
@@ -285,14 +297,14 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
       }
       // A code with its own copy (for example `invalid_labels`, WR-R2-01) says what to change.
       const copy = errorMessage(code)
-      message.error(copy === GENERIC_ERROR ? 'Update failed' : copy)
+      message.error(copy === GENERIC_ERROR ? t('ticket.updateFailed') : copy)
       return false
     }
   }
 
   const [assignees, setAssignees, assigneesBusy] = useListEdit(ticket.id, ticket.assignees, (v) =>
     // Not in the spec's line-1 table (that names status moves); added in the review fixes.
-    updatePatch({ assignees: v }, () => `${ticket.key}: assignees saved.`),
+    updatePatch({ assignees: v }, () => t('ticket.assigneesSaved', { key: ticket.key })),
   )
   const [labels, setLabels, labelsBusy] = useListEdit(ticket.id, ticket.labels, (v) =>
     updatePatch({ labels: v }),
@@ -315,7 +327,7 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
     try {
       const base = (await readFresh([ticket.id])).get(ticket.id)?.assignees ?? ticket.assignees
       const next = assign ? withAssignee(base, meId) : withoutAssignee(base, meId)
-      await updatePatch({ assignees: next }, () => `${ticket.key}: assignees saved.`, true)
+      await updatePatch({ assignees: next }, () => t('ticket.assigneesSaved', { key: ticket.key }), true)
       await new Promise((r) => setTimeout(r))
     } finally {
       selfInFlight.current = false
@@ -328,7 +340,7 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
       if (amWatching) await unwatch(ticket.id).unwrap()
       else await watch(ticket.id).unwrap()
     } catch {
-      message.error('Could not update watch state')
+      message.error(t('ticket.watchFailed'))
     }
   }
 
@@ -341,12 +353,12 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
           icon={<EyeOutlined />}
           onClick={toggleWatch}
         >
-          {amWatching ? 'Watching' : 'Watch'}
+          {amWatching ? t('ticket.watching') : t('ticket.watch')}
         </Button>
         {takeSlot}
 
         <div>
-          <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>Status</Text>
+          <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>{t('list.col.status')}</Text>
           <Select
             value={ticket.status}
             style={{ width: '100%' }}
@@ -354,7 +366,10 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
             onChange={(v) => {
               const before = ticket.cycle_key
               updatePatch({ status: v as TicketStatus }, (res) =>
-                [`${ticket.key} → ${v}. Saved.`, weekJoinNote(v, before, res, currentCycle?.key)]
+                [
+                  t('ticket.statusSaved', { key: ticket.key, status: v }),
+                  weekJoinNote(v, before, res, currentCycle?.key, language),
+                ]
                   .filter(Boolean)
                   .join(' '),
               )
@@ -362,7 +377,7 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
           />
         </div>
         <div>
-          <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>Priority</Text>
+          <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>{t('list.col.priority')}</Text>
           <Select
             value={ticket.priority}
             style={{ width: '100%' }}
@@ -371,16 +386,16 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
           />
         </div>
         <div>
-          <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>Type</Text>
+          <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>{t('list.col.type')}</Text>
           <Select
             value={ticket.type}
             style={{ width: '100%' }}
-            options={TYPES.map((t) => ({ label: t, value: t }))}
+            options={TYPES.map((ty) => ({ label: ty, value: ty }))}
             onChange={(v) => updatePatch({ type: v as TicketType })}
           />
         </div>
         <div>
-          <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>Area</Text>
+          <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>{t('list.col.area')}</Text>
           <Select
             value={ticket.area}
             style={{ width: '100%' }}
@@ -389,26 +404,26 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
           />
         </div>
         <div aria-busy={assigneesBusy || selfBusy || undefined}>
-          <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>Assignees</Text>
+          <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>{t('list.col.assignees')}</Text>
           {canAssign ? (
             <Select<number[]>
-              aria-label="Assignees"
+              aria-label={t('list.col.assignees')}
               mode="multiple"
               value={assignees}
               allowClear
               showSearch
               optionFilterProp="label"
               style={{ width: '100%' }}
-              placeholder="Unassigned"
+              placeholder={t('ticketAction.unassigned')}
               options={users.map((u) => ({ label: u.name, value: u.id }))}
               onChange={setAssignees}
             />
           ) : (
             <>
               {ticket.assignees.length > 0 ? (
-                <Flex wrap gap={token.marginXXS} role="list" aria-label="Assignees">
+                <Flex wrap gap={token.marginXXS} role="list" aria-label={t('list.col.assignees')}>
                   {ticket.assignees.map((id) => {
-                    const name = me && id === me.id ? `${me.name} (you)` : nameOf(id)
+                    const name = me && id === me.id ? `${me.name}${t('ticket.youSuffix')}` : nameOf(id)
                     return (
                       <Tag
                         key={id}
@@ -428,7 +443,7 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
                 </Flex>
               ) : (
                 <div>
-                  <Text type="secondary">Unassigned</Text>
+                  <Text type="secondary">{t('ticketAction.unassigned')}</Text>
                 </div>
               )}
               {me && (amAssigned || !takeSlot) && (
@@ -437,12 +452,14 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
                   icon={amAssigned ? <UserDeleteOutlined /> : <UserAddOutlined />}
                   loading={selfBusy}
                   aria-label={
-                    amAssigned ? `Unassign me from ${ticket.key}` : `Assign me to ${ticket.key}`
+                    amAssigned
+                      ? t('ticketAction.unassignMeAria', { n: ticket.key })
+                      : t('ticketAction.assignMeAria', { n: ticket.key })
                   }
                   style={{ marginTop: token.marginXS }}
                   onClick={() => void changeSelf(me.id, !amAssigned)}
                 >
-                  {amAssigned ? 'Unassign me' : 'Assign me'}
+                  {amAssigned ? t('ticketAction.unassignMe') : t('ticketAction.assignMe')}
                 </Button>
               )}
             </>
@@ -450,28 +467,28 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
         </div>
         {cycleSlot && (
           <div>
-            <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>Cycle</Text>
+            <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>{t('list.filter.cycle')}</Text>
             <div>{cycleSlot}</div>
           </div>
         )}
         <div>
-          <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>Phase</Text>
+          <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>{t('ticket.phase')}</Text>
           <Select<PhaseValue, PhaseOption>
-            aria-label="Phase"
+            aria-label={t('ticket.phase')}
             value={phasesError ? undefined : (ticket.phase?.id ?? NO_PHASE)}
             showSearch
             optionFilterProp="label"
             style={{ width: '100%' }}
             loading={phasesLoading}
             disabled={phasesLoading || phasesError}
-            placeholder={phasesError ? "Couldn't load phases" : undefined}
-            options={phasesError ? [] : phaseOptions(phaseList?.phases ?? [], ticket.phase)}
+            placeholder={phasesError ? t('ticket.phasesLoadFailed') : undefined}
+            options={phasesError ? [] : phaseOptions(phaseList?.phases ?? [], ticket.phase, language)}
             optionRender={(o) => (
               <>
                 {o.label}
                 {o.data.done && (
                   <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-                    {' · Done'}
+                    {t('ticket.doneSuffix')}
                   </Text>
                 )}
               </>
@@ -480,25 +497,25 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
           />
           {phasesError && (
             <Button type="link" size="small" onClick={() => void refetchPhases()}>
-              Reload phases
+              {t('ticket.reloadPhases')}
             </Button>
           )}
           {/* From the ticket's own phase, so the link is there before the options load. */}
           {ticket.phase && (
             <div>
               <Link to={getRoutePhase(ticket.phase.num)} style={{ fontSize: token.fontSizeSM }}>
-                View phase {ticket.phase.num}
+                {t('ticket.viewPhase', { num: ticket.phase.num })}
               </Link>
             </div>
           )}
         </div>
         <div>
-          <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>Reporter</Text>
+          <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>{t('ticket.reporter')}</Text>
           <div>{nameOf(ticket.reporter_id)}</div>
         </div>
         {ticket.branch_name && (
           <div>
-            <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>Branch</Text>
+            <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>{t('ticket.branch')}</Text>
             {/* The manual-copy fallback for Copy branch: selectable, the full value in title. */}
             <Text
               code
@@ -511,9 +528,9 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
           </div>
         )}
         <div aria-busy={labelsBusy || undefined}>
-          <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>Labels</Text>
+          <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>{t('list.col.labels')}</Text>
           <Select
-            aria-label="Labels"
+            aria-label={t('list.col.labels')}
             mode="tags"
             value={labels}
             style={{ width: '100%' }}
@@ -523,7 +540,7 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
         </div>
         {watchers.length > 0 && (
           <div>
-            <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>Watchers</Text>
+            <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>{t('ticket.watchers')}</Text>
             <div>
               {watchers.map((id) => <Tag key={id}>{nameOf(id)}</Tag>)}
             </div>

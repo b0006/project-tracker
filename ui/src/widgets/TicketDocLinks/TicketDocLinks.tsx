@@ -1,6 +1,7 @@
 import { Card, Flex, Space } from 'antd'
 import { ReadOutlined } from '@ant-design/icons'
 import type { TicketDocLink } from '@/entities/Ticket'
+import { useLanguageContext } from '@/shared/lib/language'
 import { DocLinkRow } from './DocLinkRow'
 
 interface Props {
@@ -13,6 +14,7 @@ interface Props {
  * and errors belong to the ticket query.
  */
 export const TicketDocLinks = ({ links }: Props) => {
+  const { t } = useLanguageContext()
   if (links.length === 0) return null
   return (
     <Card
@@ -20,7 +22,7 @@ export const TicketDocLinks = ({ links }: Props) => {
       title={
         <Space size={8}>
           <ReadOutlined aria-hidden />
-          Docs
+          {t('nav.docs')}
         </Space>
       }
     >

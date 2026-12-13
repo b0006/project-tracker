@@ -22,6 +22,7 @@ import { DevelopmentPanel } from '@/widgets/DevelopmentPanel'
 import { TicketDocLinks } from '@/widgets/TicketDocLinks'
 import { errorMessage, getErrorCode } from '@/shared/api'
 import { getRouteTicket } from '@/shared/const/router'
+import { useLanguageContext } from '@/shared/lib/language'
 import { TicketCycleLink, TicketCycleRow } from './ui/TicketCycleRow'
 
 const { Title } = Typography
@@ -36,6 +37,7 @@ const isNotFound = (error: unknown) =>
 // request, so a malformed one never reaches the server. Once the ticket loads, the URL is
 // replaced with its canonical key, which can only be the server's `UL-{id}` for that ticket.
 export const TicketPage = () => {
+  const { t } = useLanguageContext()
   const { ref = '' } = useParams<{ ref: string }>()
   const navigate = useNavigate()
   const id = parseTicketRef(ref)
@@ -68,12 +70,12 @@ export const TicketPage = () => {
   }, [data, id, ref, navigate])
 
   if (id === null) {
-    return <Empty description={`There's no ticket “${ref}”. Ticket keys look like UL-42.`} />
+    return <Empty description={t('ticket.noSuchTicket', { ref })} />
   }
   if (!data && isFetching) return <Spin />
   if (!data) {
     const description = !error || isNotFound(error)
-      ? `${formatTicketKey(id)} doesn't exist. It may have been deleted.`
+      ? t('ticket.notExist', { key: formatTicketKey(id) })
       : errorMessage(getErrorCode(error))
     return <Empty description={description} />
   }
@@ -109,7 +111,7 @@ export const TicketPage = () => {
           />
           <AttachmentsPanel attachments={attachments} onChanged={refetchAttachments} />
           <Card>
-            <Title level={5} style={{ marginTop: 0 }}>Comments</Title>
+            <Title level={5} style={{ marginTop: 0 }}>{t('ticket.comments')}</Title>
             <CommentsFeed ticketId={ticketId} />
             <div style={{ marginTop: 16 }}>
               <CommentForm ticketId={ticketId} />
@@ -127,7 +129,7 @@ export const TicketPage = () => {
                 <TakeButton
                   ticket={{ id: data.id, key: data.key, title: data.title }}
                   block
-                  ariaLabel={`Take ${data.key}`}
+                  ariaLabel={t('ticket.takeKeyAria', { key: data.key })}
                 />
               ) : undefined
             }
@@ -139,7 +141,7 @@ export const TicketPage = () => {
               of it. Always shown, even with no links, since it is where links are made. */}
           <EditTicketTz ticket={data} />
           <TicketDocLinks links={data.doc_links ?? []} />
-          <Card size="small" title="Activity">
+          <Card size="small" title={t('ticket.activity')}>
             <ActivityTimeline events={events} />
           </Card>
         </Space>

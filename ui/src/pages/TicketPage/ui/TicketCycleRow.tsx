@@ -5,6 +5,7 @@ import { useCycleLabels } from '@/entities/Cycle'
 import type { Ticket } from '@/entities/Ticket'
 import { selectIsLead } from '@/entities/User'
 import { getRouteCycle, getRouteCycles } from '@/shared/const/router'
+import { useLanguageContext } from '@/shared/lib/language'
 
 const { Text } = Typography
 
@@ -37,6 +38,7 @@ interface Props {
  */
 export const TicketCycleRow = ({ ticket }: Props) => {
   const labels = useCycleLabels()
+  const { t } = useLanguageContext()
   const isLead = useSelector(selectIsLead)
   const key = ticket.key
   const open = !CLOSED.includes(ticket.status)
@@ -49,19 +51,19 @@ export const TicketCycleRow = ({ ticket }: Props) => {
       {ticket.cycle_key ? (
         <TicketCycleLink cycleKey={ticket.cycle_key} />
       ) : (
-        <Text type="secondary">Not in a cycle</Text>
+        <Text type="secondary">{t('list.notInCycle')}</Text>
       )}
       {isLead && open && !ticket.cycle_key && (
         <Flex gap={12} wrap>
-          <Link to={`${getRouteCycles()}?plan=1&add=${key}`}>Add to this week</Link>
-          <Link to={`${getRouteCycle('next')}?plan=1&add=${key}`}>Add to next week</Link>
+          <Link to={`${getRouteCycles()}?plan=1&add=${key}`}>{t('ticket.cycleAddThis')}</Link>
+          <Link to={`${getRouteCycle('next')}?plan=1&add=${key}`}>{t('ticket.cycleAddNext')}</Link>
         </Flex>
       )}
       {isLead && (inCurrent || inNext) && (
         <Link
           to={`${inCurrent ? getRouteCycles() : getRouteCycle('next')}?plan=1&remove=${key}`}
         >
-          Remove from cycle
+          {t('ticket.cycleRemove')}
         </Link>
       )}
     </Flex>

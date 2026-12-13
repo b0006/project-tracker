@@ -6,6 +6,9 @@ import { usePatchTicketMutation, type Ticket, type TicketTzItem } from '@/entiti
 import { TzCode, TzStatusTag, useListTzItemsQuery } from '@/entities/TzItem'
 import { GENERIC_ERROR, errorMessage, getErrorCode, getErrorExtra } from '@/shared/api'
 import { getRouteTz } from '@/shared/const/router'
+import type { Language } from '@/shared/const/languages'
+import { translate } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 import { buildTzOptions, matchTzOption, type TzOption, type TzOptionGroup } from './tzOptions'
 
 const { Text } = Typography
@@ -22,10 +25,10 @@ const isStringList = (v: unknown): v is string[] =>
  * and for `unknown_tz_items` the codes the server named beside it, as React text (T-05.3-28). A
  * code without a line reads Update failed, as in the sidebar.
  */
-const patchErrorContent = (error: unknown): ReactNode => {
+const patchErrorContent = (error: unknown, language: Language): ReactNode => {
   const code = getErrorCode(error)
   const line = errorMessage(code)
-  if (line === GENERIC_ERROR) return 'Update failed'
+  if (line === GENERIC_ERROR) return translate(language, 'ticket.updateFailed')
   const { codes } = getErrorExtra(error)
   if (code === 'unknown_tz_items' && isStringList(codes) && codes.length > 0) {
     return (
@@ -48,42 +51,46 @@ interface RowProps {
  * One linked item (U19): the code (a link to its `/tz?item=` view), the status and, at the right,
  * the unlink button; then the text in a 3-line clamp with the full text as its title.
  */
-const TzRow = ({ item, disabled, compact, onUnlink }: RowProps) => (
-  <li>
-    <Flex vertical gap={4}>
-      <Flex gap={8} align="flex-start" justify="space-between">
-        <Flex wrap gap={4} align="center" style={{ minWidth: 0 }}>
-          <TzCode code={item.code} to={getRouteTz({ item: item.code })} />
-          <TzStatusTag status={item.status} />
+const TzRow = ({ item, disabled, compact, onUnlink }: RowProps) => {
+  const { t } = useLanguageContext()
+  const unlinkLabel = t('ticketTz.unlinkAria', { code: item.code })
+  return (
+    <li>
+      <Flex vertical gap={4}>
+        <Flex gap={8} align="flex-start" justify="space-between">
+          <Flex wrap gap={4} align="center" style={{ minWidth: 0 }}>
+            <TzCode code={item.code} to={getRouteTz({ item: item.code })} />
+            <TzStatusTag status={item.status} />
+          </Flex>
+          <Button
+            type="text"
+            // Small from md; the default 32px target below it (UI-SPEC 320px rules).
+            size={compact ? 'small' : 'middle'}
+            icon={<CloseOutlined aria-hidden />}
+            aria-label={unlinkLabel}
+            title={unlinkLabel}
+            disabled={disabled}
+            onClick={() => onUnlink(item.code)}
+            style={{ flex: 'none' }}
+          />
         </Flex>
-        <Button
-          type="text"
-          // Small from md; the default 32px target below it (UI-SPEC 320px rules).
-          size={compact ? 'small' : 'middle'}
-          icon={<CloseOutlined aria-hidden />}
-          aria-label={`Unlink ${item.code}`}
-          title={`Unlink ${item.code}`}
-          disabled={disabled}
-          onClick={() => onUnlink(item.code)}
-          style={{ flex: 'none' }}
-        />
+        <div
+          lang="ru"
+          title={item.text}
+          style={{
+            display: '-webkit-box',
+            WebkitLineClamp: 3,
+            WebkitBoxOrient: 'vertical',
+            overflow: 'hidden',
+            overflowWrap: 'anywhere',
+          }}
+        >
+          {item.text}
+        </div>
       </Flex>
-      <div
-        lang="ru"
-        title={item.text}
-        style={{
-          display: '-webkit-box',
-          WebkitLineClamp: 3,
-          WebkitBoxOrient: 'vertical',
-          overflow: 'hidden',
-          overflowWrap: 'anywhere',
-        }}
-      >
-        {item.text}
-      </div>
-    </Flex>
-  </li>
-)
+    </li>
+  )
+}
 
 interface Props {
   ticket: Ticket
@@ -102,6 +109,7 @@ interface Props {
 export const EditTicketTz = ({ ticket }: Props) => {
   const { message } = App.useApp()
   const { token } = theme.useToken()
+  const { language, t } = useLanguageContext()
   const screens = Grid.useBreakpoint()
   const [patch, { isLoading: saving }] = usePatchTicketMutation()
   const {
@@ -131,7 +139,7 @@ export const EditTicketTz = ({ ticket }: Props) => {
     try {
       await patch({ id: ticket.id, patch: { tz_refs: tzRefs } }).unwrap()
     } catch (e) {
-      message.error(patchErrorContent(e))
+      message.error(patchErrorContent(e, language))
     } finally {
       inFlight.current = false
     }
@@ -161,7 +169,7 @@ export const EditTicketTz = ({ ticket }: Props) => {
       <Flex vertical gap={8}>
         {count > 0 && (
           <ul
-            aria-label="Linked ТЗ items"
+            aria-label={t('ticketTz.listAria')}
             style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 8 }}
           >
             {items.map((item) => (
@@ -177,23 +185,23 @@ export const EditTicketTz = ({ ticket }: Props) => {
         )}
         {noTz ? (
           <Text type="secondary" style={small}>
-            No ТЗ items yet. Your lead imports them on the ТЗ page.
+            {t('ticketTz.noItems')}
           </Text>
         ) : (
           <>
             {count === 0 && (
               <Text type="secondary" style={small}>
-                No ТЗ items linked yet.
+                {t('ticketTz.noneLinked')}
               </Text>
             )}
             <div>
               <Select<string | null, TzOption | TzOptionGroup>
-                aria-label="Link a ТЗ item"
-                placeholder={optionsError ? "Couldn't load ТЗ items" : 'Link a ТЗ item…'}
+                aria-label={t('ticketTz.linkAria')}
+                placeholder={optionsError ? t('ticketTz.loadFailed') : t('ticketTz.linkPlaceholder')}
                 value={null}
                 showSearch={{ filterOption: matchTzOption }}
                 options={optionsError ? [] : options}
-                notFoundContent="No ТЗ item matches."
+                notFoundContent={t('ticketTz.noMatch')}
                 loading={optionsLoading || saving}
                 disabled={optionsLoading || optionsError || saving || atCap}
                 // Wider than the ~300px column, never wider than the screen (UI-SPEC 320px). The
@@ -222,13 +230,13 @@ export const EditTicketTz = ({ ticket }: Props) => {
               />
               {optionsError && (
                 <Button type="link" size="small" onClick={() => void refetchOptions()}>
-                  Reload ТЗ items
+                  {t('ticketTz.reload')}
                 </Button>
               )}
               {atCap && (
                 <div>
                   <Text type="secondary" style={small}>
-                    A ticket can link up to 30 ТЗ items.
+                    {t('ticketTz.cap')}
                   </Text>
                 </div>
               )}
@@ -237,7 +245,7 @@ export const EditTicketTz = ({ ticket }: Props) => {
         )}
         {count > 0 && (
           <Link to={getRouteTz()} style={small}>
-            View all on the ТЗ page
+            {t('ticketTz.viewAll')}
           </Link>
         )}
       </Flex>

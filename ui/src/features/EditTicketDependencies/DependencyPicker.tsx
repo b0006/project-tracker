@@ -1,16 +1,12 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { Select, Spin } from 'antd'
 import { useSearchTicketsQuery, type SearchHit } from '@/entities/Ticket'
+import { useLanguageContext } from '@/shared/lib/language'
 import { pickerOptions } from './pickerOptions'
 import { useDebouncedValue } from './useDebouncedValue'
 
 // The server answers at most this many hits per search (UI-SPEC Contract 1 "Search").
 const SEARCH_LIMIT = 20
-
-// The picker's `notFoundContent` lines (UI-SPEC "Picker notFoundContent").
-const HINT = 'Type a key like UL-42 or words from the title.'
-const NO_MATCH = 'No ticket matches.'
-const SEARCH_FAILED = "Couldn't search. Try again."
 
 interface Option {
   value: string
@@ -39,6 +35,7 @@ interface Props {
  * open and cleared, so the next pick costs one click. Titles are React text only (T-09-27).
  */
 export const DependencyPicker = ({ ariaLabel, self, excluded, busy, onPick, onClose }: Props) => {
+  const { t } = useLanguageContext()
   const [text, setText] = useState('')
   const [open, setOpen] = useState(true)
   // A single Select always closes itself after a pick (a delayed close); this one stays open.
@@ -56,15 +53,15 @@ export const DependencyPicker = ({ ariaLabel, self, excluded, busy, onPick, onCl
     title: h.title,
   }))
 
-  let notFound: ReactNode = NO_MATCH
-  if (!typed) notFound = HINT
+  let notFound: ReactNode = t('ticketDeps.pickerNoMatch')
+  if (!typed) notFound = t('ticketDeps.pickerHint')
   else if (!settled || search.isFetching) notFound = <Spin size="small" />
-  else if (search.isError) notFound = SEARCH_FAILED
+  else if (search.isError) notFound = t('ticketDeps.pickerSearchFailed')
 
   return (
     <Select<string | null, Option>
       aria-label={ariaLabel}
-      placeholder="Key or title…"
+      placeholder={t('ticketDeps.pickerPlaceholder')}
       value={null}
       autoFocus
       open={open}
