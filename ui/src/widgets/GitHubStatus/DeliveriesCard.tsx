@@ -7,6 +7,8 @@ import {
   MinusCircleOutlined,
 } from '@ant-design/icons'
 import { useListGithubDeliveriesQuery, type DeliveryRow } from '@/entities/GitHub'
+import type { TranslationKey } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
 
 const { Text } = Typography
@@ -14,22 +16,19 @@ const { Text } = Typography
 /** The last 20 are enough for setup checks (UI-SPEC assumption); the server caps the limit at 20. */
 const LIMIT = 20
 
-const STATUS_TAG: Record<DeliveryRow['status'], ReactNode> = {
-  done: (
-    <Tag color="success" icon={<CheckCircleOutlined />}>
-      Processed
-    </Tag>
-  ),
-  ignored: <Tag icon={<MinusCircleOutlined />}>Ignored</Tag>,
-  pending: <Tag icon={<ClockCircleOutlined />}>Queued</Tag>,
-  failed: (
-    <Tag color="error" icon={<CloseCircleOutlined />}>
-      Failed
-    </Tag>
-  ),
+// The words per stored verdict code; the codes themselves (`done`, `ignored`, …) never show.
+const STATUS: Record<
+  DeliveryRow['status'],
+  { color?: string; icon: ReactNode; key: TranslationKey }
+> = {
+  done: { color: 'success', icon: <CheckCircleOutlined />, key: 'github.deliveryDone' },
+  ignored: { icon: <MinusCircleOutlined />, key: 'github.deliveryIgnored' },
+  pending: { icon: <ClockCircleOutlined />, key: 'github.deliveryPending' },
+  failed: { color: 'error', icon: <CloseCircleOutlined />, key: 'github.deliveryFailed' },
 }
 
 const Row = ({ d, stacked }: { d: DeliveryRow; stacked: boolean }) => {
+  const { t } = useLanguageContext()
   const { token } = theme.useToken()
   const small = { fontSize: token.fontSizeSM }
   const time = (
@@ -37,13 +36,15 @@ const Row = ({ d, stacked }: { d: DeliveryRow; stacked: boolean }) => {
       {formatTimestamp(d.received_at)}
     </Text>
   )
+  // Event names (`pull_request.opened`) and repo slugs are GitHub data: verbatim in every language.
   const event = <Text code>{d.action ? `${d.event}.${d.action}` : d.event}</Text>
   const repo = d.repo && (
     <Text type="secondary" style={small}>
       {d.repo}
     </Text>
   )
-  const tag = STATUS_TAG[d.status]
+  const s = STATUS[d.status]
+  const tag = <Tag color={s.color} icon={s.icon}>{t(s.key)}</Tag>
 
   return (
     <Flex vertical gap={4} data-delivery={d.delivery_id}>
@@ -94,6 +95,7 @@ const Row = ({ d, stacked }: { d: DeliveryRow; stacked: boolean }) => {
  * delivery again; recovery is resync and the sweep (D-22, D-23). It loads and fails on its own.
  */
 export const DeliveriesCard = () => {
+  const { t } = useLanguageContext()
   // Not polled (U24), but refetched on focus and on every mount (ui2 WR-04): the D-09 setup check is
   // "open /github, press ping on GitHub, come back", and the polled Status card must not say "Last
   // delivery … (ping)" while this card still says "No deliveries yet".
@@ -110,18 +112,14 @@ export const DeliveriesCard = () => {
       <Alert
         type="error"
         showIcon
-        title="Couldn't load recent deliveries."
-        action={<Button onClick={() => void refetch()}>Reload recent deliveries</Button>}
+        title={t('github.deliveriesLoadFailed')}
+        action={<Button onClick={() => void refetch()}>{t('github.reloadDeliveries')}</Button>}
       />
     )
   } else if (!rows) {
     body = <Skeleton active paragraph={{ rows: 3 }} />
   } else if (rows.length === 0) {
-    body = (
-      <Text type="secondary">
-        No deliveries yet. Once the webhook is set up, GitHub's ping shows up here.
-      </Text>
-    )
+    body = <Text type="secondary">{t('github.deliveriesEmpty')}</Text>
   } else {
     body = (
       <Flex vertical gap={16}>
@@ -132,5 +130,5 @@ export const DeliveriesCard = () => {
     )
   }
 
-  return <Card title="Recent deliveries">{body}</Card>
+  return <Card title={t('github.cardDeliveries')}>{body}</Card>
 }

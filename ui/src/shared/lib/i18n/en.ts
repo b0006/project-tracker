@@ -1930,6 +1930,122 @@ export const en = {
   'github.inviteAlreadyMember': 'Handle saved. @{login} is already in {org}.',
   'github.inviteFailed':
     "Handle saved, but the invite didn't go through: {reason}. You can invite them on GitHub instead.",
+
+  // --- GitHub page: the status card and the scheduled jobs (13-11) ------------------------------------
+  'github.cardStatus': 'Status',
+  'github.statusLoadFailed': "Couldn't load the GitHub status.",
+  'github.reloadStatus': 'Reload GitHub status',
+  'github.workerLive': 'Worker {state}',
+  'github.workerStateNotRunning': 'not running',
+  'github.workerStateErrors': 'running with errors',
+  'github.workerStateHealthy': 'healthy',
+  'github.workerStateStopped': 'may have stopped',
+  'github.workerLineNotRunning':
+    'Worker: not running. Scheduled drafts and GitHub updates are paused.',
+  'github.workerLineErrors':
+    'Worker: last seen {age}, but its last run hit an error. GitHub updates may be delayed.',
+  'github.workerLineHealthy': 'Worker: last seen {age}',
+  'github.workerLineStale':
+    "Worker: last seen {age}. It may have stopped; scheduled drafts and GitHub updates wait until it's back.",
+  'github.emailOff':
+    'Email: off. Sign-in links are hidden on the login page, and confirmation emails wait until RESEND_API_KEY is set on the server.',
+  'github.emailConsole': 'Email: console only. Messages go to the worker log, not to inboxes.',
+  'github.emailFailed':
+    'Email: {failed} failed in the last 24 h. Check the worker logs. ({pending} waiting, {sent} sent.)',
+  'github.emailOn': 'Email: on. {pending} waiting, {sent} sent in the last 24 h.',
+  'github.telegramOff':
+    'Telegram: off. Telegram messages and team-chat posting wait until TELEGRAM_BOT_TOKEN is set on the server.',
+  'github.telegramFailed':
+    'Telegram: {failed} failed in the last 24 h. Check the worker logs. ({pending} waiting, {sent} sent, {linked} linked.)',
+  'github.telegramOn':
+    'Telegram: on. {linked} linked, team chat {chat}. {pending} waiting, {sent} sent in the last 24 h.',
+  'github.telegramConnected': 'connected',
+  'github.telegramNotConnected': 'not connected',
+  'github.schemaOff': 'DB schema page: off. Set DB_SCHEMA_REPO on the server to generate it.',
+  'github.schemaChecking': 'DB schema page: checking for changes…',
+  'github.schemaFailed':
+    'DB schema page: the last check failed ({why}). The page keeps its last good version.',
+  'github.schemaUpToDate': 'DB schema page: up to date{source}, checked {checked}.',
+  'github.schemaSource': ' with {path} at {sha} ({when})',
+  'github.schemaSourceNoTime': ' with {path} at {sha}',
+  'github.schemaDefaultPath': 'the schema',
+  'github.schemaNeverChecked':
+    'DB schema page: not checked yet. It is checked nightly, after a push that changes the schema, and on Resync.',
+  'github.schemaOpenPage': 'Open the page',
+  'github.schemaErrNotFound': 'the schema file was not found on the branch',
+  'github.schemaErrTooLarge': 'the schema file is over 512 KB',
+  'github.schemaErrNotText': 'the schema file is not UTF-8 text',
+  'github.schemaErrRateLimited':
+    "GitHub's rate limit is used up; the next push, Resync or nightly check tries again",
+  'github.schemaErrUnavailable': 'GitHub could not be reached',
+  'github.schemaErrTokenRejected': 'GitHub refused the server token',
+  'github.schemaErrPathTaken': 'another page already uses generated/db-schema',
+  'github.schemaErrPageTooLong': 'the generated page would be over 1,000,000 characters',
+  'github.schemaErrInternal': 'the check hit an unexpected error; see the worker logs',
+  'github.schemaAnonymousRefused':
+    'GitHub refused the anonymous request, likely a rate limit or blocked access',
+  'github.webhookOff':
+    'Webhook: off. GitHub deliveries are refused until GITHUB_WEBHOOK_SECRET is set on the server.',
+  'github.webhookLast': 'Webhook: on. Last delivery {time} ({event}).',
+  'github.webhookNoDeliveries':
+    "Webhook: on. No deliveries yet. Send a ping from the hook's settings on GitHub.",
+  'github.tokenSet':
+    'GitHub token: set. Resync fetches fresh data from GitHub, and org invites are on.',
+  'github.tokenUnset':
+    'GitHub token: not set. Resync recomputes from the data the tracker already has, and org invites are off.',
+  'github.sweepOn': 'Missed deliveries: recovered every 30 minutes.',
+  'github.sweepOff': 'Missed deliveries are recovered only by resync.',
+  'github.queueEmpty': 'Queue: empty.',
+  'github.queueCounts': 'Queue: {pending} waiting, {failed}',
+  'github.mapThemOnUsers': 'Map them on Users',
+  'github.cardDeliveries': 'Recent deliveries',
+  'github.deliveryDone': 'Processed',
+  'github.deliveryIgnored': 'Ignored',
+  'github.deliveryPending': 'Queued',
+  'github.deliveryFailed': 'Failed',
+  'github.deliveriesLoadFailed': "Couldn't load recent deliveries.",
+  'github.reloadDeliveries': 'Reload recent deliveries',
+  'github.deliveriesEmpty': "No deliveries yet. Once the webhook is set up, GitHub's ping shows up here.",
+  'github.cardJobs': 'Scheduled jobs',
+  'github.jobsLoadFailed': "Couldn't load the scheduled jobs.",
+  'github.reloadJobs': 'Reload scheduled jobs',
+  'github.jobOff': 'Off',
+  'github.jobNotRunYet': 'Not run yet',
+  'github.jobDone': 'Done',
+  'github.jobRunning': 'Running',
+  'github.jobFailed': 'Failed',
+  'github.jobStarted': 'started {time}',
+  'github.jobAttempt': '{time} · attempt {attempts} of {max}',
+  'github.jobOffNeedsToken': 'Needs a GitHub token.',
+  'github.jobOffNeedsTokenAndHook': 'Needs a GitHub token and GITHUB_HOOK_ID.',
+  'github.jobOffDisabled': 'Turned off in the server settings.',
+  'github.jobFridayDrafts': 'Friday drafts',
+  'github.jobFridayDraftsSchedule': 'Fridays at 15:00 Moscow time',
+  'github.jobDailyReminder': 'Daily reminder',
+  'github.jobDailyReminderSchedule': 'weekdays at the daily due time (13:00 Moscow time)',
+  'github.jobMeetingNotices': 'Meeting notices',
+  'github.jobMeetingNoticesSchedule': 'every minute: changes, reminders and can’t alerts',
+  'github.jobPrDigest': 'PR digest',
+  'github.jobPrDigestSchedule':
+    'hourly outside the quiet hours: new PRs and PRs waiting for review, to leads on Telegram',
+  'github.jobDocsSync': 'Docs sync',
+  'github.jobDocsSyncSchedule': 'once per release, when the docs change',
+  'github.jobGitHubReconcile': 'Nightly GitHub resync',
+  'github.jobGitHubReconcileSchedule': 'every night, needs a GitHub token',
+  'github.jobDeliverySweep': 'Missed delivery sweep',
+  'github.jobDeliverySweepSchedule': 'every 30 minutes, needs a GitHub token and the hook id',
+  'github.jobDbSchema': 'DB schema page',
+  'github.jobDbSchemaSchedule': 'nightly, after a push that changes the schema, and on Resync',
+  'github.cardResync': 'Resync',
+  'github.resyncExplain':
+    'Fetches every open ticket that has GitHub links and moves the ones that are behind. Tickets in BLOCKED, WONTFIX, IDEA or DONE are never moved. Without a token it recomputes from stored data only.',
+  'github.resyncNoLinks': 'No open tickets have GitHub links yet.',
+  'github.resyncChecked': 'Checked {count}: {moved} moved, {upToDate} already up to date.',
+  'github.resyncFetchFailed': "{n} couldn't be fetched; try again later.",
+  'github.resyncRecomputed': 'Recomputed from stored data. {text}',
+  'github.resyncIncomplete':
+    'It stopped before checking every ticket; the nightly resync finishes the rest, or run it again.',
+  'github.resyncCloseAria': 'Close the resync result',
 } as const
 
 export type TranslationKey = keyof typeof en

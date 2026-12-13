@@ -7,21 +7,24 @@ import {
   MinusCircleOutlined,
 } from '@ant-design/icons'
 import { useListSystemJobsQuery, type JobState } from '@/entities/GitHub'
+import type { TranslationKey } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
-import { JOB_COPY } from './jobCopy'
+import { jobCopy } from './jobCopy'
 
 const { Text } = Typography
 
 /** The worker retries a failed run up to three times (D-05). */
 const MAX_ATTEMPTS = 3
 
-const OFF_COPY: Record<NonNullable<JobState['off_reason']>, string> = {
-  needs_token: 'Needs a GitHub token.',
-  needs_token_and_hook: 'Needs a GitHub token and GITHUB_HOOK_ID.',
-  turned_off: 'Turned off in the server settings.',
+const OFF_KEYS: Record<NonNullable<JobState['off_reason']>, TranslationKey> = {
+  needs_token: 'github.jobOffNeedsToken',
+  needs_token_and_hook: 'github.jobOffNeedsTokenAndHook',
+  turned_off: 'github.jobOffDisabled',
 }
 
 const LastRun = ({ state }: { state: JobState }) => {
+  const { t } = useLanguageContext()
   const { token } = theme.useToken()
   const small = { fontSize: token.fontSizeSM }
   const run = state.last_run
@@ -30,27 +33,31 @@ const LastRun = ({ state }: { state: JobState }) => {
   let line: string
   let error: string | null = null
   if (!state.enabled) {
-    tag = <Tag icon={<MinusCircleOutlined />}>Off</Tag>
-    line = OFF_COPY[state.off_reason ?? 'needs_token']
+    tag = <Tag icon={<MinusCircleOutlined />}>{t('github.jobOff')}</Tag>
+    line = t(OFF_KEYS[state.off_reason ?? 'needs_token'])
   } else if (!run) {
-    line = 'Not run yet'
+    line = t('github.jobNotRunYet')
   } else if (run.status === 'done') {
     tag = (
       <Tag color="success" icon={<CheckCircleOutlined />}>
-        Done
+        {t('github.jobDone')}
       </Tag>
     )
     line = `${run.period_key} · ${formatTimestamp(run.finished_at ?? run.started_at)}`
   } else if (run.status === 'running') {
-    tag = <Tag icon={<ClockCircleOutlined />}>Running</Tag>
-    line = `started ${formatTimestamp(run.started_at)}`
+    tag = <Tag icon={<ClockCircleOutlined />}>{t('github.jobRunning')}</Tag>
+    line = t('github.jobStarted', { time: formatTimestamp(run.started_at) })
   } else {
     tag = (
       <Tag color="error" icon={<CloseCircleOutlined />}>
-        Failed
+        {t('github.jobFailed')}
       </Tag>
     )
-    line = `${formatTimestamp(run.finished_at ?? run.started_at)} · attempt ${run.attempts} of ${MAX_ATTEMPTS}`
+    line = t('github.jobAttempt', {
+      time: formatTimestamp(run.finished_at ?? run.started_at),
+      attempts: run.attempts,
+      max: MAX_ATTEMPTS,
+    })
     error = run.error
   }
 
@@ -85,11 +92,12 @@ const LastRun = ({ state }: { state: JobState }) => {
 }
 
 const Rows = ({ jobs }: { jobs: JobState[] }) => {
+  const { language } = useLanguageContext()
   const { token } = theme.useToken()
   const byName = new Map(jobs.map((j) => [j.job, j]))
   return (
     <Flex vertical gap={16}>
-      {JOB_COPY.map(({ job, name, schedule }) => {
+      {jobCopy(language).map(({ job, name, schedule }) => {
         const state = byName.get(job)
         if (!state) return null
         return (
@@ -115,6 +123,7 @@ const Rows = ({ jobs }: { jobs: JobState[] }) => {
  * fails on its own. State only: nothing here starts, stops or configures a job.
  */
 export const JobsCard = () => {
+  const { t } = useLanguageContext()
   // Not polled (U24), but refetched on focus and on every mount (ui2 WR-04), so a job that ran
   // while the lead was in another tab shows up when they come back.
   const { data: jobs, isError, refetch } = useListSystemJobsQuery(undefined, {
@@ -129,8 +138,8 @@ export const JobsCard = () => {
       <Alert
         type="error"
         showIcon
-        title="Couldn't load the scheduled jobs."
-        action={<Button onClick={() => void refetch()}>Reload scheduled jobs</Button>}
+        title={t('github.jobsLoadFailed')}
+        action={<Button onClick={() => void refetch()}>{t('github.reloadJobs')}</Button>}
       />
     )
   } else if (!jobs) {
@@ -139,5 +148,5 @@ export const JobsCard = () => {
     body = <Rows jobs={jobs} />
   }
 
-  return <Card title="Scheduled jobs">{body}</Card>
+  return <Card title={t('github.cardJobs')}>{body}</Card>
 }

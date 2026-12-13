@@ -1,5 +1,5 @@
 export { StatusCard } from './StatusCard'
 export { JobsCard } from './JobsCard'
-export { JOB_COPY } from './jobCopy'
+export { jobCopy } from './jobCopy'
 export { DeliveriesCard } from './DeliveriesCard'
 export { ResyncCard } from './ResyncCard'

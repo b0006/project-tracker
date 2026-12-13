@@ -3,34 +3,46 @@ import { Alert, Card, Flex, Typography } from 'antd'
 import { CloseOutlined } from '@ant-design/icons'
 import type { ResyncResponse } from '@/entities/GitHub'
 import { ResyncAllButton } from '@/features/ResyncGitHub'
-import { plural } from '@/shared/lib/plural'
+import type { Language } from '@/shared/const/languages'
+import { counted, translate, type CountForms } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 
 const { Paragraph } = Typography
+
+const TICKET_FORMS: CountForms = {
+  one: 'ticket',
+  ruOne: 'тикет',
+  ruFew: 'тикета',
+  ruMany: 'тикетов',
+}
 
 interface Outcome {
   type: 'success' | 'warning' | 'info'
   text: string
 }
 
-const INCOMPLETE =
-  'It stopped before checking every ticket; the nightly resync finishes the rest, or run it again.'
-
 /**
  * The team run's result in plain words, counts of tickets only (UI-SPEC "Result", U31). A run the
  * server time-boxed (`incomplete`: the budget behind the proxy ran out) is a warning that says so,
- * never a plain success (ui2 WR-01), even when it checked nothing before it stopped.
+ * never a plain success (ui2 WR-01), even when it checked nothing before it stopped. The counts
+ * are numbers, the status codes stay English: only the wording translates.
  */
-const outcome = (r: ResyncResponse): Outcome => {
+const outcome = (r: ResyncResponse, language: Language): Outcome => {
   if (r.tickets_checked === 0) {
     return r.incomplete
-      ? { type: 'warning', text: INCOMPLETE }
-      : { type: 'info', text: 'No open tickets have GitHub links yet.' }
+      ? { type: 'warning', text: translate(language, 'github.resyncIncomplete') }
+      : { type: 'info', text: translate(language, 'github.resyncNoLinks') }
   }
   const upToDate = Math.max(0, r.tickets_checked - r.tickets_moved - r.tickets_failed)
-  let text = `Checked ${plural(r.tickets_checked, 'ticket')}: ${r.tickets_moved} moved, ${upToDate} already up to date.`
-  if (r.tickets_failed > 0) text = `${text} ${r.tickets_failed} couldn't be fetched; try again later.`
-  if (r.incomplete) text = `${text} ${INCOMPLETE}`
-  if (r.mode === 'recompute_only') text = `Recomputed from stored data. ${text}`
+  let text = translate(language, 'github.resyncChecked', {
+    count: counted(r.tickets_checked, language, TICKET_FORMS),
+    moved: r.tickets_moved,
+    upToDate,
+  })
+  if (r.tickets_failed > 0)
+    text = `${text} ${translate(language, 'github.resyncFetchFailed', { n: r.tickets_failed })}`
+  if (r.incomplete) text = `${text} ${translate(language, 'github.resyncIncomplete')}`
+  if (r.mode === 'recompute_only') text = translate(language, 'github.resyncRecomputed', { text })
   return { type: r.tickets_failed > 0 || r.incomplete ? 'warning' : 'success', text }
 }
 
@@ -41,17 +53,17 @@ const outcome = (r: ResyncResponse): Outcome => {
  * toast) never leaves the previous success on screen. Nothing to load, so no Skeleton.
  */
 export const ResyncCard = () => {
+  const { t, language } = useLanguageContext()
   const [result, setResult] = useState<Outcome | null>(null)
 
   return (
-    <Card title="Resync">
+    <Card title={t('github.cardResync')}>
       <Flex vertical gap={16} align="flex-start">
-        <Paragraph style={{ margin: 0 }}>
-          Fetches every open ticket that has GitHub links and moves the ones that are behind.
-          Tickets in BLOCKED, WONTFIX, IDEA or DONE are never moved. Without a token it recomputes
-          from stored data only.
-        </Paragraph>
-        <ResyncAllButton onStart={() => setResult(null)} onResult={(r) => setResult(outcome(r))} />
+        <Paragraph style={{ margin: 0 }}>{t('github.resyncExplain')}</Paragraph>
+        <ResyncAllButton
+          onStart={() => setResult(null)}
+          onResult={(r) => setResult(outcome(r, language))}
+        />
         {result && (
           <Alert
             // A new run remounts the Alert, so a closed one comes back with the new result.
@@ -62,7 +74,7 @@ export const ResyncCard = () => {
             closable={{
               closeIcon: <CloseOutlined />,
               onClose: () => setResult(null),
-              'aria-label': 'Close the resync result',
+              'aria-label': t('github.resyncCloseAria'),
             }}
             style={{ alignSelf: 'stretch' }}
           />

@@ -18,6 +18,18 @@ vi.mock('@/entities/GitHub', async (importOriginal) => {
   return { ...actual, useGetGithubStatusQuery: vi.fn(actual.useGetGithubStatusQuery) }
 })
 
+vi.mock('@/shared/lib/language', async () => {
+  const { translate } = await import('@/shared/lib/i18n')
+  return {
+    useLanguageContext: () => ({
+      language: 'en' as const,
+      setLanguage: vi.fn(),
+      t: (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
+        translate('en', key, params),
+    }),
+  }
+})
+
 // The /github route and its RequireLead wiring are tested with the router, in
 // app/providers/router/AppRouter.test.tsx (ui2 IN-01); this file tests the page only.
 

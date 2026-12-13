@@ -1897,4 +1897,120 @@ export const ru: Record<keyof typeof en, string> = {
   'github.inviteAlreadyMember': 'Логин сохранён. @{login} уже в {org}.',
   'github.inviteFailed':
     'Логин сохранён, но приглашение не ушло: {reason}. Можно пригласить этого человека на GitHub самому.',
+
+  // --- Страница GitHub: статус, задачи, доставки, ресинк (13-11) ---------------------------------------
+  'github.cardStatus': 'Состояние',
+  'github.statusLoadFailed': 'Не удалось загрузить состояние GitHub.',
+  'github.reloadStatus': 'Загрузить состояние GitHub снова',
+  'github.workerLive': 'Воркер: {state}',
+  'github.workerStateNotRunning': 'не запущен',
+  'github.workerStateErrors': 'запускается с ошибками',
+  'github.workerStateHealthy': 'работает',
+  'github.workerStateStopped': 'возможно, остановился',
+  'github.workerLineNotRunning':
+    'Воркер: не запущен. Отложенные черновики и обновления из GitHub на паузе.',
+  'github.workerLineErrors':
+    'Воркер: последняя отметка {age}, но его последний запуск завершился ошибкой. Обновления из GitHub могут запаздывать.',
+  'github.workerLineHealthy': 'Воркер: последняя отметка {age}',
+  'github.workerLineStale':
+    'Воркер: последняя отметка {age}. Возможно, он остановился; отложенные черновики и обновления из GitHub ждут его возвращения.',
+  'github.emailOff':
+    'Почта: выключена. Ссылки для входа скрыты на странице входа, а письма подтверждения ждут, пока на сервере не будет задан RESEND_API_KEY.',
+  'github.emailConsole': 'Почта: только консоль. Сообщения идут в лог воркера, не в почтовые ящики.',
+  'github.emailFailed':
+    'Почта: {failed} не отправлено за 24 ч. Проверьте логи воркера. (в очереди: {pending}, отправлено: {sent}).',
+  'github.emailOn': 'Почта: включена. В очереди: {pending}, отправлено за 24 ч: {sent}.',
+  'github.telegramOff':
+    'Telegram: выключен. Личные сообщения и посты в командный чат ждут, пока на сервере не будет задан TELEGRAM_BOT_TOKEN.',
+  'github.telegramFailed':
+    'Telegram: {failed} не отправлено за 24 ч. Проверьте логи воркера. (в очереди: {pending}, отправлено: {sent}, привязано: {linked}).',
+  'github.telegramOn':
+    'Telegram: включен. Привязано: {linked}, командный чат {chat}. В очереди: {pending}, отправлено за 24 ч: {sent}.',
+  'github.telegramConnected': 'подключен',
+  'github.telegramNotConnected': 'не подключен',
+  'github.schemaOff': 'Страница схемы БД: выключена. Задайте DB_SCHEMA_REPO на сервере, чтобы её генерировать.',
+  'github.schemaChecking': 'Страница схемы БД: проверяем изменения…',
+  'github.schemaFailed':
+    'Страница схемы БД: последняя проверка не удалась ({why}). Страница хранит последнюю удачную версию.',
+  'github.schemaUpToDate': 'Страница схемы БД: актуальна{source}, проверена {checked}.',
+  'github.schemaSource': ' в {path} коммита {sha} ({when})',
+  'github.schemaSourceNoTime': ' в {path} коммита {sha}',
+  'github.schemaDefaultPath': 'схема',
+  'github.schemaNeverChecked':
+    'Страница схемы БД: ещё не проверялась. Проверка идёт ночью, после пуша, меняющего схему, и по кнопке Ресинк.',
+  'github.schemaOpenPage': 'Открыть страницу',
+  'github.schemaErrNotFound': 'файл схемы не найден в этой ветке',
+  'github.schemaErrTooLarge': 'файл схемы больше 512 КБ',
+  'github.schemaErrNotText': 'файл схемы не является текстом UTF-8',
+  'github.schemaErrRateLimited':
+    'лимит запросов GitHub исчерпан; следующий пуш, Ресинк или ночная проверка попробуют снова',
+  'github.schemaErrUnavailable': 'не удалось связаться с GitHub',
+  'github.schemaErrTokenRejected': 'GitHub отклонил токен сервера',
+  'github.schemaErrPathTaken': 'другая страница уже занимает generated/db-schema',
+  'github.schemaErrPageTooLong': 'генерируемая страница вышла бы больше 1 000 000 символов',
+  'github.schemaErrInternal': 'проверка завершилась неожиданной ошибкой; смотрите логи воркера',
+  'github.schemaAnonymousRefused':
+    'GitHub отклонил анонимный запрос — вероятно, лимит запросов или блокировка доступа',
+  'github.webhookOff':
+    'Вебхук: выключен. Доставки от GitHub отклоняются, пока на сервере не будет задан GITHUB_WEBHOOK_SECRET.',
+  'github.webhookLast': 'Вебхук: включен. Последняя доставка {time} ({event}).',
+  'github.webhookNoDeliveries':
+    'Вебхук: включен. Доставок ещё нет. Отправьте ping из настроек хука на GitHub.',
+  'github.tokenSet':
+    'Токен GitHub: задан. Ресинк получает свежие данные из GitHub, приглашения в организацию включены.',
+  'github.tokenUnset':
+    'Токен GitHub: не задан. Ресинк пересчитывает по данным, которые уже есть у трекера, приглашения в организацию выключены.',
+  'github.sweepOn': 'Пропущенные доставки: восстанавливаются каждые 30 минут.',
+  'github.sweepOff': 'Пропущенные доставки восстанавливаются только ресинком.',
+  'github.queueEmpty': 'Очередь: пуста.',
+  'github.queueCounts': 'Очередь: {pending} в очереди, {failed}',
+  'github.mapThemOnUsers': 'Сопоставить их на странице «Пользователи»',
+  'github.cardDeliveries': 'Недавние доставки',
+  'github.deliveryDone': 'Обработана',
+  'github.deliveryIgnored': 'Пропущена',
+  'github.deliveryPending': 'В очереди',
+  'github.deliveryFailed': 'Сбой',
+  'github.deliveriesLoadFailed': 'Не удалось загрузить недавние доставки.',
+  'github.reloadDeliveries': 'Загрузить доставки снова',
+  'github.deliveriesEmpty': 'Доставок ещё нет. Когда вебхук настроен, ping от GitHub появится здесь.',
+  'github.cardJobs': 'Отложенные задачи',
+  'github.jobsLoadFailed': 'Не удалось загрузить отложенные задачи.',
+  'github.reloadJobs': 'Загрузить задачи снова',
+  'github.jobOff': 'Выключена',
+  'github.jobNotRunYet': 'Ещё не запускалась',
+  'github.jobDone': 'Готово',
+  'github.jobRunning': 'Выполняется',
+  'github.jobFailed': 'Сбой',
+  'github.jobStarted': 'запущена {time}',
+  'github.jobAttempt': '{time} · попытка {attempts} из {max}',
+  'github.jobOffNeedsToken': 'Нужен токен GitHub.',
+  'github.jobOffNeedsTokenAndHook': 'Нужны токен GitHub и GITHUB_HOOK_ID.',
+  'github.jobOffDisabled': 'Выключена в настройках сервера.',
+  'github.jobFridayDrafts': 'Пятничные черновики',
+  'github.jobFridayDraftsSchedule': 'по пятницам в 15:00 (время Московское)',
+  'github.jobDailyReminder': 'Напоминание о дейли',
+  'github.jobDailyReminderSchedule': 'по будням в срок дейли (13:00, время Московское)',
+  'github.jobMeetingNotices': 'Уведомления о созвонах',
+  'github.jobMeetingNoticesSchedule': 'каждую минуту: изменения, напоминания и сигналы «не смогу»',
+  'github.jobPrDigest': 'Дайджест PR',
+  'github.jobPrDigestSchedule':
+    'ежечасно вне тихих часов: новые PR и PR, ждущие ревью, лидам в Telegram',
+  'github.jobDocsSync': 'Синхронизация доков',
+  'github.jobDocsSyncSchedule': 'один раз на релиз, когда доки меняются',
+  'github.jobGitHubReconcile': 'Ночной ресинк GitHub',
+  'github.jobGitHubReconcileSchedule': 'каждую ночь, нужен токен GitHub',
+  'github.jobDeliverySweep': 'Обход пропущенных доставок',
+  'github.jobDeliverySweepSchedule': 'каждые 30 минут, нужны токен GitHub и id хука',
+  'github.jobDbSchema': 'Страница схемы БД',
+  'github.jobDbSchemaSchedule': 'ночью, после пуша, меняющего схему, и по кнопке Ресинк',
+  'github.cardResync': 'Ресинк',
+  'github.resyncExplain':
+    'Забирает каждый открытый тикет со связями с GitHub и двигает те, что отстали. Тикеты в BLOCKED, WONTFIX, IDEA или DONE никогда не двигаются. Без токена только пересчёт по сохранённым данным.',
+  'github.resyncNoLinks': 'Пока ни один открытый тикет не имеет связей с GitHub.',
+  'github.resyncChecked': 'Проверено {count}: {moved} сдвинуто, {upToDate} уже актуальны.',
+  'github.resyncFetchFailed': 'Ещё {n} не удалось получить; попробуйте позже.',
+  'github.resyncRecomputed': 'Пересчёт по сохранённым данным. {text}',
+  'github.resyncIncomplete':
+    'Остановка произошла, не проверив все тикеты; ночной ресинк доделает остальное, или запустите его снова.',
+  'github.resyncCloseAria': 'Закрыть результат ресинка',
 }
