@@ -969,6 +969,14 @@ export const ru: Record<keyof typeof en, string> = {
   'attachment.defaultAlt': 'вложение',
   'attachment.loadingFile': 'Загрузка {name}…',
 
+  'markdown.diagramRenderFailed': 'Не удалось отрисовать диаграмму.',
+  'markdown.diagramLoadFailed': 'Не удалось загрузить диаграмму. Перезагрузите страницу и попробуйте ещё раз.',
+  'markdown.diagramTooLarge': 'Эта диаграмма слишком большая, чтобы её рисовать.',
+  'markdown.diagramRendering': 'Рисуем диаграмму…',
+  'markdown.diagramAria': 'Диаграмма',
+  'markdown.diagramShowSource': 'Показать код',
+  'markdown.imageLinkLabel': 'Изображение: {name}',
+
   // --- Ticket page activity and development ---
   'ticket.activityEmpty': 'Активности пока нет.',
   'ticket.development': 'Разработка',
@@ -2528,7 +2536,7 @@ export const ru: Record<keyof typeof en, string> = {
 
   // --- Копия ошибок API (shared/api/getErrorCode). Коды — контракт (L10N-05):
   // переформулировать можно, переименовывать нельзя.
-  "error.generic": 'Что-то пошло не так. Попробуйте ещё раз.',
+  'error.generic': 'Что-то пошло не так. Попробуйте ещё раз.',
   'error.username_taken': 'Такое имя пользователя уже занято, независимо от регистра. Выберите другое.',
   'error.username_invalid': 'Используйте 2–32 буквы, цифры, точки, тире или подчёркивания.',
   'error.last_lead': 'Команде нужен хотя бы один лид. Сначала сделайте лидом кого-нибудь другого.',

@@ -6,6 +6,7 @@ import { Link } from 'react-router-dom'
 import { theme } from 'antd'
 import { attachmentPath } from '@/shared/api'
 import { getRouteTicket, RoutePaths } from '@/shared/const/router'
+import { useLanguageContext } from '@/shared/lib/language'
 import { formatTicketKey, parseTicketRef } from '@/shared/lib/tickets/ticketKey'
 import { AttachmentImage, AttachmentLink } from './AttachmentFile'
 import { CLOBBER_PREFIX, FOOTNOTE_LABEL_ID, footnotePrefix } from './footnoteIds'
@@ -154,6 +155,7 @@ const domProps = <T extends ExtraProps>(props: T): Omit<T, 'node'> => {
 
 const MdImg = ({ src, alt }: Props_<'img'>) => {
   const inLink = useContext(InLinkContext)
+  const { t } = useLanguageContext()
   const url = typeof src === 'string' ? src : ''
   const target = url ? linkTarget(url) : null
   const file = target?.kind === 'server' ? attachmentPath(target.href) : null
@@ -165,7 +167,7 @@ const MdImg = ({ src, alt }: Props_<'img'>) => {
     return <img src={target.href} alt={alt ?? ''} style={{ maxWidth: '100%', borderRadius: 4 }} />
   }
   if (target?.kind === 'external' && HTTP.test(url)) {
-    const label = `Image: ${alt || hostOf(url)}`
+    const label = t('markdown.imageLinkLabel', { name: alt || hostOf(url) })
     if (inLink) return <>{label}</>
     return (
       <a href={url} {...NEW_TAB}>

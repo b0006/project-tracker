@@ -1,5 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { theme, Typography } from 'antd'
+import type { TranslationKey } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 import {
   isDarkColor,
   loadMermaid,
@@ -24,11 +26,14 @@ const ELK_HEADER = /^\s*flowchart-elk\b/m
 
 type State = { svg?: string; error?: Exclude<Failure, 'size'> }
 
-const FAILURE_COPY: Record<Failure, string> = {
-  render: 'Diagram could not be rendered.',
-  // Never an automatic reload: a doc editor's unsaved text would be lost (T-11-05).
-  load: 'Diagram could not be loaded. Reload the page to try again.',
-  size: 'This diagram is too large to draw.',
+/**
+ * One line why, beside the code block (keys in `markdown.*`; 13-16, L10N-03: the old hardcoded
+ * English values stayed in every language).
+ */
+const FAILURE_KEYS: Record<Failure, TranslationKey> = {
+  render: 'markdown.diagramRenderFailed',
+  load: 'markdown.diagramLoadFailed',
+  size: 'markdown.diagramTooLarge',
 }
 
 /**
@@ -40,6 +45,7 @@ const FAILURE_COPY: Record<Failure, string> = {
  */
 export const MermaidBlock = ({ source, fallback }: Props) => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   const dark = isDarkColor(token.colorBgContainer)
   const [state, setState] = useState<State>({})
   const tooLarge = source.length > MERMAID_MAX_CHARS
@@ -68,14 +74,15 @@ export const MermaidBlock = ({ source, fallback }: Props) => {
     return (
       <div className="md-diagram-fallback">
         {fallback}
-        <Typography.Text type="secondary">{FAILURE_COPY[failure]}</Typography.Text>
+        {/* Never an automatic reload on a failed load: a doc editor's unsaved text would be lost (T-11-05). */}
+        <Typography.Text type="secondary">{t(FAILURE_KEYS[failure])}</Typography.Text>
       </div>
     )
   }
   if (state.svg === undefined) {
     return (
       <div aria-busy="true" style={{ minHeight: 120, margin: '0 0 8px' }}>
-        Rendering diagram…
+        {t('markdown.diagramRendering')}
       </div>
     )
   }
@@ -84,14 +91,14 @@ export const MermaidBlock = ({ source, fallback }: Props) => {
       <div
         className="md-diagram"
         role="img"
-        aria-label="Diagram"
+        aria-label={t('markdown.diagramAria')}
         style={{ overflowX: 'auto', maxWidth: '100%' }}
         // Only mermaid's own output goes in here: rendered in `strict` mode with HTML labels off,
         // so its SVG has been through mermaid's DOMPurify pass. Nothing else is ever inserted.
         dangerouslySetInnerHTML={{ __html: state.svg }}
       />
       <details className="md-diagram-source">
-        <summary>Show source</summary>
+        <summary>{t('markdown.diagramShowSource')}</summary>
         {fallback}
       </details>
     </div>

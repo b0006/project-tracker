@@ -994,6 +994,17 @@ export const en = {
   'attachment.defaultAlt': 'attachment',
   'attachment.loadingFile': 'Loading {name}…',
 
+  // Mermaid diagrams (shared/ui/Markdown/MermaidBlock): the one line why a fence fell back to its
+  // code block, the draw-in-progress line, the figure label and the source toggle (13-16).
+  'markdown.diagramRenderFailed': 'Diagram could not be rendered.',
+  'markdown.diagramLoadFailed': 'Diagram could not be loaded. Reload the page to try again.',
+  'markdown.diagramTooLarge': 'This diagram is too large to draw.',
+  'markdown.diagramRendering': 'Rendering diagram…',
+  'markdown.diagramAria': 'Diagram',
+  'markdown.diagramShowSource': 'Show source',
+  // An external image URL the CSP may not load shows as a labelled link to it (R2 IN-05).
+  'markdown.imageLinkLabel': 'Image: {name}',
+
   // --- Ticket page activity and development ---------------------------------------------------------
   'ticket.activityEmpty': 'No activity yet.',
   'ticket.development': 'Development',
@@ -2590,7 +2601,7 @@ export const en = {
 
   // --- API error copy (shared/api/getErrorCode). Keys are `error.<stable code>` and the codes
   // are the contract (L10N-05): reword freely, never rename.
-  "error.generic": 'Something went wrong. Try again.',
+  'error.generic': 'Something went wrong. Try again.',
   'error.username_taken': 'Username already taken, regardless of letter case. Choose a different one.',
   'error.username_invalid': 'Use 2–32 letters, numbers, dots, dashes or underscores.',
   'error.last_lead': 'The team needs at least one lead. Make someone else a lead first.',

@@ -10,6 +10,19 @@ import {
   MERMAID_MAX_CHARS,
 } from './mermaidLoader'
 
+// The fallback/busy/source lines read the language context (13-16); the mock pins English.
+vi.mock('@/shared/lib/language', async () => {
+  const { translate } = await import('@/shared/lib/i18n')
+  return {
+    useLanguageContext: () => ({
+      language: 'en' as const,
+      setLanguage: vi.fn(),
+      t: (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
+        translate('en', key, params),
+    }),
+  }
+})
+
 // jsdom cannot run mermaid's renderer (RESEARCH Pitfall 4); vitest applies this mock to the
 // loader's dynamic import too. mermaid.contract.test.ts checks the real parser.
 const mermaidMock = vi.hoisted(() => ({
