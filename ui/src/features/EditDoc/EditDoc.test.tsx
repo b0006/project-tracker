@@ -21,6 +21,18 @@ import {
   type DocFormValues,
 } from './docForm'
 
+vi.mock('@/shared/lib/language', async () => {
+  const { translate } = await import('@/shared/lib/i18n')
+  return {
+    useLanguageContext: () => ({
+      language: 'en' as const,
+      setLanguage: vi.fn(),
+      t: (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
+        translate('en', key, params),
+    }),
+  }
+})
+
 // The AntD Drawer and Modal tests here take 1-3 s each on their own, close to vitest's 5 s
 // default once the whole suite runs in parallel on a small runner (05.2 ui R2 WR-04). This
 // file only; it resets for the next file.

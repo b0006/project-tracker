@@ -1,5 +1,7 @@
 import type { DocPage } from '@/entities/Doc'
 import { isReservedDocPath, isValidDocPath, pathSlug } from '@/shared/lib/docAnchor'
+import type { Language } from '@/shared/const/languages'
+import { translate } from '@/shared/lib/i18n'
 
 /**
  * The doc editor's form model and its pure rules (D-05, D-14, D-19, UI-SPEC "Editor",
@@ -38,21 +40,8 @@ export const DEFAULT_PREFIX = 'product/'
 /** Choosing ADR while the path still follows the title moves it here. */
 export const ADR_PREFIX = 'product/adr/'
 
-export const DOC_COPY = {
-  titleRequired: 'Give the page a title.',
-  titleTooLong: 'Keep the title under 200 characters.',
-  pathRule: 'Use lowercase letters, numbers and dashes, up to 4 parts separated by /.',
-  pathReserved:
-    'conventions/, tracker/, guides/ and generated/ are kept for the repo and generated docs. Pick another path, like product/…',
-  pathTaken: 'A page already has this path. Open it, or pick another path.',
-  statusRequired: 'Pick a status for the ADR.',
-  supersededByRequired: 'Pick the ADR that replaces this one.',
-  specLabelRule:
-    'Spec labels use lowercase letters, numbers and dashes after spec:, like spec:login.',
-  specLabelMax: 'A page can have up to 10 spec labels.',
-  bodyTooLong: 'This page is too long. Split it into smaller pages.',
-  changeNoteTooLong: 'Keep the change note under 200 characters.',
-} as const
+// The validation copy lives in the i18n dictionaries (`docs.validate*`), keyed by rule. The
+// English strings are byte-identical to the former `DOC_COPY` table, which this replaces.
 
 export const emptyDocForm = (): DocFormValues => ({
   title: '',
@@ -77,37 +66,41 @@ export const toSpecLabel = (input: string): string => {
 }
 
 /** The path error copy for a path (create), or undefined when it is a valid team path. */
-export const pathError = (path: string): string | undefined => {
-  if (!isValidDocPath(path)) return DOC_COPY.pathRule
-  if (isReservedDocPath(path)) return DOC_COPY.pathReserved
+export const pathError = (path: string, language: Language = 'en'): string | undefined => {
+  if (!isValidDocPath(path)) return translate(language, 'docs.validatePathRule')
+  if (isReservedDocPath(path)) return translate(language, 'docs.validatePathReserved')
   return undefined
 }
 
 /** Field errors with the UI-SPEC copy; `{}` when the form can be sent. */
-export const validateDocForm = (values: DocFormValues, mode: 'create' | 'edit'): DocFormErrors => {
+export const validateDocForm = (
+  values: DocFormValues,
+  mode: 'create' | 'edit',
+  language: Language = 'en',
+): DocFormErrors => {
   const errors: DocFormErrors = {}
   const title = values.title.trim()
-  if (!title) errors.title = DOC_COPY.titleRequired
-  else if (title.length > TITLE_MAX) errors.title = DOC_COPY.titleTooLong
+  if (!title) errors.title = translate(language, 'docs.validateTitleRequired')
+  else if (title.length > TITLE_MAX) errors.title = translate(language, 'docs.validateTitleTooLong')
   if (mode === 'create') {
-    const path = pathError(values.path)
+    const path = pathError(values.path, language)
     if (path) errors.path = path
   }
   if (values.kind === 'adr') {
     if (!(ADR_STATUSES as readonly string[]).includes(values.status)) {
-      errors.status = DOC_COPY.statusRequired
+      errors.status = translate(language, 'docs.validateStatusRequired')
     } else if (values.status === 'superseded' && !values.supersededBy) {
-      errors.supersededBy = DOC_COPY.supersededByRequired
+      errors.supersededBy = translate(language, 'docs.validateSupersededBy')
     }
   }
   if (values.specLabels.some((label) => !SPEC_LABEL_RE.test(label))) {
-    errors.specLabels = DOC_COPY.specLabelRule
+    errors.specLabels = translate(language, 'docs.validateSpecLabelRule')
   } else if (new Set(values.specLabels).size > MAX_SPEC_LABELS) {
-    errors.specLabels = DOC_COPY.specLabelMax
+    errors.specLabels = translate(language, 'docs.validateSpecLabelMax')
   }
-  if (values.body.length > DOC_BODY_MAX) errors.body = DOC_COPY.bodyTooLong
+  if (values.body.length > DOC_BODY_MAX) errors.body = translate(language, 'docs.validateBodyTooLong')
   if (mode === 'edit' && values.changeNote.trim().length > CHANGE_NOTE_MAX) {
-    errors.changeNote = DOC_COPY.changeNoteTooLong
+    errors.changeNote = translate(language, 'docs.validateChangeNoteTooLong')
   }
   return errors
 }

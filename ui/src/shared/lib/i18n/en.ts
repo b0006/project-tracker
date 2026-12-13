@@ -1826,7 +1826,6 @@ export const en = {
   'docs.syncedOn': 'Synced from the repo on {time}.',
   'docs.backToCurrent': 'Back to the current version',
   'docs.restoreThis': 'Restore this version',
-  'docs.restoreVersion': 'Restored version {version}',
   'docs.restoreConfirmTitle': 'Restore version {version}?',
   'docs.restoreConfirmBody':
     'Its content is saved as a new version {next}. Nothing in the history is lost.',

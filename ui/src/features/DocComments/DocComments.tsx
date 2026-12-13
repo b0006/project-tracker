@@ -11,19 +11,22 @@ import {
 import { selectIsLead, selectUser } from '@/entities/User'
 import { MarkdownEditor } from '@/features/MarkdownEditor'
 import { errorMessage, GENERIC_ERROR, getErrorCode } from '@/shared/api'
+import type { Language } from '@/shared/const/languages'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
+import { translate } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 import { Markdown } from '@/shared/ui/Markdown'
 import { UserAvatar } from '@/shared/ui/UserAvatar'
 
 const { Text } = Typography
 
-const SAVE_FAILED = "Couldn't save the comment. Try again."
-
-/** A comment write error as copy (UI-SPEC "Comments"): the mapped line for a known code, else the
- * comment's own fallback. The server's raw `detail` is never shown. */
-const writeError = (e: unknown): string => {
+/**
+ * A comment write error as copy (UI-SPEC "Comments"): the mapped line for a known code, else the
+ * comment's own fallback. The server's raw `detail` is never shown.
+ */
+const writeError = (e: unknown, language: Language = 'en'): string => {
   const copy = errorMessage(getErrorCode(e))
-  return copy === GENERIC_ERROR ? SAVE_FAILED : copy
+  return copy === GENERIC_ERROR ? translate(language, 'docs.commentSaved') : copy
 }
 
 interface FormProps {
@@ -36,6 +39,7 @@ interface FormProps {
  */
 export const DocCommentForm = ({ pageId }: FormProps) => {
   const { message } = App.useApp()
+  const { language, t } = useLanguageContext()
   const [add, { isLoading }] = useAddDocCommentMutation()
   const [body, setBody] = useState('')
   const empty = body.trim() === ''
@@ -45,9 +49,9 @@ export const DocCommentForm = ({ pageId }: FormProps) => {
     try {
       await add({ pageId, docCommentCreate: { body_md: body } }).unwrap()
       setBody('')
-      message.success('Comment added')
+      message.success(t('docs.commentAdded'))
     } catch (e: unknown) {
-      message.error(writeError(e))
+      message.error(writeError(e, language))
     }
   }
 
@@ -59,11 +63,11 @@ export const DocCommentForm = ({ pageId }: FormProps) => {
         rows={3}
         mentions={false}
         attachments={false}
-        placeholder="Write a comment… Markdown works. Comments on docs don't notify anyone."
+        placeholder={t('docs.commentPlaceholder')}
       />
       <Flex justify="flex-end">
         <Button type="primary" loading={isLoading} disabled={empty} onClick={() => void submit()}>
-          Add comment
+          {t('docs.addComment')}
         </Button>
       </Flex>
     </Flex>
@@ -84,6 +88,7 @@ interface ItemProps {
 export const DocCommentItem = ({ comment }: ItemProps) => {
   const { token } = theme.useToken()
   const { message, modal } = App.useApp()
+  const { language, t } = useLanguageContext()
   const screens = Grid.useBreakpoint()
   const me = useSelector(selectUser)
   const isLead = useSelector(selectIsLead)
@@ -108,23 +113,23 @@ export const DocCommentItem = ({ comment }: ItemProps) => {
       await edit({ commentId: comment.id, docCommentPatch: { body_md: draft } }).unwrap()
       setEditing(false)
     } catch (e: unknown) {
-      message.error(writeError(e))
+      message.error(writeError(e, language))
     }
   }
 
   const confirmDelete = () => {
     modal.confirm({
-      title: own ? 'Delete this comment?' : `Delete ${name}'s comment?`,
-      content: "It disappears for everyone. This can't be undone.",
-      okText: 'Delete comment',
+      title: own ? t('docs.deleteOwnComment') : t('docs.deleteOtherComment', { name }),
+      content: t('docs.deleteCommentBody'),
+      okText: t('docs.deleteComment'),
       okButtonProps: { danger: true },
-      cancelText: 'Keep comment',
+      cancelText: t('docs.keepComment'),
       onOk: async () => {
         try {
           await remove({ commentId: comment.id }).unwrap()
-          message.success('Comment deleted')
+          message.success(t('docs.commentDeleted'))
         } catch (e: unknown) {
-          message.error(writeError(e))
+          message.error(writeError(e, language))
         }
       },
     })
@@ -138,30 +143,30 @@ export const DocCommentItem = ({ comment }: ItemProps) => {
           <Text strong>{name}</Text>
           <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
             {formatTimestamp(comment.created_at)}
-            {comment.edited && ' · edited'}
+            {comment.edited && t('docs.editedMark')}
           </Text>
         </Flex>
         {!editing && (own || canDelete) && (
           <Flex gap={4}>
             {own && (
-              <Tooltip title="Edit comment">
+              <Tooltip title={t('docs.editComment')}>
                 <Button
                   type="text"
                   size={iconSize}
                   icon={<EditOutlined aria-hidden />}
-                  aria-label={`Edit comment by ${name}`}
+                  aria-label={t('docs.editCommentAria', { name })}
                   onClick={startEdit}
                 />
               </Tooltip>
             )}
             {canDelete && (
-              <Tooltip title="Delete comment">
+              <Tooltip title={t('docs.deleteComment')}>
                 <Button
                   type="text"
                   danger
                   size={iconSize}
                   icon={<DeleteOutlined aria-hidden />}
-                  aria-label={`Delete comment by ${name}`}
+                  aria-label={t('docs.deleteCommentAria', { name })}
                   onClick={confirmDelete}
                 />
               </Tooltip>
@@ -177,11 +182,11 @@ export const DocCommentItem = ({ comment }: ItemProps) => {
             rows={3}
             mentions={false}
             attachments={false}
-            placeholder="Write a comment… Markdown works. Comments on docs don't notify anyone."
+            placeholder={t('docs.commentPlaceholder')}
           />
           <Flex gap={8} justify="flex-end">
             <Button size="small" disabled={saving} onClick={() => setEditing(false)}>
-              Keep original
+              {t('docs.keepOriginal')}
             </Button>
             <Button
               type="primary"
@@ -190,7 +195,7 @@ export const DocCommentItem = ({ comment }: ItemProps) => {
               disabled={draft.trim() === ''}
               onClick={() => void save()}
             >
-              Save comment
+              {t('docs.saveComment')}
             </Button>
           </Flex>
         </Flex>

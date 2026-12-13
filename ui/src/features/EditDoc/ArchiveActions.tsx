@@ -6,6 +6,7 @@ import {
   type DocPage,
 } from '@/entities/Doc'
 import { errorMessage, getErrorCode } from '@/shared/api'
+import { useLanguageContext } from '@/shared/lib/language'
 
 interface Props {
   page: DocPage
@@ -18,12 +19,13 @@ interface Props {
  */
 export const ArchiveMenu = ({ page }: Props) => {
   const { message, modal } = App.useApp()
+  const { t } = useLanguageContext()
   const [archivePage] = useArchiveDocPageMutation()
 
   const archive = async () => {
     try {
       await archivePage({ pageId: page.id }).unwrap()
-      message.success(`Archived ${page.title}.`)
+      message.success(t('docs.archivedToast', { title: page.title }))
     } catch (error: unknown) {
       message.error(errorMessage(getErrorCode(error)))
     }
@@ -31,11 +33,10 @@ export const ArchiveMenu = ({ page }: Props) => {
 
   const confirmArchive = () => {
     modal.confirm({
-      title: `Archive ${page.title}?`,
-      content:
-        'It leaves the tree and search. Links to it keep working, and you can unarchive it from the page.',
-      okText: 'Archive page',
-      cancelText: 'Keep page',
+      title: t('docs.archiveConfirmTitle', { title: page.title }),
+      content: t('docs.archiveConfirmBody'),
+      okText: t('docs.archivePage'),
+      cancelText: t('docs.keepPage'),
       onOk: archive,
     })
   }
@@ -44,7 +45,9 @@ export const ArchiveMenu = ({ page }: Props) => {
     <Dropdown
       trigger={['click']}
       menu={{
-        items: [{ key: 'archive', icon: <InboxOutlined aria-hidden />, label: 'Archive page' }],
+        items: [
+          { key: 'archive', icon: <InboxOutlined aria-hidden />, label: t('docs.archivePage') },
+        ],
         onClick: ({ key }) => {
           if (key === 'archive') confirmArchive()
         },
@@ -53,7 +56,7 @@ export const ArchiveMenu = ({ page }: Props) => {
       <Button
         size="small"
         icon={<EllipsisOutlined aria-hidden />}
-        aria-label={`More actions for ${page.title}`}
+        aria-label={t('docs.moreActions', { title: page.title })}
       />
     </Dropdown>
   )
@@ -62,12 +65,13 @@ export const ArchiveMenu = ({ page }: Props) => {
 /** The archived banner's **Unarchive page** (lead, team pages): no confirm, it only undoes. */
 export const UnarchiveButton = ({ page }: Props) => {
   const { message } = App.useApp()
+  const { t } = useLanguageContext()
   const [unarchivePage, { isLoading }] = useUnarchiveDocPageMutation()
 
   const unarchive = async () => {
     try {
       await unarchivePage({ pageId: page.id }).unwrap()
-      message.success(`${page.title} is back in the tree and search.`)
+      message.success(t('docs.unarchivedToast', { title: page.title }))
     } catch (error: unknown) {
       message.error(errorMessage(getErrorCode(error)))
     }
@@ -80,7 +84,7 @@ export const UnarchiveButton = ({ page }: Props) => {
       loading={isLoading}
       onClick={() => void unarchive()}
     >
-      Unarchive page
+      {t('docs.unarchive')}
     </Button>
   )
 }

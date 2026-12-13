@@ -10,6 +10,7 @@ import {
 } from '@/entities/Doc'
 import { getRouteDoc } from '@/shared/const/router'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
+import { useLanguageContext } from '@/shared/lib/language'
 import { UserAvatar } from '@/shared/ui/UserAvatar'
 
 const { Text } = Typography
@@ -36,6 +37,7 @@ interface RowProps {
  */
 const VersionRow = ({ row, source, isCurrent, onView }: RowProps) => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   const small: CSSProperties = { fontSize: token.fontSizeSM }
   const authorless = row.author === null
   const generated = source === 'generated'
@@ -49,18 +51,18 @@ const VersionRow = ({ row, source, isCurrent, onView }: RowProps) => {
     >
       <Flex gap={8} align="center" justify="space-between">
         <Flex gap={8} align="center" wrap style={{ minWidth: 0 }}>
-          <Text strong>{`Version ${row.version}`}</Text>
-          {isCurrent && <Tag style={{ marginInlineEnd: 0 }}>Current</Tag>}
+          <Text strong>{t('docs.versionWord', { version: row.version })}</Text>
+          {isCurrent && <Tag style={{ marginInlineEnd: 0 }}>{t('docs.current')}</Tag>}
           {row.visibility === 'lead' && <LeadOnlyTag />}
         </Flex>
         {!isCurrent && (
           <Button
             type="link"
             size="small"
-            aria-label={`View version ${row.version}`}
+            aria-label={t('docs.viewAria', { version: row.version })}
             onClick={() => onView(row.version)}
           >
-            View
+            {t('docs.view')}
           </Button>
         )}
       </Flex>
@@ -75,6 +77,7 @@ const VersionRow = ({ row, source, isCurrent, onView }: RowProps) => {
         ) : (
           <Flex gap={4} align="center">
             <SourceIcon aria-hidden style={{ color: token.colorTextSecondary }} />
+            {/* The author labels are the generator's and the repo bot's names, not UI copy. */}
             <Text type="secondary" style={small}>
               {generated ? 'Generator' : 'Repo'}
             </Text>
@@ -91,13 +94,13 @@ const VersionRow = ({ row, source, isCurrent, onView }: RowProps) => {
       </Flex>
       {authorless ? (
         <Text type="secondary" style={small}>
-          {generated ? 'Generated from the schema' : 'Synced from the repo'}
+          {t(generated ? 'docs.generatedNote' : 'docs.syncedNote')}
         </Text>
       ) : row.change_note ? (
         <Text>{row.change_note}</Text>
       ) : (
         <Text type="secondary" style={small}>
-          No note
+          {t('docs.noNote')}
         </Text>
       )}
     </Flex>
@@ -107,6 +110,7 @@ const VersionRow = ({ row, source, isCurrent, onView }: RowProps) => {
 /** The drawer body: loaded only while the drawer is open, fresh on every opening. */
 const HistoryBody = ({ page, onClose }: { page: DocPage; onClose: () => void }) => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   const navigate = useNavigate()
   const { currentData, isError, refetch } = useListDocVersionsQuery(
     { pageId: page.id },
@@ -118,10 +122,10 @@ const HistoryBody = ({ page, onClose }: { page: DocPage; onClose: () => void }) 
       <Alert
         type="error"
         showIcon
-        title="Couldn't load the history."
+        title={t('docs.historyLoadError')}
         action={
           <Button size="small" onClick={() => void refetch()}>
-            Reload history
+            {t('docs.reloadHistory')}
           </Button>
         }
       />
@@ -154,7 +158,7 @@ const HistoryBody = ({ page, onClose }: { page: DocPage; onClose: () => void }) 
           type="secondary"
           style={{ fontSize: token.fontSizeSM, display: 'block', marginTop: 12 }}
         >
-          This is the first version.
+          {t('docs.firstVersion')}
         </Text>
       )}
     </div>
@@ -174,6 +178,7 @@ interface Props {
  */
 export const DocHistoryDrawer = ({ page, open, onClose }: Props) => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   const screens = Grid.useBreakpoint()
   return (
     <Drawer
@@ -183,7 +188,7 @@ export const DocHistoryDrawer = ({ page, open, onClose }: Props) => {
       onClose={onClose}
       title={
         <Flex vertical style={{ minWidth: 0 }}>
-          <span>History</span>
+          <span>{t('docs.historyTitle')}</span>
           <Text
             type="secondary"
             ellipsis

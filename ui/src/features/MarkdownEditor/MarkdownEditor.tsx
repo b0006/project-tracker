@@ -13,6 +13,7 @@ import { PaperClipOutlined, UploadOutlined } from '@ant-design/icons'
 import { useUploadAttachmentMutation } from '@/entities/Attachment'
 import { selectUser, useListUsersQuery } from '@/entities/User'
 import { errorMessage, getErrorCode } from '@/shared/api'
+import { useLanguageContext } from '@/shared/lib/language'
 import { UserAvatar } from '@/shared/ui/UserAvatar'
 
 const { Text } = Typography
@@ -56,7 +57,7 @@ export const MarkdownEditor = ({
   ticketId,
   commentId,
   rows = 6,
-  placeholder = 'Write in markdown…',
+  placeholder,
   mentions = false,
   attachments = true,
   describedBy,
@@ -64,6 +65,8 @@ export const MarkdownEditor = ({
 }: Props) => {
   const { message } = App.useApp()
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
+  const placeholderText = placeholder ?? t('docs.mdPlaceholder')
   const [upload, { isLoading }] = useUploadAttachmentMutation()
   const ref = useRef<{ resizableTextArea?: { textArea: HTMLTextAreaElement } }>(null)
   const mentionsRef = useRef<MentionsRef>(null)
@@ -123,7 +126,7 @@ export const MarkdownEditor = ({
 
   const uploadFile = async (file: File): Promise<void> => {
     if (ticketId === undefined && commentId === undefined) {
-      message.warning('Save the ticket/comment first, then paste attachments.')
+      message.warning(t('docs.attachFirst'))
       return
     }
     try {
@@ -136,7 +139,7 @@ export const MarkdownEditor = ({
     } catch (e: unknown) {
       // Mapped copy only; the server's raw `detail` is never shown (UI-SPEC error map, T-01-31).
       const code = getErrorCode(e)
-      message.error(code ? errorMessage(code) : 'Upload failed')
+      message.error(code ? errorMessage(code) : t('docs.uploadFailed'))
     }
   }
 
@@ -182,7 +185,7 @@ export const MarkdownEditor = ({
             onDrop={handleDrop}
             onSearch={(text) => setQuery(text)}
             rows={rows}
-            placeholder={placeholder}
+            placeholder={placeholderText}
             id={id}
             aria-describedby={describedBy}
             prefix="@"
@@ -195,7 +198,7 @@ export const MarkdownEditor = ({
               const name = nameByUsername.get(username) ?? ''
               return username.toLowerCase().includes(q) || name.toLowerCase().includes(q)
             }}
-            notFoundContent={`No teammate matches “${query}”.`}
+            notFoundContent={t('docs.noTeammateMatch', { query })}
           />
         </ConfigProvider>
       ) : (
@@ -206,7 +209,7 @@ export const MarkdownEditor = ({
           onPaste={handlePaste}
           onDrop={handleDrop}
           rows={rows}
-          placeholder={placeholder}
+          placeholder={placeholderText}
           id={id}
           aria-describedby={describedBy}
         />
@@ -221,10 +224,10 @@ export const MarkdownEditor = ({
               onClick={() => fileInputRef.current?.click()}
               disabled={ticketId === undefined && commentId === undefined}
             >
-              Attach file
+              {t('docs.attachFile')}
             </Button>
             <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-              <UploadOutlined /> Paste a screenshot to upload inline
+              <UploadOutlined /> {t('docs.pasteHint')}
             </Text>
           </Space>
           <input

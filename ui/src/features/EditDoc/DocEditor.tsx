@@ -23,13 +23,15 @@ import {
 import { useSpecProgressQuery } from '@/entities/Team'
 import { errorMessage, getErrorCode } from '@/shared/api'
 import { getRouteDoc } from '@/shared/const/router'
+import type { Language } from '@/shared/const/languages'
 import { isReservedDocPath } from '@/shared/lib/docAnchor'
+import { translate, type TranslationKey } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 import { Markdown } from '@/shared/ui/Markdown'
 import { MarkdownEditor } from '@/features/MarkdownEditor'
 import {
   ADR_PREFIX,
   DEFAULT_PREFIX,
-  DOC_COPY,
   emptyDocForm,
   followPath,
   isUnchanged,
@@ -55,24 +57,30 @@ interface Props {
   onCancel: () => void
 }
 
-const STATUS_OPTIONS = [
-  { value: 'proposed', label: 'Proposed' },
-  { value: 'accepted', label: 'Accepted' },
-  { value: 'superseded', label: 'Superseded' },
+// The option values (`proposed`, `team`, `adr` …) are server values and never translate; only
+// their labels do (`docs.*`).
+const STATUS_KEYS: [string, TranslationKey][] = [
+  ['proposed', 'docs.statusProposed'],
+  ['accepted', 'docs.statusAccepted'],
+  ['superseded', 'docs.statusSuperseded'],
 ]
-
-const VISIBILITY_OPTIONS = [
-  { value: 'team', label: 'Everyone' },
-  { value: 'lead', label: 'Leads only' },
+const VISIBILITY_KEYS: [string, TranslationKey][] = [
+  ['team', 'docs.visibilityTeam'],
+  ['lead', 'docs.visibilityLead'],
 ]
+const KIND_KEYS: [string, TranslationKey][] = [
+  ['page', 'docs.kindPage'],
+  ['adr', 'docs.kindAdr'],
+]
+const statusOptions = (language: Language) =>
+  STATUS_KEYS.map(([value, key]) => ({ value, label: translate(language, key) }))
+const visibilityOptions = (language: Language) =>
+  VISIBILITY_KEYS.map(([value, key]) => ({ value, label: translate(language, key) }))
+const kindOptions = (language: Language) =>
+  KIND_KEYS.map(([value, key]) => ({ value, label: translate(language, key) }))
 
 const optionLabel = (options: { value: string; label: string }[], value: string | null) =>
   options.find((o) => o.value === value)?.label ?? value ?? ''
-
-const KIND_OPTIONS = [
-  { value: 'page', label: 'Page' },
-  { value: 'adr', label: 'ADR' },
-]
 
 /** The starting form of a new page: the prefill, with the path following the title when the
  * prefill is a prefix (or absent), and an ADR starting as Proposed. */
@@ -112,6 +120,7 @@ type Problem = 'stale' | 'read_only' | null
 export const DocEditor = ({ mode, page, initial, onDone, onCancel }: Props) => {
   const { message, modal } = App.useApp()
   const { token } = theme.useToken()
+  const { language, t } = useLanguageContext()
   const screens = Grid.useBreakpoint()
   const phone = screens.md === false
   const baseId = useId()
@@ -224,9 +233,13 @@ export const DocEditor = ({ mode, page, initial, onDone, onCancel }: Props) => {
   const showServerError = (error: unknown) => {
     const code = getErrorCode(error)
     if (code === 'invalid_doc_path') {
-      setErrors({ path: isReservedDocPath(values.path) ? DOC_COPY.pathReserved : DOC_COPY.pathRule })
+      setErrors({
+        path: isReservedDocPath(values.path)
+          ? translate(language, 'docs.validatePathReserved')
+          : translate(language, 'docs.validatePathRule'),
+      })
     } else if (code === 'doc_path_taken') {
-      setErrors({ path: DOC_COPY.pathTaken })
+      setErrors({ path: translate(language, 'docs.validatePathTaken') })
       setTakenPath(values.path)
     } else if (code === 'invalid_spec_labels') {
       setErrors({ specLabels: errorMessage(code) })
@@ -240,7 +253,7 @@ export const DocEditor = ({ mode, page, initial, onDone, onCancel }: Props) => {
   }
 
   const create = async () => {
-    const found = validateDocForm(values, 'create')
+    const found = validateDocForm(values, 'create', language)
     setErrors(found)
     if (Object.keys(found).length > 0) return
     const isAdr = values.kind === 'adr'
@@ -256,7 +269,7 @@ export const DocEditor = ({ mode, page, initial, onDone, onCancel }: Props) => {
           visibility: values.visibility,
         },
       }).unwrap()
-      message.success(`Created ${created.title}.`)
+      message.success(t('docs.editorCreated', { title: created.title }))
       onDone(created.path)
     } catch (error: unknown) {
       showServerError(error)
@@ -265,11 +278,11 @@ export const DocEditor = ({ mode, page, initial, onDone, onCancel }: Props) => {
 
   const save = async () => {
     if (!page) return
-    const found = validateDocForm(values, 'edit')
+    const found = validateDocForm(values, 'edit', language)
     setErrors(found)
     if (Object.keys(found).length > 0) return
     const nothingToSave = () => {
-      message.info('No changes to save.')
+      message.info(t('docs.editorNoChanges'))
       onCancel()
     }
     if (isUnchanged(values, loaded)) {
@@ -296,7 +309,9 @@ export const DocEditor = ({ mode, page, initial, onDone, onCancel }: Props) => {
         nothingToSave()
         return
       }
-      message.success(`Saved ${result.page.title} as version ${result.page.version}.`)
+      message.success(
+        t('docs.editorSaved', { title: result.page.title, version: result.page.version }),
+      )
       onDone(result.page.path)
     } catch (error: unknown) {
       const code = getErrorCode(error)
@@ -318,14 +333,20 @@ export const DocEditor = ({ mode, page, initial, onDone, onCancel }: Props) => {
       values.supersededBy !== '' &&
       (statusChanged || values.supersededBy !== loaded.supersededBy)
     return [
-      `Title: ${values.title}`,
-      values.specLabels.length > 0 ? `Spec labels: ${values.specLabels.join(', ')}` : null,
-      statusChanged ? `Status: ${optionLabel(STATUS_OPTIONS, values.status)}` : null,
-      supersededChanged ? `Superseded by: ${values.supersededBy}` : null,
-      values.visibility !== loaded.visibility
-        ? `Visible to: ${optionLabel(VISIBILITY_OPTIONS, values.visibility)}`
+      t('docs.myTextTitle', { title: values.title }),
+      values.specLabels.length > 0
+        ? t('docs.myTextLabels', { labels: values.specLabels.join(', ') })
         : null,
-      values.changeNote.trim() ? `What changed: ${values.changeNote.trim()}` : null,
+      statusChanged
+        ? t('docs.myTextStatus', { status: optionLabel(statusOptions(language), values.status) })
+        : null,
+      supersededChanged ? t('docs.myTextSupersededBy', { path: values.supersededBy }) : null,
+      values.visibility !== loaded.visibility
+        ? t('docs.myTextVisibleTo', {
+            visibility: optionLabel(visibilityOptions(language), values.visibility),
+          })
+        : null,
+      values.changeNote.trim() ? t('docs.myTextNote', { note: values.changeNote.trim() }) : null,
       '',
       values.body,
     ]
@@ -336,9 +357,9 @@ export const DocEditor = ({ mode, page, initial, onDone, onCancel }: Props) => {
   const copyText = async () => {
     try {
       await navigator.clipboard.writeText(myText())
-      message.success('Your text is copied.')
+      message.success(t('docs.textCopied'))
     } catch {
-      message.error("Couldn't copy. Select the text and copy it by hand.")
+      message.error(t('docs.textCopyFailed'))
     }
   }
 
@@ -366,12 +387,11 @@ export const DocEditor = ({ mode, page, initial, onDone, onCancel }: Props) => {
       return
     }
     modal.confirm({
-      title: 'Discard your changes?',
-      content:
-        'Reload page replaces the whole form with the latest version. Copy your text first if you want to keep it.',
-      okText: 'Reload page',
+      title: t('docs.confirmReloadTitle'),
+      content: t('docs.confirmReloadBody'),
+      okText: t('docs.reloadPage'),
       okButtonProps: { danger: true },
-      cancelText: 'Keep editing',
+      cancelText: t('docs.keepEditing'),
       onOk: () => reload(),
     })
   }
@@ -382,11 +402,11 @@ export const DocEditor = ({ mode, page, initial, onDone, onCancel }: Props) => {
       return
     }
     modal.confirm({
-      title: 'Discard your changes?',
-      content: 'What you typed on this page is lost.',
-      okText: 'Discard changes',
+      title: t('docs.confirmReloadTitle'),
+      content: t('docs.confirmDiscardBody'),
+      okText: t('docs.discardChanges'),
       okButtonProps: { danger: true },
-      cancelText: 'Keep editing',
+      cancelText: t('docs.keepEditing'),
       onOk: () => onCancel(),
     })
   }
@@ -397,13 +417,11 @@ export const DocEditor = ({ mode, page, initial, onDone, onCancel }: Props) => {
 
   const pathExtra = (
     <>
-      {extra(
-        "Lowercase letters, numbers and dashes, up to 4 parts separated by /. It becomes the page's link and can't be changed later.",
-      )}
+      {extra(t('docs.pathHint'))}
       {takenPath && (
         <div>
           <a href={getRouteDoc(takenPath)} target="_blank" rel="noopener noreferrer">
-            Open /docs/{takenPath}
+            {t('docs.openPath', { path: `/docs/${takenPath}` })}
           </a>
         </div>
       )}
@@ -415,22 +433,22 @@ export const DocEditor = ({ mode, page, initial, onDone, onCancel }: Props) => {
   return (
     <div style={{ maxWidth: 760, minWidth: 0 }}>
       <Title level={3} ellipsis={{ tooltip: false }} style={{ marginTop: 0 }}>
-        {isEdit ? `Edit ${loadedTitle}` : 'New page'}
+        {isEdit ? t('docs.editHeading', { title: loadedTitle }) : t('docs.newPage')}
       </Title>
       {problem === 'stale' && (
         <Alert
           type="warning"
           showIcon
           style={{ marginBottom: 16 }}
-          title="Someone else saved this page."
-          description="Reload to see their version. Your text is still here; copy it first if you want to keep it."
+          title={t('docs.staleSaved')}
+          description={t('docs.staleSavedSub')}
           action={
             <Flex gap={8} wrap>
               <Button size="small" onClick={() => void copyText()}>
-                Copy my text
+                {t('docs.copyMyText')}
               </Button>
               <Button size="small" loading={reloading} onClick={confirmReload}>
-                Reload page
+                {t('docs.reloadPage')}
               </Button>
             </Flex>
           }
@@ -446,7 +464,7 @@ export const DocEditor = ({ mode, page, initial, onDone, onCancel }: Props) => {
       )}
       <Form layout="vertical" component="div" requiredMark={false}>
         <Form.Item
-          label="Title"
+          label={t('docs.fieldTitle')}
           htmlFor={ids.title}
           validateStatus={fieldStatus('title')}
           help={errors.title}
@@ -462,18 +480,18 @@ export const DocEditor = ({ mode, page, initial, onDone, onCancel }: Props) => {
         {isEdit ? (
           <Flex vertical gap={8} style={{ marginBottom: 24 }}>
             <Text>
-              <Text type="secondary">Path </Text>
+              <Text type="secondary">{t('docs.fieldPath')} </Text>
               <Text code style={{ overflowWrap: 'anywhere' }}>{`/docs/${page.path}`}</Text>
             </Text>
             <Text>
-              <Text type="secondary">Kind </Text>
-              {values.kind === 'adr' ? 'ADR' : 'Page'}
+              <Text type="secondary">{t('docs.fieldKind')} </Text>
+              {optionLabel(kindOptions(language), values.kind)}
             </Text>
           </Flex>
         ) : (
           <>
             <Form.Item
-              label="Path"
+              label={t('docs.fieldPath')}
               htmlFor={ids.path}
               validateStatus={fieldStatus('path')}
               help={errors.path}
@@ -494,13 +512,13 @@ export const DocEditor = ({ mode, page, initial, onDone, onCancel }: Props) => {
               />
             </Form.Item>
 
-            <Form.Item label="Kind">
+            <Form.Item label={t('docs.fieldKind')}>
               <Segmented
-                options={KIND_OPTIONS}
+                options={kindOptions(language)}
                 value={values.kind}
                 onChange={(kind) => setKind(kind as DocKind)}
                 block={phone}
-                aria-label="Kind"
+                aria-label={t('docs.fieldKind')}
               />
             </Form.Item>
           </>
@@ -508,7 +526,7 @@ export const DocEditor = ({ mode, page, initial, onDone, onCancel }: Props) => {
 
         {isAdr && (
           <Form.Item
-            label="Status"
+            label={t('docs.statusLabel')}
             htmlFor={ids.status}
             validateStatus={fieldStatus('status')}
             help={errors.status}
@@ -516,7 +534,7 @@ export const DocEditor = ({ mode, page, initial, onDone, onCancel }: Props) => {
             <Select
               id={ids.status}
               value={values.status || undefined}
-              options={STATUS_OPTIONS}
+              options={statusOptions(language)}
               onChange={(status) => update({ status })}
               style={{ width: phone ? '100%' : 240 }}
             />
@@ -525,7 +543,7 @@ export const DocEditor = ({ mode, page, initial, onDone, onCancel }: Props) => {
 
         {isAdr && values.status === 'superseded' && (
           <Form.Item
-            label="Superseded by"
+            label={t('docs.supersededByLabel')}
             htmlFor={ids.supersededBy}
             validateStatus={fieldStatus('supersededBy')}
             help={errors.supersededBy}
@@ -542,13 +560,11 @@ export const DocEditor = ({ mode, page, initial, onDone, onCancel }: Props) => {
         )}
 
         <Form.Item
-          label="Spec labels (optional)"
+          label={t('docs.specLabelsLabel')}
           htmlFor={ids.specLabels}
           validateStatus={fieldStatus('specLabels')}
           help={errors.specLabels}
-          extra={extra(
-            "Link this page to specs, like spec:login. The Team page's spec progress then links here.",
-          )}
+          extra={extra(t('docs.specLabelsHint'))}
         >
           <Select
             id={ids.specLabels}
@@ -561,21 +577,18 @@ export const DocEditor = ({ mode, page, initial, onDone, onCancel }: Props) => {
           />
         </Form.Item>
 
-        <Form.Item
-          label="Visible to"
-          extra={extra('Leads only pages are hidden from members everywhere.')}
-        >
+        <Form.Item label={t('docs.visibleToLabel')} extra={extra(t('docs.visibilityHint'))}>
           <Segmented
-            options={VISIBILITY_OPTIONS}
+            options={visibilityOptions(language)}
             value={values.visibility}
             onChange={(visibility) => update({ visibility: visibility as DocFormValues['visibility'] })}
             block={phone}
-            aria-label="Visible to"
+            aria-label={t('docs.visibleToLabel')}
           />
         </Form.Item>
 
         <Form.Item
-          label="Content"
+          label={t('docs.contentLabel')}
           htmlFor={ids.body}
           validateStatus={fieldStatus('body')}
           help={errors.body}
@@ -583,13 +596,13 @@ export const DocEditor = ({ mode, page, initial, onDone, onCancel }: Props) => {
           <Flex vertical gap={8}>
             <Segmented
               options={[
-                { value: 'write', label: 'Write' },
-                { value: 'preview', label: 'Preview' },
+                { value: 'write', label: t('docs.tabWrite') },
+                { value: 'preview', label: t('docs.tabPreview') },
               ]}
               value={tab}
               onChange={(next) => setTab(next as 'write' | 'preview')}
               block={phone}
-              aria-label="Content view"
+              aria-label={t('docs.contentViewAria')}
             />
             {tab === 'write' ? (
               <MarkdownEditor
@@ -608,19 +621,19 @@ export const DocEditor = ({ mode, page, initial, onDone, onCancel }: Props) => {
                     {values.body}
                   </Markdown>
                 ) : (
-                  <Text type="secondary">Nothing to preview yet.</Text>
+                  <Text type="secondary">{t('docs.previewEmpty')}</Text>
                 )}
               </div>
             )}
             <Text id={ids.bodyHelp} type="secondary" style={small}>
-              Markdown. Headings become sections with their own links. Images by URL only.
+              {t('docs.markdownHint')}
             </Text>
           </Flex>
         </Form.Item>
 
         {isEdit && (
           <Form.Item
-            label="What changed (optional)"
+            label={t('docs.changeNoteLabel')}
             htmlFor={ids.changeNote}
             validateStatus={fieldStatus('changeNote')}
             help={errors.changeNote}
@@ -628,7 +641,7 @@ export const DocEditor = ({ mode, page, initial, onDone, onCancel }: Props) => {
             <Input
               id={ids.changeNote}
               value={values.changeNote}
-              placeholder="Fixed the token example"
+              placeholder={t('docs.changeNotePlaceholder')}
               maxLength={200}
               onChange={(e) => update({ changeNote: e.target.value })}
             />
@@ -640,7 +653,7 @@ export const DocEditor = ({ mode, page, initial, onDone, onCancel }: Props) => {
         {problem === 'read_only' ? (
           // Keyed: a new button, never the Save page one (with its loading icon) re-labelled.
           <Button key="back" onClick={onCancel}>
-            Back to page
+            {t('docs.backToPage')}
           </Button>
         ) : isEdit ? (
           <>
@@ -652,19 +665,19 @@ export const DocEditor = ({ mode, page, initial, onDone, onCancel }: Props) => {
               disabled={busy || problem === 'stale'}
               onClick={() => void save()}
             >
-              Save page
+              {t('docs.savePage')}
             </Button>
             <Button disabled={busy} onClick={leave}>
-              Stop editing
+              {t('docs.stopEditing')}
             </Button>
           </>
         ) : (
           <>
             <Button type="primary" loading={creating} disabled={busy} onClick={() => void create()}>
-              Create page
+              {t('docs.createPage')}
             </Button>
             <Button disabled={busy} onClick={leave}>
-              Discard draft
+              {t('docs.discardDraft')}
             </Button>
           </>
         )}

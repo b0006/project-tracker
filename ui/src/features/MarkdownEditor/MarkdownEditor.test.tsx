@@ -8,6 +8,18 @@ import { authReducer, setUser, type User } from '@/entities/User'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { MarkdownEditor } from './MarkdownEditor'
 
+vi.mock('@/shared/lib/language', async () => {
+  const { translate } = await import('@/shared/lib/i18n')
+  return {
+    useLanguageContext: () => ({
+      language: 'en' as const,
+      setLanguage: vi.fn(),
+      t: (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
+        translate('en', key, params),
+    }),
+  }
+})
+
 // rc-mentions and Typography measure themselves; jsdom has no ResizeObserver and no
 // pseudo-element getComputedStyle.
 class NoopResizeObserver {

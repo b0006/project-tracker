@@ -11,6 +11,7 @@ import { errorMessage, getErrorCode } from '@/shared/api'
 import { getRouteDoc } from '@/shared/const/router'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
 import { useAppDispatch } from '@/shared/lib/hooks'
+import { useLanguageContext } from '@/shared/lib/language'
 
 interface Props {
   /** The current page (its revision is the one a Restore sends). */
@@ -29,6 +30,7 @@ interface Props {
  */
 export const VersionBanner = ({ page, version }: Props) => {
   const { message, modal } = App.useApp()
+  const { t } = useLanguageContext()
   const navigate = useNavigate()
   const dispatch = useAppDispatch()
   const [savePage] = useSaveDocPageMutation()
@@ -36,10 +38,10 @@ export const VersionBanner = ({ page, version }: Props) => {
   const when = formatTimestamp(version.created_at)
   // An authorless version is a repo sync, or the generator's on a generated page (D-10).
   const savedBy = version.author
-    ? `Saved by ${version.author.name} on ${when}.`
+    ? t('docs.savedByOn', { name: version.author.name, time: when })
     : page.source === 'generated'
-      ? `Generated from the schema on ${when}.`
-      : `Synced from the repo on ${when}.`
+      ? t('docs.generatedOn', { time: when })
+      : t('docs.syncedOn', { time: when })
   // Restoring the current version would change nothing (no View on the Current row, but the URL
   // can still name it).
   const canRestore = page.source === 'team' && n !== page.version
@@ -57,15 +59,17 @@ export const VersionBanner = ({ page, version }: Props) => {
           superseded_by: version.superseded_by?.path ?? '',
           spec_labels: version.spec_labels,
           visibility: version.visibility,
+          // The stored change note is version data, not UI copy: it stays the fixed English line
+          // that the docs' history convention names.
           change_note: `Restored version ${n}`,
           revision: page.revision,
         },
       }).unwrap()
       navigate(getRouteDoc(page.path))
       if (result.changed) {
-        message.success(`Restored version ${n} as version ${result.page.version}.`)
+        message.success(t('docs.restoredToast', { version: n, next: result.page.version }))
       } else {
-        message.info('No changes to save.')
+        message.info(t('docs.editorNoChanges'))
       }
     } catch (error: unknown) {
       const code = getErrorCode(error)
@@ -80,10 +84,10 @@ export const VersionBanner = ({ page, version }: Props) => {
 
   const confirmRestore = () => {
     modal.confirm({
-      title: `Restore version ${n}?`,
-      content: `Its content is saved as a new version ${page.version + 1}. Nothing in the history is lost.`,
-      okText: 'Restore version',
-      cancelText: 'Keep current version',
+      title: t('docs.restoreConfirmTitle', { version: n }),
+      content: t('docs.restoreConfirmBody', { next: page.version + 1 }),
+      okText: t('docs.restoreButton'),
+      cancelText: t('docs.keepCurrent'),
       onOk: restore,
     })
   }
@@ -93,7 +97,7 @@ export const VersionBanner = ({ page, version }: Props) => {
       type="info"
       showIcon
       data-testid="doc-version-banner"
-      title={`You're viewing version ${n} of ${version.current_version}.`}
+      title={t('docs.viewingVersion', { version: n, total: version.current_version })}
       description={
         <Flex vertical gap={8} align="flex-start">
           <span>{savedBy}</span>
@@ -103,11 +107,11 @@ export const VersionBanner = ({ page, version }: Props) => {
               icon={<ArrowRightOutlined aria-hidden />}
               onClick={() => navigate(getRouteDoc(page.path))}
             >
-              Back to the current version
+              {t('docs.backToCurrent')}
             </Button>
             {canRestore && (
               <Button size="small" icon={<RollbackOutlined aria-hidden />} onClick={confirmRestore}>
-                Restore this version
+                {t('docs.restoreThis')}
               </Button>
             )}
           </Flex>
