@@ -4,18 +4,16 @@ import { MailOutlined } from '@ant-design/icons'
 import {
   CONTACT_FIELD_OF_CODE,
   contactPatch,
-  EMAIL_INVALID,
   EMAIL_MAX,
   emailDiffers,
   isValidTelegram,
-  LINK_SESSION_ENDED,
   normalizeTelegram,
-  TELEGRAM_INVALID,
   usePatchUserMutation,
   type ContactValues,
   type User,
 } from '@/entities/User'
 import { errorMessage, getErrorCode, useLinkSession } from '@/shared/api'
+import { useLanguageContext } from '@/shared/lib/language'
 
 interface Props {
   user: User
@@ -24,12 +22,6 @@ interface Props {
   open: boolean
   onClose: () => void
 }
-
-const EMAIL_EXTRA =
-  "Saved as unconfirmed, and no email is sent now. It's confirmed the first time they sign in with an email link."
-// The lead's own row: the server mails a confirmation link for a self change, as Settings does.
-const EMAIL_EXTRA_SELF = 'A new address gets a confirmation link by email.'
-const TELEGRAM_EXTRA = 'Their Telegram username. A leading @ is fine.'
 
 /**
  * The lead's Email and Telegram editor for one Users row (UI-SPEC "Email and Telegram modal",
@@ -40,6 +32,8 @@ const TELEGRAM_EXTRA = 'Their Telegram username. A leading @ is fine.'
  * window is open (D-03, D-10), and the server mails a confirmation link, as from Settings. Esc and the mask close it unless the request is in flight.
  */
 export const ContactDetailsModal = ({ user, isSelf, open, onClose }: Props) => {
+  const { t } = useLanguageContext()
+  const sessionEnded = t('profile.sessionEnded')
   const { message } = App.useApp()
   const [form] = Form.useForm<ContactValues>()
   const [patchUser, { isLoading }] = usePatchUserMutation()
@@ -56,8 +50,8 @@ export const ContactDetailsModal = ({ user, isSelf, open, onClose }: Props) => {
 
   // The field mounts on the render after the refusal; its error is set once it exists.
   useEffect(() => {
-    if (windowEnded) form.setFields([{ name: 'current_password', errors: [LINK_SESSION_ENDED] }])
-  }, [windowEnded, form])
+    if (windowEnded) form.setFields([{ name: 'current_password', errors: [sessionEnded] }])
+  }, [windowEnded, form, sessionEnded])
 
   const handleSave = async () => {
     if (submitting.current) return
@@ -75,9 +69,7 @@ export const ContactDetailsModal = ({ user, isSelf, open, onClose }: Props) => {
       await patchUser({ userId: user.id, userPatchRequest: patch }).unwrap()
       const newAddress = isSelf && patch.email && emailDiffers(patch.email, user.email) ? patch.email : null
       message.success(
-        newAddress
-          ? `Contact details saved. Check ${newAddress} to confirm your new address.`
-          : `Contact details saved for ${name}.`,
+        newAddress ? t('users.contactSavedSelf', { email: newAddress }) : t('users.contactSaved', { name }),
       )
       onClose()
     } catch (e: unknown) {
@@ -101,7 +93,7 @@ export const ContactDetailsModal = ({ user, isSelf, open, onClose }: Props) => {
   return (
     <Modal
       open={open}
-      title={`Email and Telegram for ${name}`}
+      title={t('users.contactTitle', { name })}
       onCancel={onClose}
       closable={!isLoading}
       mask={{ closable: !isLoading }}
@@ -110,10 +102,10 @@ export const ContactDetailsModal = ({ user, isSelf, open, onClose }: Props) => {
       footer={
         <Space size={8}>
           <Button onClick={onClose} disabled={isLoading}>
-            Close without saving
+            {t('users.closeNoSave')}
           </Button>
           <Button type="primary" loading={isLoading} onClick={() => void handleSave()}>
-            Save contact details
+            {t('users.saveContacts')}
           </Button>
         </Space>
       }
@@ -126,12 +118,12 @@ export const ContactDetailsModal = ({ user, isSelf, open, onClose }: Props) => {
         initialValues={{ email: user.email ?? '', telegram_handle: user.telegram_handle ?? '' }}
       >
         <Form.Item
-          label="Email (optional)"
+          label={t('users.emailOptional')}
           name="email"
-          extra={isSelf ? EMAIL_EXTRA_SELF : EMAIL_EXTRA}
+          extra={isSelf ? t('users.selfEmailExtra') : t('users.leadEmailExtra')}
           rules={[
-            { type: 'email', transform: (v?: string) => v?.trim(), message: EMAIL_INVALID },
-            { max: EMAIL_MAX, transform: (v?: string) => v?.trim(), message: EMAIL_INVALID },
+            { type: 'email', transform: (v?: string) => v?.trim(), message: t('profile.emailInvalid') },
+            { max: EMAIL_MAX, transform: (v?: string) => v?.trim(), message: t('profile.emailInvalid') },
           ]}
         >
           <Input
@@ -148,19 +140,19 @@ export const ContactDetailsModal = ({ user, isSelf, open, onClose }: Props) => {
         {needsPassword && (
           // preserve={false}: once the field goes, the password leaves the form store too.
           <Form.Item
-            label="Current password"
+            label={t('profile.currentPassword')}
             name="current_password"
             preserve={false}
-            extra="Needed to change your email."
-            rules={[{ required: true, message: 'Enter your current password.' }]}
+            extra={t('profile.currentPasswordExtra')}
+            rules={[{ required: true, message: t('profile.currentPasswordRequired') }]}
           >
             <Input.Password autoComplete="current-password" onPressEnter={() => void handleSave()} />
           </Form.Item>
         )}
         <Form.Item
-          label="Telegram (optional)"
+          label={t('users.telegramOptional')}
           name="telegram_handle"
-          extra={TELEGRAM_EXTRA}
+          extra={t('users.telegramExtra')}
           rules={[
             {
               validator: (_, value: string | undefined) => {
@@ -169,7 +161,7 @@ export const ContactDetailsModal = ({ user, isSelf, open, onClose }: Props) => {
                 if (handle === null || handle === (user.telegram_handle ?? null) || isValidTelegram(handle)) {
                   return Promise.resolve()
                 }
-                return Promise.reject(new Error(TELEGRAM_INVALID))
+                return Promise.reject(new Error(t('profile.telegramInvalid')))
               },
             },
           ]}

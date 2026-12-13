@@ -3,12 +3,10 @@ import { App, Button, Checkbox, Form, Input, Modal, Radio, Space, Typography, th
 import { GithubOutlined, MailOutlined } from '@ant-design/icons'
 import {
   buildLoginMessage,
-  EMAIL_INVALID,
   EMAIL_MAX,
   isValidTelegram,
   normalizeEmail,
   normalizeTelegram,
-  TELEGRAM_INVALID,
   useCreateUserMutation,
 } from '@/entities/User'
 import {
@@ -19,6 +17,7 @@ import {
   type InviteResult,
 } from '@/entities/GitHub'
 import { errorMessage, getErrorCode } from '@/shared/api'
+import { useLanguageContext } from '@/shared/lib/language'
 import { OneTimeSecret } from '@/shared/ui/OneTimeSecret'
 
 const { Text } = Typography
@@ -49,14 +48,6 @@ interface Reveal {
 
 // D-19, checked on the trimmed value (the trimmed value is what gets sent).
 const USERNAME_RE = /^[A-Za-z0-9._-]{2,32}$/
-const USERNAME_INVALID = 'Use 2–32 letters, numbers, dots, dashes or underscores.'
-
-const EMAIL_EXTRA =
-  "They can sign in with it and get sign-in links. It's saved as unconfirmed, and no email is sent now."
-const TELEGRAM_EXTRA = 'Their Telegram username. A leading @ is fine.'
-
-const HANDLE_EXTRA =
-  'Their GitHub username. Tickets move when they push or open PRs either way; with the handle, the work is credited to them. A leading @ is fine.'
 
 // Codes that belong to a field: shown under it, never as a toast.
 const FIELD_OF_CODE: Record<string, keyof FormValues> = {
@@ -83,6 +74,7 @@ const FIELD_OF_CODE: Record<string, keyof FormValues> = {
  * no-token line without a token). The invite outcome sits at the top of the reveal step.
  */
 export const UserForm = ({ open, onClose }: Props) => {
+  const { t, language } = useLanguageContext()
   const { message } = App.useApp()
   const { token } = theme.useToken()
   const [form] = Form.useForm<FormValues>()
@@ -155,7 +147,7 @@ export const UserForm = ({ open, onClose }: Props) => {
   return reveal ? (
     <Modal
       open={open}
-      title={`Account created for ${reveal.name}`}
+      title={t('users.createdTitle', { name: reveal.name })}
       closable={false}
       maskClosable={false}
       keyboard={false}
@@ -163,7 +155,7 @@ export const UserForm = ({ open, onClose }: Props) => {
       afterClose={() => setReveal(null)}
       footer={
         <Button type="primary" onClick={onClose}>
-          I've saved the password
+          {t('users.savedPassword')}
         </Button>
       }
     >
@@ -177,25 +169,29 @@ export const UserForm = ({ open, onClose }: Props) => {
       )}
       <OneTimeSecret
         value={reveal.password}
-        label="Temporary password"
-        warningTitle="Copy this password now. It's shown only once."
-        warningBody={`${reveal.name} must change it the first time they log in. If it gets lost, use Reset password to make a new one.`}
+        label={t('password.temporaryPassword')}
+        warningTitle={t('users.copyPasswordNow')}
+        warningBody={t('users.createdRevealBody', { name: reveal.name })}
+        copyLabel={t('users.copyPassword')}
+        copiedMessage={t('users.passwordCopied')}
+        copyFailedMessage={t('users.copyPasswordFailed')}
         details={
           <Text>
-            Username: <Text code>{reveal.username}</Text>
+            {t('profile.username')}:{' '}
+            <Text code>{reveal.username}</Text>
           </Text>
         }
         extraCopy={{
-          label: 'Copy login message',
-          text: buildLoginMessage(reveal.username, reveal.password),
-          copiedMessage: 'Login message copied',
+          label: t('users.copyLoginMessage'),
+          text: buildLoginMessage(reveal.username, reveal.password, language),
+          copiedMessage: t('users.loginMessageCopied'),
         }}
       />
     </Modal>
   ) : (
     <Modal
       open={open}
-      title="Create account"
+      title={t('users.createAccount')}
       onCancel={onClose}
       // No way out while the request is in flight: closing now would hide the reveal that the
       // response opens, and the new account's temporary password would never be seen.
@@ -206,10 +202,10 @@ export const UserForm = ({ open, onClose }: Props) => {
       footer={
         <Space size={8}>
           <Button onClick={onClose} disabled={isLoading}>
-            Cancel
+            {t('users.cancel')}
           </Button>
           <Button type="primary" loading={isLoading} onClick={() => void handleSubmit()}>
-            Create account
+            {t('users.createAccount')}
           </Button>
         </Space>
       }
@@ -222,15 +218,16 @@ export const UserForm = ({ open, onClose }: Props) => {
         initialValues={{ role: 'member' }}
       >
         <Form.Item
-          label="Username"
+          label={t('profile.username')}
           name="username"
-          extra={'2–32 letters, numbers, dots, dashes or underscores. Letter case is ignored, so "Andrey" and "andrey" are the same username.'}
+          extra={t('users.usernameExtra')}
           rules={[
             {
               validator: (_, value: string | undefined) => {
                 const trimmed = (value ?? '').trim()
-                if (!trimmed) return Promise.reject(new Error('Enter a username.'))
-                if (!USERNAME_RE.test(trimmed)) return Promise.reject(new Error(USERNAME_INVALID))
+                if (!trimmed) return Promise.reject(new Error(t('profile.usernameRequired')))
+                if (!USERNAME_RE.test(trimmed))
+                  return Promise.reject(new Error(t('profile.usernameInvalid')))
                 return Promise.resolve()
               },
             },
@@ -246,22 +243,22 @@ export const UserForm = ({ open, onClose }: Props) => {
           />
         </Form.Item>
         <Form.Item
-          label="Display name"
+          label={t('profile.displayName')}
           name="name"
           rules={[
-            { required: true, whitespace: true, message: 'Enter a display name.' },
-            { max: 200, message: 'Use at most 200 characters.' },
+            { required: true, whitespace: true, message: t('profile.displayNameRequired') },
+            { max: 200, message: t('profile.displayNameMax') },
           ]}
         >
           <Input placeholder="Andrey Petrov" onPressEnter={() => void handleSubmit()} />
         </Form.Item>
         <Form.Item
-          label="Email (optional)"
+          label={t('users.emailOptional')}
           name="email"
-          extra={EMAIL_EXTRA}
+          extra={t('users.createEmailExtra')}
           rules={[
-            { type: 'email', transform: (v?: string) => v?.trim(), message: EMAIL_INVALID },
-            { max: EMAIL_MAX, transform: (v?: string) => v?.trim(), message: EMAIL_INVALID },
+            { type: 'email', transform: (v?: string) => v?.trim(), message: t('profile.emailInvalid') },
+            { max: EMAIL_MAX, transform: (v?: string) => v?.trim(), message: t('profile.emailInvalid') },
           ]}
         >
           <Input
@@ -276,15 +273,15 @@ export const UserForm = ({ open, onClose }: Props) => {
           />
         </Form.Item>
         <Form.Item
-          label="Telegram (optional)"
+          label={t('users.telegramOptional')}
           name="telegram_handle"
-          extra={TELEGRAM_EXTRA}
+          extra={t('users.telegramExtra')}
           rules={[
             {
               validator: (_, value: string | undefined) => {
                 const handle = normalizeTelegram(value)
                 if (handle === null || isValidTelegram(handle)) return Promise.resolve()
-                return Promise.reject(new Error(TELEGRAM_INVALID))
+                return Promise.reject(new Error(t('profile.telegramInvalid')))
               },
             },
           ]}
@@ -298,9 +295,9 @@ export const UserForm = ({ open, onClose }: Props) => {
           />
         </Form.Item>
         <Form.Item
-          label="GitHub handle (optional)"
+          label={t('users.githubOptional')}
           name="github_login"
-          extra={HANDLE_EXTRA}
+          extra={t('users.handleExtra')}
           rules={[
             {
               validator: (_, value: string | undefined) => {
@@ -322,7 +319,7 @@ export const UserForm = ({ open, onClose }: Props) => {
         </Form.Item>
         {showInvite && (
           <Form.Item name="send_invite" valuePropName="checked">
-            <Checkbox>Send an invite to {status.org} on GitHub</Checkbox>
+            <Checkbox>{t('users.inviteCheck', { org: status.org })}</Checkbox>
           </Form.Item>
         )}
         {showNoToken && (
@@ -330,18 +327,14 @@ export const UserForm = ({ open, onClose }: Props) => {
             type="secondary"
             style={{ display: 'block', fontSize: token.fontSizeSM, marginBottom: token.marginMD }}
           >
-            Org invites need a GitHub token on the server. Invite them on GitHub instead.
+            {t('users.inviteNoToken')}
           </Text>
         )}
-        <Form.Item
-          label="Role"
-          name="role"
-          extra="Leads manage users, cycles and labels, and post the team report."
-        >
+        <Form.Item label={t('users.colRole')} name="role" extra={t('users.roleExtra')}>
           <Radio.Group
             options={[
-              { label: 'Member', value: 'member' },
-              { label: 'Lead', value: 'lead' },
+              { label: t('users.roleOptionMember'), value: 'member' },
+              { label: t('users.roleOptionLead'), value: 'lead' },
             ]}
           />
         </Form.Item>

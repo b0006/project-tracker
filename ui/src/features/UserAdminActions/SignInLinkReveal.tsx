@@ -1,4 +1,5 @@
 import { Button, Modal } from 'antd'
+import { useLanguageContext } from '@/shared/lib/language'
 import { OneTimeSecret } from '@/shared/ui/OneTimeSecret'
 
 // The reveal's data. Component state only: never Redux, the RTK cache, the URL or storage.
@@ -22,31 +23,34 @@ interface Props {
  * and the only exit is **I've copied the link**. The owner keeps the URL in component state and
  * drops it on `afterClose`.
  */
-export const SignInLinkReveal = ({ open, link, onDone, afterClose }: Props) => (
-  <Modal
-    open={open}
-    title={link ? `Sign-in link for ${link.name}` : undefined}
-    closable={false}
-    mask={{ closable: false }}
-    keyboard={false}
-    destroyOnHidden
-    afterClose={afterClose}
-    footer={
-      <Button type="primary" onClick={onDone}>
-        I've copied the link
-      </Button>
-    }
-  >
-    {link && (
-      <OneTimeSecret
-        value={link.url}
-        label="Sign-in link"
-        warningTitle="Copy this link now. It's shown only once."
-        warningBody={`Works once, for 24 hours. Send it to ${link.name} privately.`}
-        copyLabel="Copy link"
-        copiedMessage="Sign-in link copied"
-        copyFailedMessage="Couldn't copy. Select the link and copy it by hand."
-      />
-    )}
-  </Modal>
-)
+export const SignInLinkReveal = ({ open, link, onDone, afterClose }: Props) => {
+  const { t } = useLanguageContext()
+  return (
+    <Modal
+      open={open}
+      title={link ? t('users.signInLinkTitle', { name: link.name }) : undefined}
+      closable={false}
+      mask={{ closable: false }}
+      keyboard={false}
+      destroyOnHidden
+      afterClose={afterClose}
+      footer={
+        <Button type="primary" onClick={onDone}>
+          {t('users.copiedLink')}
+        </Button>
+      }
+    >
+      {link && (
+        <OneTimeSecret
+          value={link.url}
+          label={t('users.signInLinkLabel')}
+          warningTitle={t('users.copyLinkNow')}
+          warningBody={t('users.signInLinkBody', { name: link.name })}
+          copyLabel={t('users.copyLink')}
+          copiedMessage={t('users.signInLinkCopied')}
+          copyFailedMessage={t('users.copyLinkFailed')}
+        />
+      )}
+    </Modal>
+  )
+}

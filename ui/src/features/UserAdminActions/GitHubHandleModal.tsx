@@ -10,6 +10,7 @@ import {
   type InviteResult,
 } from '@/entities/GitHub'
 import { errorMessage, getErrorCode } from '@/shared/api'
+import { useLanguageContext } from '@/shared/lib/language'
 
 const { Text } = Typography
 
@@ -31,11 +32,6 @@ interface Outcome {
   org: string
 }
 
-const HANDLE_EXTRA =
-  'Their GitHub username. Tickets move when they push or open PRs either way; with the handle, the work is credited to them. A leading @ is fine.'
-const CLEARING_NOTE =
-  'Clearing it stops crediting their GitHub work to them. Past activity keeps its author.'
-
 // Server codes that belong to the field (U16): shown under it, never as a toast.
 const FIELD_CODES = new Set(['github_login_invalid', 'github_login_taken'])
 
@@ -48,6 +44,7 @@ const FIELD_CODES = new Set(['github_login_invalid', 'github_login_taken'])
  * the footer becomes Close. Esc and the mask close it unless the request is in flight.
  */
 export const GitHubHandleModal = ({ user, open, onClose }: Props) => {
+  const { t } = useLanguageContext()
   const { message } = App.useApp()
   const { token } = theme.useToken()
   const [form] = Form.useForm<FormValues>()
@@ -93,9 +90,7 @@ export const GitHubHandleModal = ({ user, open, onClose }: Props) => {
         setOutcome({ invite: res.invite, login: res.github_login ?? next, org })
         return
       }
-      message.success(
-        res.github_login ? `GitHub handle saved for ${name}.` : `GitHub handle removed for ${name}.`,
-      )
+      message.success(res.github_login ? t('users.handleSaved', { name }) : t('users.handleRemoved', { name }))
       onClose()
     } catch (e: unknown) {
       const code = getErrorCode(e)
@@ -112,7 +107,7 @@ export const GitHubHandleModal = ({ user, open, onClose }: Props) => {
   return (
     <Modal
       open={open}
-      title={`GitHub handle for ${name}`}
+      title={t('users.handleTitle', { name })}
       onCancel={onClose}
       closable={!isLoading}
       maskClosable={!isLoading}
@@ -121,14 +116,14 @@ export const GitHubHandleModal = ({ user, open, onClose }: Props) => {
       afterClose={() => setOutcome(null)}
       footer={
         outcome ? (
-          <Button onClick={onClose}>Close</Button>
+          <Button onClick={onClose}>{t('users.close')}</Button>
         ) : (
           <Space size={8}>
             <Button onClick={onClose} disabled={isLoading}>
-              Close without saving
+              {t('users.closeNoSave')}
             </Button>
             <Button type="primary" loading={isLoading} onClick={() => void handleSave()}>
-              Save GitHub handle
+              {t('users.saveHandle')}
             </Button>
           </Space>
         )
@@ -144,9 +139,9 @@ export const GitHubHandleModal = ({ user, open, onClose }: Props) => {
           initialValues={{ github_login: user.github_login ?? '' }}
         >
           <Form.Item
-            label="GitHub handle"
+            label={t('users.githubHandle')}
             name="github_login"
-            extra={hasHandle ? CLEARING_NOTE : HANDLE_EXTRA}
+            extra={hasHandle ? t('users.clearingNote') : t('users.handleExtra')}
             rules={[
               {
                 validator: (_, value: string | undefined) => {
@@ -169,12 +164,12 @@ export const GitHubHandleModal = ({ user, open, onClose }: Props) => {
           </Form.Item>
           {showInvite && (
             <Form.Item name="send_invite" valuePropName="checked">
-              <Checkbox>Send an invite to {status.org} on GitHub</Checkbox>
+              <Checkbox>{t('users.inviteCheck', { org: status.org })}</Checkbox>
             </Form.Item>
           )}
           {showNoToken && (
             <Text type="secondary" style={{ display: 'block', fontSize: token.fontSizeSM }}>
-              Org invites need a GitHub token on the server. Invite them on GitHub instead.
+              {t('users.inviteNoToken')}
             </Text>
           )}
         </Form>

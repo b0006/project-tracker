@@ -2151,4 +2151,51 @@ export const ru: Record<keyof typeof en, string> = {
   'users.reactivate': 'Реактивировать',
   'users.reactivatedToast': '{name} снова активен. Он может войти со своим текущим паролем.',
   'users.lastLeadGuard': 'Команде нужен хотя бы один лид. Сначала сделайте лидом кого-нибудь другого.',
+
+  // --- Форма создания аккаунта и модальные окна лид-администратора (13-12) -------------------------
+  'users.createdTitle': 'Аккаунт создан для {name}',
+  'users.createdRevealBody':
+    'При первом входе {name} обязан сменить этот пароль. Если он потеряется, создайте новый через «Сбросить пароль».',
+  'users.cancel': 'Отмена',
+  'users.usernameExtra':
+    '2–32 буквы, цифры, точки, дефисы или подчёркивания. Регистр игнорируется: «Andrey» и «andrey» — одно и то же имя пользователя.',
+  'users.emailOptional': 'Email (необязательно)',
+  'users.telegramOptional': 'Telegram (необязательно)',
+  'users.githubOptional': 'Логин GitHub (необязательно)',
+  'users.createEmailExtra':
+    'Смогут входить по нему и получать ссылки для входа. Сохраняется без подтверждения, письмо сейчас не отправляется.',
+  'users.leadEmailExtra':
+    'Сохраняется без подтверждения, письмо сейчас не отправляется. Адрес подтвердится при первом входе по ссылке из письма.',
+  'users.selfEmailExtra': 'На новый адрес придёт ссылка подтверждения по почте.',
+  'users.telegramExtra': 'Ник участника в Telegram. Начальный @ необязателен.',
+  'users.handleExtra':
+    'Его GitHub-логин. Тикеты двигаются, когда он пушит или открывает PR, в любом случае; с логином работа засчитывается ему. Начальный @ необязателен.',
+  'users.clearingNote': 'Если очистить его, работа участника в GitHub перестанет ему засчитываться. Прошлая активность сохранит автора.',
+  'users.inviteCheck': 'Отправить приглашение в {org} на GitHub',
+  'users.inviteNoToken': 'Для приглашений в организацию нужен токен GitHub на сервере. Пригласите участника на GitHub вручную.',
+  'users.roleExtra': 'Лиды управляют пользователями, циклами и метками и публикуют командный отчёт.',
+  'users.roleOptionMember': 'Участник',
+  'users.roleOptionLead': 'Лид',
+  'users.contactTitle': 'Email и Telegram для {name}',
+  'users.closeNoSave': 'Закрыть без сохранения',
+  'users.saveContacts': 'Сохранить контакты',
+  'users.contactSaved': 'Контакты {name} сохранены.',
+  'users.contactSavedSelf': 'Контакты сохранены. Проверьте {email}, чтобы подтвердить новый адрес.',
+  'users.handleTitle': 'Логин GitHub для {name}',
+  'users.close': 'Закрыть',
+  'users.saveHandle': 'Сохранить логин',
+  'users.handleSaved': 'Логин GitHub для {name} сохранён.',
+  'users.handleRemoved': 'Логин GitHub для {name} удалён.',
+  'users.signInLinkTitle': 'Ссылка входа для {name}',
+  'users.copiedLink': 'Я скопировал ссылку',
+  'users.signInLinkLabel': 'Ссылка входа',
+  'users.copyLinkNow': 'Скопируйте эту ссылку сейчас. Она показывается только один раз.',
+  'users.signInLinkBody': 'Работает один раз в течение 24 часов. Отправьте её {name} лично.',
+  'users.copyLink': 'Скопировать ссылку',
+  'users.signInLinkCopied': 'Ссылка входа скопирована',
+  'users.zoneTitle': 'Часовой пояс для {name}',
+  'users.zonePurpose':
+    'Встречи и напоминания {name} используют этот пояс. Командские сроки остаются по {team}.',
+  'users.zoneSaved': 'Часовой пояс для {name} сохранён.',
+  'users.saveZone': 'Сохранить пояс',
 }

@@ -2,14 +2,10 @@ import { useRef, type Ref } from 'react'
 import { App, Button, Form, Modal, Space, theme } from 'antd'
 import type { RefSelectProps } from 'antd'
 import { useMinuteClock } from '@/entities/Daily'
-import {
-  TimeZoneNowLine,
-  TimeZoneSelect,
-  useTimeZoneOptions,
-  ZONE_LIST_FAILED,
-} from '@/entities/TimeZone'
+import { TimeZoneNowLine, TimeZoneSelect, useTimeZoneOptions } from '@/entities/TimeZone'
 import { profileZoneOf, usePatchUserMutation, type User } from '@/entities/User'
 import { errorMessage, getErrorCode } from '@/shared/api'
+import { useLanguageContext } from '@/shared/lib/language'
 import { teamZoneLabel, zoneOffsetLabel } from '@/shared/lib/timeZone'
 
 interface Props {
@@ -29,6 +25,7 @@ interface ZoneValues {
  * asks for the zone list nor runs a minute clock per row until the lead opens one.
  */
 const ZoneField = ({ user, selectRef }: { user: User; selectRef: Ref<RefSelectProps> }) => {
+  const { t } = useLanguageContext()
   const { token } = theme.useToken()
   const form = Form.useFormInstance<ZoneValues>()
   const value = (Form.useWatch('timezone', form) as string | null | undefined) ?? null
@@ -38,23 +35,23 @@ const ZoneField = ({ user, selectRef }: { user: User; selectRef: Ref<RefSelectPr
   const teamTimezone = listTeam ?? (user.timezone_is_default ? user.timezone : undefined)
   const zone = value ?? teamTimezone ?? null
   const placeholder = teamTimezone
-    ? `Team default: ${teamTimezone} (${zoneOffsetLabel(teamTimezone, now)})`
-    : 'Team default'
-  const teamWords = teamTimezone ? `${teamZoneLabel(teamTimezone)} time` : 'team time'
+    ? t('timeZone.teamDefaultWithOffset', { zone: teamTimezone, offset: zoneOffsetLabel(teamTimezone, now) })
+    : t('timeZone.teamDefault')
+  const teamWords = teamTimezone
+    ? t('timeZone.teamTime', { label: teamZoneLabel(teamTimezone) })
+    : t('timeZone.teamTimeDefault')
 
   const extra = failed ? (
-    ZONE_LIST_FAILED
+    t('timeZone.zoneListFailed')
   ) : (
     <Space orientation="vertical" size={4} style={{ display: 'flex', marginTop: token.marginXXS }}>
-      <span>
-        {user.name}&apos;s meeting times and reminders use this zone. Team deadlines stay on {teamWords}.
-      </span>
+      <span>{t('users.zonePurpose', { name: user.name, team: teamWords })}</span>
       {zone && <TimeZoneNowLine zone={zone} now={now} />}
     </Space>
   )
 
   return (
-    <Form.Item label="Time zone" name="timezone" extra={extra}>
+    <Form.Item label={t('profile.timeZone')} name="timezone" extra={extra}>
       <TimeZoneSelect ref={selectRef} autoFocus allowClear placeholder={placeholder} />
     </Form.Item>
   )
@@ -69,6 +66,7 @@ const ZoneField = ({ user, selectRef }: { user: User; selectRef: Ref<RefSelectPr
  * `update_profile` is the real lead check for another user's row (T-07-09).
  */
 export const TimeZoneModal = ({ user, open, onClose }: Props) => {
+  const { t } = useLanguageContext()
   const { message } = App.useApp()
   const [form] = Form.useForm<ZoneValues>()
   const [patchUser, { isLoading }] = usePatchUserMutation()
@@ -87,7 +85,7 @@ export const TimeZoneModal = ({ user, open, onClose }: Props) => {
         return
       }
       await patchUser({ userId: user.id, userPatchRequest: { timezone: next } }).unwrap()
-      message.success(`Time zone saved for ${name}.`)
+      message.success(t('users.zoneSaved', { name }))
       onClose()
     } catch (e: unknown) {
       const code = getErrorCode(e)
@@ -104,7 +102,7 @@ export const TimeZoneModal = ({ user, open, onClose }: Props) => {
   return (
     <Modal
       open={open}
-      title={`Time zone for ${name}`}
+      title={t('users.zoneTitle', { name })}
       onCancel={onClose}
       closable={!isLoading}
       mask={{ closable: !isLoading }}
@@ -117,10 +115,10 @@ export const TimeZoneModal = ({ user, open, onClose }: Props) => {
       footer={
         <Space size={8}>
           <Button onClick={onClose} disabled={isLoading}>
-            Close without saving
+            {t('users.closeNoSave')}
           </Button>
           <Button type="primary" loading={isLoading} onClick={() => void handleSave()}>
-            Save time zone
+            {t('users.saveZone')}
           </Button>
         </Space>
       }

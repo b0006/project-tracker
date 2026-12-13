@@ -2184,6 +2184,53 @@ export const en = {
   'users.reactivate': 'Reactivate',
   'users.reactivatedToast': '{name} is active again. They can log in with their existing password.',
   'users.lastLeadGuard': 'The team needs at least one lead. Make someone else a lead first.',
+
+  // --- Create-account form and the admin modals (13-12) --------------------------------------------
+  'users.createdTitle': 'Account created for {name}',
+  'users.createdRevealBody':
+    '{name} must change it the first time they log in. If it gets lost, use Reset password to make a new one.',
+  'users.cancel': 'Cancel',
+  'users.usernameExtra':
+    '2–32 letters, numbers, dots, dashes or underscores. Letter case is ignored, so "Andrey" and "andrey" are the same username.',
+  'users.emailOptional': 'Email (optional)',
+  'users.telegramOptional': 'Telegram (optional)',
+  'users.githubOptional': 'GitHub handle (optional)',
+  'users.createEmailExtra':
+    "They can sign in with it and get sign-in links. It's saved as unconfirmed, and no email is sent now.",
+  'users.leadEmailExtra':
+    "Saved as unconfirmed, and no email is sent now. It's confirmed the first time they sign in with an email link.",
+  'users.selfEmailExtra': 'A new address gets a confirmation link by email.',
+  'users.telegramExtra': 'Their Telegram username. A leading @ is fine.',
+  'users.handleExtra':
+    'Their GitHub username. Tickets move when they push or open PRs either way; with the handle, the work is credited to them. A leading @ is fine.',
+  'users.clearingNote': 'Clearing it stops crediting their GitHub work to them. Past activity keeps its author.',
+  'users.inviteCheck': 'Send an invite to {org} on GitHub',
+  'users.inviteNoToken': 'Org invites need a GitHub token on the server. Invite them on GitHub instead.',
+  'users.roleExtra': 'Leads manage users, cycles and labels, and post the team report.',
+  'users.roleOptionMember': 'Member',
+  'users.roleOptionLead': 'Lead',
+  'users.contactTitle': 'Email and Telegram for {name}',
+  'users.closeNoSave': 'Close without saving',
+  'users.saveContacts': 'Save contact details',
+  'users.contactSaved': 'Contact details saved for {name}.',
+  'users.contactSavedSelf': 'Contact details saved. Check {email} to confirm your new address.',
+  'users.handleTitle': 'GitHub handle for {name}',
+  'users.close': 'Close',
+  'users.saveHandle': 'Save GitHub handle',
+  'users.handleSaved': 'GitHub handle saved for {name}.',
+  'users.handleRemoved': 'GitHub handle removed for {name}.',
+  'users.signInLinkTitle': 'Sign-in link for {name}',
+  'users.copiedLink': "I've copied the link",
+  'users.signInLinkLabel': 'Sign-in link',
+  'users.copyLinkNow': "Copy this link now. It's shown only once.",
+  'users.signInLinkBody': 'Works once, for 24 hours. Send it to {name} privately.',
+  'users.copyLink': 'Copy link',
+  'users.signInLinkCopied': 'Sign-in link copied',
+  'users.zoneTitle': 'Time zone for {name}',
+  'users.zonePurpose':
+    "{name}'s meeting times and reminders use this zone. Team deadlines stay on {team}.",
+  'users.zoneSaved': 'Time zone saved for {name}.',
+  'users.saveZone': 'Save time zone',
 } as const
 
 export type TranslationKey = keyof typeof en
