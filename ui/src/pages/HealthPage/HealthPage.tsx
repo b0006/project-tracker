@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Alert, Card, Spin, Typography } from 'antd'
 import { api } from '@/shared/api'
+import { useLanguageContext } from '@/shared/lib/language'
 
 const { Title, Text } = Typography
 
@@ -10,6 +11,7 @@ interface HealthResponse {
 }
 
 export const HealthPage = () => {
+  const { t } = useLanguageContext()
   const [state, setState] = useState<
     { kind: 'loading' } | { kind: 'ok'; data: HealthResponse } | { kind: 'error'; err: string }
   >({ kind: 'loading' })
@@ -27,7 +29,7 @@ export const HealthPage = () => {
   return (
     <div style={{ display: 'grid', placeItems: 'center', minHeight: '100vh', padding: 24, background: '#f5f5f5' }}>
       <Card style={{ width: '100%', maxWidth: 420 }}>
-        <Title level={4}>API health</Title>
+        <Title level={4}>{t('common.apiHealth')}</Title>
         {state.kind === 'loading' && <Spin />}
         {state.kind === 'ok' && (
           <Alert
@@ -36,7 +38,7 @@ export const HealthPage = () => {
           />
         )}
         {state.kind === 'error' && (
-          <Alert type="error" message="API unreachable" description={<Text code>{state.err}</Text>} />
+          <Alert type="error" message={t('common.apiUnreachable')} description={<Text code>{state.err}</Text>} />
         )}
       </Card>
     </div>

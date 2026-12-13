@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import { Button, Result } from 'antd'
 import { selectIsLead } from '@/entities/User'
 import { getRouteRoot } from '@/shared/const/router'
+import { useLanguageContext } from '@/shared/lib/language'
 
 interface Props {
   children: ReactNode
@@ -13,27 +14,25 @@ interface Props {
   action?: { label: string; to: string }
 }
 
-const USERS_SUBTITLE =
-  "Only a team lead can manage users. Ask your lead if a teammate's account needs changing."
-
 /**
  * Lead-only routes (UI-SPEC §1, U23). A member gets the 403 Result in place, inside AppShell,
  * with no redirect: the URL stays and the page says why. Each route can say it its own way
  * (`subTitle`, `action`). It decides from `selectIsLead` alone and does not wait for a server
  * 403. This is UX only; the server refuses every lead-only read and write.
  */
-export const RequireLead = ({ children, subTitle = USERS_SUBTITLE, action }: Props) => {
+export const RequireLead = ({ children, subTitle, action }: Props) => {
+  const { t } = useLanguageContext()
   const isLead = useSelector(selectIsLead)
   const navigate = useNavigate()
 
   if (isLead) return <>{children}</>
 
-  const { label, to } = action ?? { label: 'Go to my work', to: getRouteRoot() }
+  const { label, to } = action ?? { label: t('common.goToMyWorkLower'), to: getRouteRoot() }
   return (
     <Result
       status="403"
-      title="Leads only"
-      subTitle={subTitle}
+      title={t('common.leadsOnly')}
+      subTitle={subTitle ?? t('users.leadOnlySubTitle')}
       style={{ paddingTop: 48 }}
       extra={
         <Button type="primary" onClick={() => navigate(to)}>

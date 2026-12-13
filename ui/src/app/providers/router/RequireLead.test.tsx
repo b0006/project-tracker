@@ -3,9 +3,21 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { authReducer, setUser, type User } from '@/entities/User'
 import { RequireLead } from './RequireLead'
+
+vi.mock('@/shared/lib/language', async () => {
+  const { translate } = await import('@/shared/lib/i18n')
+  return {
+    useLanguageContext: () => ({
+      language: 'en' as const,
+      setLanguage: vi.fn(),
+      t: (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
+        translate('en', key, params),
+    }),
+  }
+})
 
 const renderAs = (role: 'lead' | 'member', variant: 'users' | 'report' = 'users') => {
   const store = configureStore({ reducer: { auth: authReducer } })

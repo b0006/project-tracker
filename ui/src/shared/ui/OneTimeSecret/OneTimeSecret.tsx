@@ -1,10 +1,9 @@
 import type { ReactNode } from 'react'
 import { Alert, App, Button, Space, Typography, theme } from 'antd'
 import { CopyOutlined } from '@ant-design/icons'
+import { useLanguageContext } from '@/shared/lib/language'
 
 const { Text } = Typography
-
-const COPY_FAILED = "Couldn't copy. Select the password and copy it by hand."
 
 interface ExtraCopy {
   label: string
@@ -39,19 +38,23 @@ export const OneTimeSecret = ({
   warningBody,
   details,
   extraCopy,
-  copyLabel = 'Copy password',
-  copiedMessage = 'Password copied',
-  copyFailedMessage = COPY_FAILED,
+  copyLabel,
+  copiedMessage,
+  copyFailedMessage,
 }: Props) => {
   const { message } = App.useApp()
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
+  const copyText = copyLabel ?? t('users.copyPassword')
+  const copiedText = copiedMessage ?? t('users.passwordCopied')
+  const copyFailedText = copyFailedMessage ?? t('users.copyPasswordFailed')
 
   const copy = async (text: string, copiedToast: string) => {
     try {
       await navigator.clipboard.writeText(text)
       message.success(copiedToast)
     } catch {
-      message.error(copyFailedMessage)
+      message.error(copyFailedText)
     }
   }
 
@@ -83,8 +86,8 @@ export const OneTimeSecret = ({
         {value}
       </div>
       <Space size={8} wrap style={{ marginTop: 8 }}>
-        <Button icon={<CopyOutlined />} onClick={() => void copy(value, copiedMessage)}>
-          {copyLabel}
+        <Button icon={<CopyOutlined />} onClick={() => void copy(value, copiedText)}>
+          {copyText}
         </Button>
         {extraCopy && (
           <Button

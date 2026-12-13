@@ -3,6 +3,7 @@ import { Button, Result } from 'antd'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { ErrorBoundary } from '@/shared/ui/ErrorBoundary'
 import { getRouteRoot } from '@/shared/const/router'
+import { useLanguageContext } from '@/shared/lib/language'
 
 interface Props {
   children: ReactNode
@@ -22,21 +23,22 @@ const reloadPage = () => window.location.reload()
 export const AppErrorBoundary = ({ children, onReload = reloadPage }: Props) => {
   const location = useLocation()
   const navigate = useNavigate()
+  const { t } = useLanguageContext()
   return (
     <ErrorBoundary
       resetKey={location.key}
       fallback={
         <Result
           status="error"
-          title="Something went wrong on this page."
-          subTitle="Go to My work or reload the page. Your saved work is not affected, but anything you hadn't saved on this page yet may be lost."
+          title={t('common.errorBoundaryTitle')}
+          subTitle={t('common.errorBoundaryBody')}
           style={{ paddingTop: 96 }}
           extra={[
             <Button key="home" type="primary" onClick={() => navigate(getRouteRoot())}>
-              Go to My work
+              {t('common.goToMyWork')}
             </Button>,
             <Button key="reload" onClick={onReload}>
-              Reload page
+              {t('common.reloadPage')}
             </Button>,
           ]}
         />

@@ -2558,6 +2558,27 @@ export const en = {
   'auth.bannerConfirmBody': 'Confirming makes sure sign-in links reach you.',
   'auth.bannerDismiss': 'Dismiss',
 
+  // --- Shared chrome: the recovery screen, the lead-only router guards, the health page ---------
+
+  'common.errorBoundaryTitle': 'Something went wrong on this page.',
+  'common.errorBoundaryBody':
+    "Go to My work or reload the page. Your saved work is not affected, but anything you hadn't saved on this page yet may be lost.",
+  'common.goToMyWork': 'Go to My work',
+  'common.goToMyWorkLower': 'Go to my work',
+  'common.reloadPage': 'Reload page',
+  'common.leadsOnly': 'Leads only',
+  'common.apiHealth': 'API health',
+  'common.apiUnreachable': 'API unreachable',
+
+  // Lead-only route guards (app/providers/router/RequireLead and its AppRouter copy).
+  'users.leadOnlySubTitle':
+    "Only a team lead can manage users. Ask your lead if a teammate's account needs changing.",
+  'report.leadOnlySubTitle':
+    'Only a team lead can see the team report. Your own report is under Report.',
+  'report.goToMyReport': 'Go to my report',
+  'github.leadOnlySubTitle':
+    'Only a team lead can see the GitHub status. Your tickets still follow your branches and PRs.',
+
   // --- API error copy (shared/api/getErrorCode). Keys are `error.<stable code>` and the codes
   // are the contract (L10N-05): reword freely, never rename.
   "error.generic": 'Something went wrong. Try again.',

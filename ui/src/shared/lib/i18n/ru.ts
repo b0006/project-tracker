@@ -2498,6 +2498,26 @@ export const ru: Record<keyof typeof en, string> = {
   'auth.bannerConfirmBody': 'Подтверждение нужно, чтобы ссылки для входа доходили до вас.',
   'auth.bannerDismiss': 'Закрыть',
 
+  // --- Общий интерфейс: экран восстановления, роутерские guard'ы для лидов, страница health ----
+
+  'common.errorBoundaryTitle': 'На этой странице что-то пошло не так.',
+  'common.errorBoundaryBody':
+    'Перейдите в «Моя работа» или перезагрузите страницу. Сохранённая работа не пострадает, но всё несохранённое на этой странице может потеряться.',
+  'common.goToMyWork': 'К моей работе',
+  'common.goToMyWorkLower': 'К моей работе',
+  'common.reloadPage': 'Перезагрузить страницу',
+  'common.leadsOnly': 'Только для лидов',
+  'common.apiHealth': 'Состояние API',
+  'common.apiUnreachable': 'API недоступен',
+
+  'users.leadOnlySubTitle':
+    'Пользователями может управлять только лид. Если нужно изменить аккаунт коллеги — обратитесь к лиду.',
+  'report.leadOnlySubTitle':
+    'Командный отчёт видит только лид. Свой отчёт — в разделе «Отчёт».',
+  'report.goToMyReport': 'К моему отчёту',
+  'github.leadOnlySubTitle':
+    'Статус GitHub видит только лид. Ваши тикеты по-прежнему следят за вашими ветками и PR.',
+
   // --- Копия ошибок API (shared/api/getErrorCode). Коды — контракт (L10N-05):
   // переформулировать можно, переименовывать нельзя.
   "error.generic": 'Что-то пошло не так. Попробуйте ещё раз.',
