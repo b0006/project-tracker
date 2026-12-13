@@ -178,14 +178,14 @@ export const PostTeamReportModal = ({
       if (code === 'report_changed' || code === 'team_chat_changed') {
         // The modal stays open: the new preview (its text, its chat title) replaces this one, and
         // the lead reviews again. A new chat also means the page's Team chat line is out of date.
-        message.warning(errorMessage(code))
+        message.warning(errorMessage(code, language))
         setRefreshing(true)
         onReportChanged()
         if (code === 'team_chat_changed') onTeamChatChanged()
         return
       }
       onClose()
-      message.error(errorMessage(code))
+      message.error(errorMessage(code, language))
       if (code !== undefined && TEAM_CHAT_CODES.has(code)) onTeamChatChanged()
     } finally {
       inFlight.current = false
@@ -215,7 +215,7 @@ export const PostTeamReportModal = ({
         {/* A preview with no parts has nothing to show or post (review round 1 IN-07). */}
         <Text type="secondary">
           {n === 0
-            ? errorMessage('nothing_to_post')
+            ? errorMessage('nothing_to_post', language)
             : t('report.previewNote', { messages: counted(n, language, MESSAGES) })}
         </Text>
         {unknownNote && <Text type="secondary">{unknownNote}</Text>}

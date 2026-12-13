@@ -6,8 +6,9 @@ import {
   usePutMeetingRsvpMutation,
   type MeetingOccurrence,
 } from '@/entities/Meeting'
-import { errorMessage, GENERIC_ERROR, getErrorCode } from '@/shared/api'
+import { errorMessage, getErrorCode, hasErrorCopy } from '@/shared/api'
 import { codePointCount } from '@/shared/lib/codePoints'
+import type { Language } from '@/shared/const/languages'
 import type { TranslationKey } from '@/shared/lib/i18n'
 import { useLanguageContext } from '@/shared/lib/language'
 import { answerView, pastAnswerText, savedToast } from './lib/pastAnswer'
@@ -19,13 +20,12 @@ const REASON_MAX = 300
 
 type Translate = (key: TranslationKey, params?: Record<string, string | number>) => string
 
-/** `errorMessage(code)`, or the RSVP fallback for a network failure or a code with no line. */
-const failureCopy = (error: unknown, t: Translate): string => {
+/** `errorMessage(code, language)`, or the RSVP fallback for a network failure or a code with no line. */
+const failureCopy = (error: unknown, t: Translate, language: Language): string => {
   const code = getErrorCode(error)
-  const text = errorMessage(code)
-  return code === undefined || code === 'network_error' || text === GENERIC_ERROR
+  return code === undefined || code === 'network_error' || !hasErrorCopy(code)
     ? t('meetings.answerSaveFailed')
-    : text
+    : errorMessage(code, language)
 }
 
 type Answer = 'going' | 'maybe' | 'cant'
@@ -168,7 +168,7 @@ export const RsvpControl = ({
       setConfirmed({ over: props, value: next })
       message.success(savedToast(next.answer, language))
     } catch (e) {
-      message.error(failureCopy(e, t))
+      message.error(failureCopy(e, t, language))
     } finally {
       setPending(null)
     }

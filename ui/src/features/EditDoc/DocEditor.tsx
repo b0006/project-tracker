@@ -242,13 +242,13 @@ export const DocEditor = ({ mode, page, initial, onDone, onCancel }: Props) => {
       setErrors({ path: translate(language, 'docs.validatePathTaken') })
       setTakenPath(values.path)
     } else if (code === 'invalid_spec_labels') {
-      setErrors({ specLabels: errorMessage(code) })
+      setErrors({ specLabels: errorMessage(code, language) })
     } else if (code === 'invalid_doc_status') {
-      setErrors({ status: errorMessage(code) })
+      setErrors({ status: errorMessage(code, language) })
     } else if (code === 'invalid_doc_title') {
-      setErrors({ title: errorMessage(code) })
+      setErrors({ title: errorMessage(code, language) })
     } else {
-      message.error(errorMessage(code))
+      message.error(errorMessage(code, language))
     }
   }
 
@@ -376,7 +376,7 @@ export const DocEditor = ({ mode, page, initial, onDone, onCancel }: Props) => {
       setErrors({})
       setProblem(null)
     } catch (error: unknown) {
-      message.error(errorMessage(getErrorCode(error)))
+      message.error(errorMessage(getErrorCode(error), language))
     }
   }
 
@@ -459,7 +459,7 @@ export const DocEditor = ({ mode, page, initial, onDone, onCancel }: Props) => {
           type="error"
           showIcon
           style={{ marginBottom: 16 }}
-          title={errorMessage('doc_read_only')}
+          title={errorMessage('doc_read_only', language)}
         />
       )}
       <Form layout="vertical" component="div" requiredMark={false}>

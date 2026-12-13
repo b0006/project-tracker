@@ -101,7 +101,7 @@ export const BulkActions = ({ tickets, onClear, onDone }: Props) => {
         message.error(assigneesForbidden(language))
         void fetchMe()
       } else {
-        message.error(errorMessage(code))
+        message.error(errorMessage(code, language))
       }
     }
   }

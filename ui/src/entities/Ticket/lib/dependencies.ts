@@ -1,6 +1,6 @@
 import type { Language } from '@/shared/const/languages'
 import { translate } from '@/shared/lib/i18n'
-import { GENERIC_ERROR, errorMessage, getErrorCode, getErrorExtra, getErrorKeys } from '@/shared/api'
+import { errorMessage, getErrorCode, getErrorExtra, getErrorKeys, hasErrorCopy } from '@/shared/api'
 
 /** The server's cap on what one ticket needs (Phase 9; more is 422 `too_many_dependencies`). */
 export const MAX_NEEDS = 30
@@ -48,8 +48,8 @@ export const dependencyErrorParts = (
       ? { line: dependenciesUnknown(language), detail: keys.join(', ') }
       : { line: dependenciesUnknown(language) }
   }
-  const line = errorMessage(code)
-  if (line === GENERIC_ERROR) return { line: dependenciesGeneric(language) }
+  if (!hasErrorCopy(code)) return { line: dependenciesGeneric(language) }
+  const line = errorMessage(code, language)
   if (code === 'dependency_cycle') {
     const { path } = getErrorExtra(error)
     if (isStringList(path)) return { line, detail: path.join(' → ') }

@@ -50,7 +50,7 @@ export const PhaseStatusSelect = ({ phase }: Props) => {
     } catch (error) {
       const code = getErrorCode(error)
       if (code === 'stale_phase') message.warning(t('phase.selectStale'))
-      else message.error(errorMessage(code))
+      else message.error(errorMessage(code, language))
     } finally {
       setSending(null)
     }

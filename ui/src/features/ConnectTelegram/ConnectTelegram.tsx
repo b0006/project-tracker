@@ -27,7 +27,7 @@ import {
   useSetTelegramNotifyMutation,
   type TelegramMe,
 } from '@/entities/Telegram'
-import { errorMessage, GENERIC_ERROR, getErrorCode } from '@/shared/api'
+import { errorMessage, getErrorCode, hasErrorCopy } from '@/shared/api'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
 import { linkDeadline } from '@/shared/lib/linkExpiry'
 import { translate } from '@/shared/lib/i18n'
@@ -240,7 +240,7 @@ export const ConnectTelegram = () => {
     } catch (e: unknown) {
       setFlow({ phase: 'idle' })
       const code = getErrorCode(e)
-      message.error(errorMessage(code))
+      message.error(errorMessage(code, language))
       // The server may have lost its token or bot name: `me` then says Telegram is off.
       if (code === 'telegram_unavailable') void refetch()
     }
@@ -258,8 +258,7 @@ export const ConnectTelegram = () => {
       message.success(enabled ? t('telegram.messagesOn') : t('telegram.messagesOff'))
     } catch (e: unknown) {
       const code = getErrorCode(e)
-      const copy = errorMessage(code)
-      message.error(copy === GENERIC_ERROR ? t('settings.saveFailed') : copy)
+      message.error(hasErrorCopy(code) ? errorMessage(code, language) : t('settings.saveFailed'))
     }
   }
 
@@ -270,7 +269,7 @@ export const ConnectTelegram = () => {
       pendingFocus.current = 'connect'
       message.success(t('telegram.disconnected'))
     } catch (e: unknown) {
-      message.error(errorMessage(getErrorCode(e)))
+      message.error(errorMessage(getErrorCode(e), language))
     }
   }
 

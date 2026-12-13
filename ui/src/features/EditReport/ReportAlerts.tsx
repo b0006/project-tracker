@@ -9,12 +9,13 @@ const { Text } = Typography
 
 /** 422 `unknown_ticket_keys`: the copy, then the keys from the body's `keys` field as code. */
 export const UnknownKeysAlert = ({ error }: { error: unknown }) => {
+  const { language } = useLanguageContext()
   const keys = getErrorKeys(error)
   return (
     <Alert
       type="error"
       showIcon
-      title={errorMessage(getErrorCode(error))}
+      title={errorMessage(getErrorCode(error), language)}
       description={
         keys.length > 0 ? (
           <Flex gap={8} wrap>
@@ -31,9 +32,10 @@ export const UnknownKeysAlert = ({ error }: { error: unknown }) => {
 }
 
 /** 422 `report_too_long`: the counters past the limit are already red. */
-export const ReportTooLongAlert = ({ error }: { error: unknown }) => (
-  <Alert type="error" showIcon title={errorMessage(getErrorCode(error))} />
-)
+export const ReportTooLongAlert = ({ error }: { error: unknown }) => {
+  const { language } = useLanguageContext()
+  return <Alert type="error" showIcon title={errorMessage(getErrorCode(error), language)} />
+}
 
 interface StaleProps {
   onCopy: () => void
@@ -46,12 +48,12 @@ interface StaleProps {
  * paused; Copy my text comes first so the member's words survive the reload.
  */
 export const StaleDraftAlert = ({ onCopy, onReload, reloading }: StaleProps) => {
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   return (
     <Alert
       type="warning"
       showIcon
-      title={errorMessage('stale_draft')}
+      title={errorMessage('stale_draft', language)}
       action={
         <Flex gap={8} wrap>
           <Button size="small" onClick={onCopy}>

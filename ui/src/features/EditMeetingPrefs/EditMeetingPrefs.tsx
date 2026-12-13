@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Alert, App, Button, Flex, Skeleton, Switch, Typography, theme } from 'antd'
 import { useGetMeetingPrefsQuery, usePutMeetingPrefsMutation } from '@/entities/Meeting'
-import { errorMessage, GENERIC_ERROR, getErrorCode, type MeetingPrefs } from '@/shared/api'
+import { errorMessage, getErrorCode, hasErrorCopy, type MeetingPrefs } from '@/shared/api'
 import type { TranslationKey } from '@/shared/lib/i18n'
 import { useLanguageContext } from '@/shared/lib/language'
 
@@ -34,7 +34,7 @@ const bypassHelper = (remind15m: boolean, quietHours: string | null, t: (key: Tr
 export const EditMeetingPrefs = () => {
   const { message } = App.useApp()
   const { token } = theme.useToken()
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   // UI-SPEC "Settings → Meetings": the label and the on / off toast of each switch.
   const LABEL: Record<PrefKey, string> = {
     remind_24h: t('meetings.remind24h'),
@@ -110,8 +110,8 @@ export const EditMeetingPrefs = () => {
       message.success(`${SAVED[key]} ${value ? t('meetings.on') : t('meetings.off')}`)
     } catch (e: unknown) {
       if (!current()) return
-      const copy = errorMessage(getErrorCode(e))
-      message.error(copy === GENERIC_ERROR ? t('settings.saveFailed') : copy)
+      const code = getErrorCode(e)
+      message.error(hasErrorCopy(code) ? errorMessage(code, language) : t('settings.saveFailed'))
     } finally {
       if (current()) setSaving((s) => ({ ...s, [key]: false }))
     }

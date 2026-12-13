@@ -40,7 +40,7 @@ const sameLogin = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
  */
 const useMapAccount = (account: UnmappedAccountRow, onBusyChange?: (busy: boolean) => void) => {
   const { message, modal } = App.useApp()
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const [mapAccount] = useMapUnmappedAccountMutation()
   const inFlight = useRef(false)
   const [pendingId, setPendingId] = useState<number | null>(null)
@@ -59,7 +59,7 @@ const useMapAccount = (account: UnmappedAccountRow, onBusyChange?: (busy: boolea
         t('github.mappedToast', { login: account.login, name: target.name }),
       )
     } catch (e) {
-      message.error(errorMessage(getErrorCode(e)))
+      message.error(errorMessage(getErrorCode(e), language))
     } finally {
       inFlight.current = false
       setPendingId(null)
@@ -171,7 +171,7 @@ export const MapToSelect = ({ account, disabled = false, onBusyChange, block }: 
  */
 export const DismissAccountButton = ({ account, disabled = false, onBusyChange }: RowProps) => {
   const { message } = App.useApp()
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const size = useRowControlSize()
   const [dismissAccount, { isLoading }] = useDismissUnmappedAccountMutation()
   const inFlight = useRef(false)
@@ -186,7 +186,7 @@ export const DismissAccountButton = ({ account, disabled = false, onBusyChange }
         t('github.dismissedToast', { login: account.login }),
       )
     } catch (e) {
-      message.error(errorMessage(getErrorCode(e)))
+      message.error(errorMessage(getErrorCode(e), language))
     } finally {
       inFlight.current = false
       onBusyChange?.(false)

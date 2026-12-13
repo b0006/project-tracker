@@ -37,7 +37,7 @@ const isNotFound = (error: unknown) =>
 // request, so a malformed one never reaches the server. Once the ticket loads, the URL is
 // replaced with its canonical key, which can only be the server's `UL-{id}` for that ticket.
 export const TicketPage = () => {
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const { ref = '' } = useParams<{ ref: string }>()
   const navigate = useNavigate()
   const id = parseTicketRef(ref)
@@ -76,7 +76,7 @@ export const TicketPage = () => {
   if (!data) {
     const description = !error || isNotFound(error)
       ? t('ticket.notExist', { key: formatTicketKey(id) })
-      : errorMessage(getErrorCode(error))
+      : errorMessage(getErrorCode(error), language)
     return <Empty description={description} />
   }
 

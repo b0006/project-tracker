@@ -369,7 +369,7 @@ export const KanbanBoard = ({ tickets }: Props) => {
             : moved
       toastWithWipWarnings(message, line, warnings)
     } catch (e) {
-      message.error(errorMessage(getErrorCode(e)))
+      message.error(errorMessage(getErrorCode(e), language))
     }
   }
 
@@ -378,7 +378,7 @@ export const KanbanBoard = ({ tickets }: Props) => {
       const res = await patchTicket({ id, patch: { priority } }).unwrap()
       message.success(`${res.key || formatTicketKey(id)} → ${priority}`)
     } catch (e) {
-      message.error(errorMessage(getErrorCode(e)))
+      message.error(errorMessage(getErrorCode(e), language))
     }
   }
 

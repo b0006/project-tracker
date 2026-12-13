@@ -30,7 +30,7 @@ interface Props {
  */
 export const VersionBanner = ({ page, version }: Props) => {
   const { message, modal } = App.useApp()
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const navigate = useNavigate()
   const dispatch = useAppDispatch()
   const [savePage] = useSaveDocPageMutation()
@@ -74,10 +74,10 @@ export const VersionBanner = ({ page, version }: Props) => {
     } catch (error: unknown) {
       const code = getErrorCode(error)
       if (code === 'stale_doc') {
-        message.warning(errorMessage('stale_doc'))
+        message.warning(errorMessage('stale_doc', language))
         dispatch(refreshDocPage(page))
       } else {
-        message.error(errorMessage(code))
+        message.error(errorMessage(code, language))
       }
     }
   }

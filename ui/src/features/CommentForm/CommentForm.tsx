@@ -14,7 +14,7 @@ interface Props {
 export const CommentForm = ({ ticketId }: Props) => {
   const { message } = App.useApp()
   const { token } = theme.useToken()
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const helperId = useId()
   const [add, { isLoading }] = useAddCommentMutation()
   const [body, setBody] = useState('')
@@ -28,7 +28,7 @@ export const CommentForm = ({ ticketId }: Props) => {
     } catch (e: unknown) {
       // Mapped copy only; the server's raw `detail` is never shown (UI-SPEC error map, T-01-31).
       const code = getErrorCode(e)
-      message.error(code ? errorMessage(code) : t('comment.addFailed'))
+      message.error(code ? errorMessage(code, language) : t('comment.addFailed'))
     }
   }
 

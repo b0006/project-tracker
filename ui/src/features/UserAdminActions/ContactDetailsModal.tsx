@@ -32,7 +32,7 @@ interface Props {
  * window is open (D-03, D-10), and the server mails a confirmation link, as from Settings. Esc and the mask close it unless the request is in flight.
  */
 export const ContactDetailsModal = ({ user, isSelf, open, onClose }: Props) => {
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const sessionEnded = t('profile.sessionEnded')
   const { message } = App.useApp()
   const [form] = Form.useForm<ContactValues>()
@@ -81,9 +81,9 @@ export const ContactDetailsModal = ({ user, isSelf, open, onClose }: Props) => {
         // No password field yet: the server's window closed first, so the field appears.
         setWindowEnded(true)
       } else if (field && (field !== 'current_password' || needsPassword)) {
-        form.setFields([{ name: field, errors: [errorMessage(code)] }])
+        form.setFields([{ name: field, errors: [errorMessage(code, language)] }])
       } else {
-        message.error(errorMessage(code))
+        message.error(errorMessage(code, language))
       }
     } finally {
       submitting.current = false

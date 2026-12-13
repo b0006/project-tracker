@@ -8,6 +8,7 @@ export {
   getErrorExtra,
   getErrorKeys,
   errorMessage,
+  hasErrorCopy,
   GENERIC_ERROR,
 } from './getErrorCode'
 export {

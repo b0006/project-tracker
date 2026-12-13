@@ -46,7 +46,7 @@ export const CreateMissingDraftsButton = ({ cycle, disabled = false }: Props) =>
           : t('report.draftsCreated', { people: counted(created, language, PEOPLE) }),
       )
     } catch (e: unknown) {
-      message.error(errorMessage(getErrorCode(e)))
+      message.error(errorMessage(getErrorCode(e), language))
     } finally {
       inFlight.current = false
       setLoading(false)

@@ -10,201 +10,193 @@
  * (`username` → `username_invalid`, `email` → `email_invalid`, …; see VALIDATION_FIELD_CODE). A
  * password field's 422 is `password_too_long` for an over-long value and `password_too_short`
  * otherwise; /login shows either as `invalid_credentials`.
+ *
+ * The codes are machine-facing and stay English everywhere (L10N-05); only errorMessage()'s
+ * human copy moves with the UI language, through the `error.<code>` keys.
  */
 
+import type { Language } from '@/shared/const/languages'
+import { translate, type TranslationKey } from '@/shared/lib/i18n'
+
+/** The English generic line — the `error.generic` copy under `en`. Exported for tests. */
 export const GENERIC_ERROR = 'Something went wrong. Try again.'
 
-const ERROR_COPY: Record<string, string> = {
-  username_taken: 'Username already taken, regardless of letter case. Choose a different one.',
-  username_invalid: 'Use 2–32 letters, numbers, dots, dashes or underscores.',
-  last_lead: 'The team needs at least one lead. Make someone else a lead first.',
-  invalid_current_password: 'That password is incorrect.',
-  password_too_short: 'Use at least 10 characters.',
+/**
+ * Stable API code → `error.<code>` dictionary key (L10N-05). The codes are the contract:
+ * they stay English identifiers in the API, MCP and here; only the human copy moves with
+ * the UI language, so this map never changes when copy is reworded.
+ */
+const ERROR_KEYS: Record<string, TranslationKey> = {
+  username_taken: 'error.username_taken',
+  username_invalid: 'error.username_invalid',
+  last_lead: 'error.last_lead',
+  invalid_current_password: 'error.invalid_current_password',
+  password_too_short: 'error.password_too_short',
   // A client-side code: the schema's 200-character cap on a password field (see getErrorCode).
-  password_too_long: 'Use at most 200 characters.',
-  password_matches_username: "Your password can't be the same as your username.",
-  password_reused: 'Choose a password different from your current one.',
-  cannot_deactivate_self: "You can't deactivate your own account.",
-  cannot_reset_self: 'Change your own password in Settings.',
-  forbidden: 'Only a lead can do that.',
+  password_too_long: 'error.password_too_long',
+  password_matches_username: 'error.password_matches_username',
+  password_reused: 'error.password_reused',
+  cannot_deactivate_self: 'error.cannot_deactivate_self',
+  cannot_reset_self: 'error.cannot_reset_self',
+  forbidden: 'error.forbidden',
   // The identifier can be a username or an email (D-05).
-  invalid_credentials: 'Invalid username, email or password.',
-  account_deactivated: 'Your account is deactivated.',
-  session_revoked: "You've been logged out.",
+  invalid_credentials: 'error.invalid_credentials',
+  account_deactivated: 'error.account_deactivated',
+  session_revoked: 'error.session_revoked',
   // Every rate-limited step: password sign-in, email links, codes, registration (D-12, A11).
-  rate_limited: 'Too many attempts. Wait a few minutes and try again.',
-  network_error: "Couldn't reach the server. Check your connection and try again.",
-  invalid_ticket_key: 'Use a ticket key like UL-42, or just the number.',
-  not_found: "We couldn't find that. It may have been deleted.",
-  already_taken: 'Someone else already took this ticket. Pick another one.',
-  ticket_closed: 'This ticket is already closed.',
-  invalid_cycle_key: 'Cycle keys look like 2026-W46.',
-  cycle_read_only: "Past cycles can't be changed.",
-  cycle_not_active: 'Only the active cycle can be closed.',
-  invalid_plan:
-    "That plan can't be applied. A ticket can't be both added and removed, and each list takes at most 200 tickets.",
-  invalid_labels: 'A ticket can have at most 20 labels, each up to 50 characters long.',
+  rate_limited: 'error.rate_limited',
+  network_error: 'error.network_error',
+  invalid_ticket_key: 'error.invalid_ticket_key',
+  not_found: 'error.not_found',
+  already_taken: 'error.already_taken',
+  ticket_closed: 'error.ticket_closed',
+  invalid_cycle_key: 'error.invalid_cycle_key',
+  cycle_read_only: 'error.cycle_read_only',
+  cycle_not_active: 'error.cycle_not_active',
+  invalid_plan: 'error.invalid_plan',
+  invalid_labels: 'error.invalid_labels',
   // Friday report (D-09). The unknown keys themselves come from the body's `keys` field
   // (getErrorKeys), never interpolated into this copy.
-  unknown_ticket_keys:
-    "Some ticket keys in your report don't exist. Fix or remove them, then submit again.",
-  problems_required: 'Write a few words about what got in the way. If nothing did, write «Нет».',
-  report_too_long:
-    'Your report is too long. Each section can have up to 4,000 characters and the whole report up to 10,000.',
-  stale_draft:
-    'This draft changed somewhere else, for example in another tab or your AI client. Reload it to get the latest version.',
+  unknown_ticket_keys: 'error.unknown_ticket_keys',
+  problems_required: 'error.problems_required',
+  report_too_long: 'error.report_too_long',
+  stale_draft: 'error.stale_draft',
   // GitHub (Phase 4): a resync or a manual link that reached GitHub and failed. The server's
   // detail never reaches the UI; nothing was changed in all three cases.
-  github_unavailable: "GitHub didn't answer. Nothing was changed; try again in a minute.",
-  github_token_rejected:
-    "GitHub refused the server's token. Check the token on the server, or resync without it.",
-  github_rate_limited: 'GitHub is rate-limiting the tracker. Try again in a few minutes.',
-  invalid_pr_url: "Give a pull request URL from the team's GitHub org.",
-  pr_not_found:
-    "GitHub has no such pull request, or the server's token can't see that repository. Check the PR number.",
+  github_unavailable: 'error.github_unavailable',
+  github_token_rejected: 'error.github_token_rejected',
+  github_rate_limited: 'error.github_rate_limited',
+  invalid_pr_url: 'error.invalid_pr_url',
+  pr_not_found: 'error.pr_not_found',
   // GitHub handles on the Users page (D-19). The two github_login_* codes show as field errors.
-  github_login_invalid:
-    'GitHub handles use letters, numbers and single dashes, up to 39 characters.',
-  github_login_taken: 'Another account already has this GitHub handle.',
-  unmapped_account_not_found: 'That account was already mapped or dismissed.',
-  system_user: "The GitHub account is built in and can't be changed.",
+  github_login_invalid: 'error.github_login_invalid',
+  github_login_taken: 'error.github_login_taken',
+  unmapped_account_not_found: 'error.unmapped_account_not_found',
+  system_user: 'error.system_user',
   // The lead's DB schema Resync on /github (Phase 11, D-16) while DB_SCHEMA_REPO is empty.
-  db_schema_off: 'The DB schema page is off on this server (DB_SCHEMA_REPO is empty).',
+  db_schema_off: 'error.db_schema_off',
   // Sign-in links, registration and contact details (Phase 5.1). `invalid_link` is one line for
   // every cause (unknown, used, expired, wrong code), so it never tells which (D-07).
-  invalid_link: 'This sign-in link or code is invalid or has expired. Ask for a new one.',
-  not_org_member:
-    'This GitHub account is not in the ulbi-project-group-12 organization. Ask your team lead to add you, then try again.',
-  registration_unavailable:
-    'Registration is temporarily unavailable. Try again later or ask your team lead.',
-  github_account_taken:
-    'This GitHub account already has a tracker account. Sign in instead, or ask your team lead.',
-  email_taken: 'Another account already uses this email.',
-  email_invalid: 'Enter a valid email address, like ivan@example.com.',
-  telegram_taken: 'Another account already uses this Telegram username.',
-  telegram_invalid: 'Telegram usernames use 5–32 letters, numbers or underscores.',
-  email_already_verified: 'Your email is already confirmed.',
+  invalid_link: 'error.invalid_link',
+  not_org_member: 'error.not_org_member',
+  registration_unavailable: 'error.registration_unavailable',
+  github_account_taken: 'error.github_account_taken',
+  email_taken: 'error.email_taken',
+  email_invalid: 'error.email_invalid',
+  telegram_taken: 'error.telegram_taken',
+  telegram_invalid: 'error.telegram_invalid',
+  email_already_verified: 'error.email_already_verified',
   // The confirmation resend for an account with no email (05.1-08); the UI hides the action then.
-  email_missing: 'Add an email in Settings first.',
+  email_missing: 'error.email_missing',
   // Docs (Phase 5, UI-SPEC U35). The editor puts the path, label, status and title codes on
   // their fields; the others are toasts or alerts.
-  doc_read_only: 'This page is read-only here: it is maintained in a repository.',
-  stale_doc: 'Someone else saved this page. Reload to see their version.',
-  invalid_doc_path:
-    'Use lowercase letters, numbers and dashes, up to 4 parts separated by /. conventions/, tracker/, guides/ and generated/ are kept for the repo and generated docs.',
-  doc_path_taken: 'A page already has this path. Open it, or pick another path.',
-  invalid_doc_status:
-    'ADRs need a status: proposed, accepted or superseded. A superseded ADR needs the ADR that replaces it.',
-  invalid_spec_labels: 'Spec labels look like spec:login, up to 10 of them.',
-  doc_too_long: 'This page is too long. Split it into smaller pages.',
-  invalid_doc_title: 'Give the page a title, under 200 characters.',
-  invalid_doc_visibility: 'Pick who can see the page: everyone or leads only.',
-  invalid_change_note: 'Keep the change note under 200 characters.',
+  doc_read_only: 'error.doc_read_only',
+  stale_doc: 'error.stale_doc',
+  invalid_doc_path: 'error.invalid_doc_path',
+  doc_path_taken: 'error.doc_path_taken',
+  invalid_doc_status: 'error.invalid_doc_status',
+  invalid_spec_labels: 'error.invalid_spec_labels',
+  doc_too_long: 'error.doc_too_long',
+  invalid_doc_title: 'error.invalid_doc_title',
+  invalid_doc_visibility: 'error.invalid_doc_visibility',
+  invalid_change_note: 'error.invalid_change_note',
   // Doc comments (05-11): an empty or over-long body (the server's 1..100,000 after trimming).
-  invalid_comment: 'A comment needs some text, up to 100,000 characters.',
+  invalid_comment: 'error.invalid_comment',
   // Telegram (Phase 6, D-25). One line per code; the surfaces add no detail of their own.
   // No bot token, or the bot name is not cached yet: linking and posting wait (503, D-26).
-  telegram_unavailable: "Telegram isn't available on this server right now. Try again later.",
+  telegram_unavailable: 'error.telegram_unavailable',
   // Posting the team report before the lead bound the team chat (or after it broke).
-  team_chat_not_bound: 'Connect the team chat first.',
+  team_chat_not_bound: 'error.team_chat_not_bound',
   // The identical team report text was already posted for this week (D-24).
-  already_posted: 'This exact report is already in the team chat.',
+  already_posted: 'error.already_posted',
   // Posting a team report nobody has submitted to yet.
-  nothing_to_post: "Nobody has submitted a report for this week yet, so there's nothing to post.",
+  nothing_to_post: 'error.nothing_to_post',
   // Posting while the bound team chat is broken (the bot was removed or lost access; review
   // round 1 HI-02).
-  team_chat_broken: "The bot can't post to the team chat anymore. Connect the team chat again first.",
+  team_chat_broken: 'error.team_chat_broken',
   // The confirm's text no longer matches the preview's `text_sha256` (review round 1 WR-03).
-  report_changed: 'The report changed since the preview. Review it again.',
+  report_changed: 'error.report_changed',
   // A confirm without the preview's `text_sha256` (an old client, or a script that skipped the
   // preview).
-  text_sha256_required: 'Preview the report first, then post it.',
+  text_sha256_required: 'error.text_sha256_required',
   // The team chat was connected again (maybe to another chat) since the preview: the confirm's
   // `binding_gen` is not the current one (review round 2 WR-01).
-  team_chat_changed: 'The team chat changed since the preview. Review it again.',
+  team_chat_changed: 'error.team_chat_changed',
   // A confirm without the preview's `binding_gen` (an old client, or a script that skipped the
   // preview).
-  binding_gen_required: 'Preview the report first, then post it.',
+  binding_gen_required: 'error.binding_gen_required',
   // Roadmap (Phase 5.2, UI-SPEC "Error code → copy map additions"). Details the body adds
   // (`path`, `nums`, `count`, `errors`, `revision`) come from getErrorExtra and render beside the
   // line as React text, never interpolated into it (U27).
-  invalid_phase_num:
-    'Phase numbers are digits separated by dots, like 5, 5.2 or 999.4, with no leading zeros.',
-  invalid_phase_title:
-    'Write the title as a theme, a dash and the scope, like Files — upload, previews, limits. Backlog items (999.x) can use any title.',
-  phase_num_taken: 'Another phase already has this number. Pick another one.',
-  phase_cycle: 'That makes phases wait on each other in a loop. Remove one of the dependencies.',
-  unknown_phases: "Some phases in Depends on don't exist anymore. Remove them and save again.",
-  phase_has_tickets:
-    'This phase still has tickets. Move them or set their Phase to None, then delete it.',
-  stale_phase: 'Someone else changed this phase. Reload it to see their version.',
+  invalid_phase_num: 'error.invalid_phase_num',
+  invalid_phase_title: 'error.invalid_phase_title',
+  phase_num_taken: 'error.phase_num_taken',
+  phase_cycle: 'error.phase_cycle',
+  unknown_phases: 'error.unknown_phases',
+  phase_has_tickets: 'error.phase_has_tickets',
+  stale_phase: 'error.stale_phase',
   // A phase field over its limit or not allowed; `field` names it (the editor marks that field).
-  invalid_phase: "One of the phase's fields is too long or not allowed. Check it and save again.",
+  invalid_phase: 'error.invalid_phase',
   // An edit sent without the revision it was loaded at (PATCH /phases, MCP save_doc).
-  revision_required: 'Reload the page and save again.',
-  invalid_roadmap_file:
-    "This file doesn't match the roadmap format. Fix the problems listed and try again.",
+  revision_required: 'error.revision_required',
+  invalid_roadmap_file: 'error.invalid_roadmap_file',
   // ТЗ (Phase 5.3, UI-SPEC "Error code → copy map additions"). Details the body adds (`codes`,
   // `errors`) come from getErrorExtra and render beside the line as React text, never
   // interpolated into it.
-  invalid_tz_code: 'ТЗ codes look like TZ-CHAT-03.',
-  unknown_tz_items: "Some of these ТЗ items aren't in the tracker. Reload the page and try again.",
-  invalid_tz_refs: 'A ticket can link up to 30 ТЗ items.',
-  invalid_tz_file: "This file doesn't match the ТЗ format. Fix the problems listed and try again.",
+  invalid_tz_code: 'error.invalid_tz_code',
+  unknown_tz_items: 'error.unknown_tz_items',
+  invalid_tz_refs: 'error.invalid_tz_refs',
+  invalid_tz_file: 'error.invalid_tz_file',
   // The shared PayloadTooLargeError, not a roadmap code: the 2 MB roadmap line lives in
   // features/ImportRoadmap, which branches on this code itself.
-  payload_too_large: 'This file is too large to upload.',
+  payload_too_large: 'error.payload_too_large',
   // The server's generic 422 for a request body or parameter it can't read.
-  invalid_input: "Some of the values sent aren't valid. Check them and try again.",
+  invalid_input: 'error.invalid_input',
   // Runtime WIP limits (Phase 5.4, UI-SPEC "Error code → copy map additions"). `extra.field` and
   // `extra.user_id` only pick where a line shows (the field, the override row); the field shows
   // its range from the client's constants, never the server's `min` / `max` as text.
-  stale_settings: 'Someone changed the limits. Reload to see the latest.',
-  invalid_wip_limit: 'WIP limits are whole numbers within the allowed range.',
-  invalid_wip_override: "That person can't get a personal limit. Pick an active teammate.",
+  stale_settings: 'error.stale_settings',
+  invalid_wip_limit: 'error.invalid_wip_limit',
+  invalid_wip_override: 'error.invalid_wip_override',
   // Async daily (Phase 5.4, UI-SPEC "Error code → copy map additions"). `extra.field` picks the
   // field `daily_too_long` shows under; `unknown_ticket_keys` keeps the report's line above and
   // the daily form shows its own local line (U33).
-  stale_daily:
-    'Your daily changed somewhere else, for example in another tab or your AI client. Reload it to see the latest version.',
-  daily_empty: 'Write at least one of Progress, Blocker or Help.',
-  daily_too_long: 'Each section of a daily can have up to 2,000 characters.',
-  invalid_day: 'Pick a day up to today, like 2026-11-10.',
+  stale_daily: 'error.stale_daily',
+  daily_empty: 'error.daily_empty',
+  daily_too_long: 'error.daily_too_long',
+  invalid_day: 'error.invalid_day',
   // Time zones (Phase 7, D-35). Shown under the zone field of the form that sent it.
-  invalid_timezone: 'Pick a time zone from the list.',
+  invalid_timezone: 'error.invalid_timezone',
   // Phase 7: meetings (D-35, U52; UI-SPEC "Error code → copy map additions"). One static line per
   // code; the meeting form shows the field codes under their fields (Contract 6), the rest toast.
   // `revision_required` and `not_found` keep their lines above.
   // The fallback for both causes; the form words `extra.reason` (length | characters) itself.
-  invalid_meeting_title: 'Give the meeting a title of up to 120 characters, on one line, with no hidden characters.',
-  invalid_meeting_kind: 'Pick a meeting type from the list.',
-  invalid_meeting_duration: 'Use a length from 5 minutes to 8 hours.',
-  invalid_recurrence:
-    'Pick Once, Weekly or Every 2 weeks, with an end date on or after the first meeting.',
-  invalid_attendees: "Some of the people picked can't be invited. Pick 1 to 50 active teammates.",
-  invalid_call_url: 'Use a call link that starts with https://, up to 500 characters.',
-  meeting_too_long: 'The agenda can have up to 10,000 characters.',
-  unknown_doc: "That Docs page doesn't exist, or you can't see it. Pick another one.",
-  invalid_range: "Couldn't show meetings for those dates. Go back to this week and try again.",
-  unknown_occurrence: "That meeting doesn't happen on that date. Reload to see the current schedule.",
-  invalid_occurrence_move:
-    'Another occurrence of this meeting already starts then. Pick a different time.',
-  invalid_rsvp: "Pick Going, Maybe or Can't. A reason can have up to 300 characters.",
-  stale_meeting: 'Someone else changed this meeting. Reload it to see their version.',
-  meeting_cancelled: "This meeting is cancelled, so it can't be changed.",
+  invalid_meeting_title: 'error.invalid_meeting_title',
+  invalid_meeting_kind: 'error.invalid_meeting_kind',
+  invalid_meeting_duration: 'error.invalid_meeting_duration',
+  invalid_recurrence: 'error.invalid_recurrence',
+  invalid_attendees: 'error.invalid_attendees',
+  invalid_call_url: 'error.invalid_call_url',
+  meeting_too_long: 'error.meeting_too_long',
+  unknown_doc: 'error.unknown_doc',
+  invalid_range: 'error.invalid_range',
+  unknown_occurrence: 'error.unknown_occurrence',
+  invalid_occurrence_move: 'error.invalid_occurrence_move',
+  invalid_rsvp: 'error.invalid_rsvp',
+  stale_meeting: 'error.stale_meeting',
+  meeting_cancelled: 'error.meeting_cancelled',
   // One line for a started call, an ended one and a Restore past its original start: the server
   // does not tell them apart (R1 IN-04).
-  occurrence_past: "This meeting has started or its time has passed, so it can't be changed.",
-  not_an_attendee: "You're not invited to this meeting, so you can't answer for it.",
-  notes_template_missing:
-    'The notes template (the Docs page meetings/template) is missing. Create it in Docs, then try again.',
+  occurrence_past: 'error.occurrence_past',
+  not_an_attendee: 'error.not_an_attendee',
+  notes_template_missing: 'error.notes_template_missing',
   // Phase 9: ticket dependencies (UI-SPEC "Error code → copy"). `dependency_cycle`'s `extra.path`
   // renders beside its line as React text (UL-12 → UL-9 → UL-12), never interpolated into it.
   // The Dependencies card overrides `forbidden` and `unknown_ticket_keys` with its own lines
   // (entities/Ticket `dependencyErrorParts`); their global lines above stay as they are.
-  dependency_self: "A ticket can't need itself.",
-  dependency_cycle: 'That would make tickets wait on each other in a loop:',
-  too_many_dependencies: 'A ticket can need up to 30 other tickets.',
+  dependency_self: 'error.dependency_self',
+  dependency_cycle: 'error.dependency_cycle',
+  too_many_dependencies: 'error.too_many_dependencies',
 }
 
 // Field name in a 422 `loc` → the domain code the service would have returned for it.
@@ -250,9 +242,22 @@ export const getErrorCode = (error: unknown): string | undefined => {
   return undefined
 }
 
-/** The UI-SPEC copy for a code; GENERIC_ERROR for a missing or unknown one. */
-export const errorMessage = (code: string | undefined): string =>
-  code !== undefined && Object.hasOwn(ERROR_COPY, code) ? ERROR_COPY[code] : GENERIC_ERROR
+/**
+ * The UI-SPEC copy for a code in `language`; the generic line for a missing or unknown one.
+ * The `en` copy is byte-identical to the old map (L10N-05: codes English, copy translated).
+ */
+export const errorMessage = (code: string | undefined, language: Language = 'en'): string =>
+  code !== undefined && Object.hasOwn(ERROR_KEYS, code)
+    ? translate(language, ERROR_KEYS[code])
+    : translate(language, 'error.generic')
+
+/**
+ * True when a code has a line of its own, i.e. errorMessage(code, language) is not the generic
+ * one. Callers use it to branch to a contextual fallback in any language (text comparison
+ * against GENERIC_ERROR only worked while the UI was English-only).
+ */
+export const hasErrorCopy = (code: string | undefined): boolean =>
+  code !== undefined && Object.hasOwn(ERROR_KEYS, code)
 
 /**
  * The ticket keys a 422 `unknown_ticket_keys` body lists in its additive `keys` field (ADR 0015),

@@ -32,7 +32,7 @@ const isInvalidRequest = (error: unknown) => {
  * - only a network error or a server error gets **Reload tickets**.
  */
 export const TicketLoadAlert = ({ error, onShowAll, onClearAll, onReload, stale = false }: Props) => {
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const code = getErrorCode(error)
   if (code === 'invalid_cycle_key') {
     return (
@@ -40,7 +40,7 @@ export const TicketLoadAlert = ({ error, onShowAll, onClearAll, onReload, stale 
         type="warning"
         showIcon
         title={t('list.alert.invalidCycle')}
-        description={errorMessage(code)}
+        description={errorMessage(code, language)}
         action={<Button onClick={onShowAll}>{t('list.alert.showAll')}</Button>}
         style={{ marginBottom: 16 }}
       />

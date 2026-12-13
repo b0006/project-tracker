@@ -49,9 +49,9 @@ export const TakeButton = ({ ticket, size = 'middle', block, onConflict, ariaLab
       const code = getErrorCode(e)
       if (code === 'already_taken') {
         await onConflict?.()
-        message.warning(errorMessage(code))
+        message.warning(errorMessage(code, language))
       } else {
-        message.error(errorMessage(code))
+        message.error(errorMessage(code, language))
       }
     } finally {
       inFlight.current = false

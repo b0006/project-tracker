@@ -4,7 +4,7 @@ import { CloseOutlined, FileDoneOutlined } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
 import { usePatchTicketMutation, type Ticket, type TicketTzItem } from '@/entities/Ticket'
 import { TzCode, TzStatusTag, useListTzItemsQuery } from '@/entities/TzItem'
-import { GENERIC_ERROR, errorMessage, getErrorCode, getErrorExtra } from '@/shared/api'
+import { errorMessage, getErrorCode, getErrorExtra, hasErrorCopy } from '@/shared/api'
 import { getRouteTz } from '@/shared/const/router'
 import type { Language } from '@/shared/const/languages'
 import { translate } from '@/shared/lib/i18n'
@@ -27,8 +27,8 @@ const isStringList = (v: unknown): v is string[] =>
  */
 const patchErrorContent = (error: unknown, language: Language): ReactNode => {
   const code = getErrorCode(error)
-  const line = errorMessage(code)
-  if (line === GENERIC_ERROR) return translate(language, 'ticket.updateFailed')
+  if (!hasErrorCopy(code)) return translate(language, 'ticket.updateFailed')
+  const line = errorMessage(code, language)
   const { codes } = getErrorExtra(error)
   if (code === 'unknown_tz_items' && isStringList(codes) && codes.length > 0) {
     return (

@@ -87,7 +87,7 @@ export const CloseCycleButton = ({ cycle }: Props) => {
       message.success(successText(cycle.key, result))
       navigate(getRouteCycles(), { replace: true })
     } catch (e: unknown) {
-      message.error(errorMessage(getErrorCode(e)))
+      message.error(errorMessage(getErrorCode(e), language))
     }
   }
 
@@ -102,7 +102,7 @@ export const CloseCycleButton = ({ cycle }: Props) => {
         closeCycleRequest: { confirm: false },
       }).unwrap()
     } catch (e: unknown) {
-      message.error(errorMessage(getErrorCode(e)))
+      message.error(errorMessage(getErrorCode(e), language))
       return
     } finally {
       inFlight.current = false

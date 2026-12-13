@@ -27,7 +27,7 @@ import {
 } from '@/entities/Ticket'
 import { selectCanAssignOthers, selectUser, useLazyMeQuery } from '@/entities/User'
 import { toastWithWipWarnings, wipWarningLines } from '@/entities/Wip'
-import { GENERIC_ERROR, errorMessage, getErrorCode, rtkApi } from '@/shared/api'
+import { errorMessage, getErrorCode, hasErrorCopy, rtkApi } from '@/shared/api'
 import { getRoutePhase } from '@/shared/const/router'
 import type { Language } from '@/shared/const/languages'
 import { translate } from '@/shared/lib/i18n'
@@ -291,13 +291,12 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
       if (code === 'unknown_phases') {
         // The phase was deleted meanwhile. The code's own line names Depends on, which is wrong
         // here; the ticket gets the not-found line and fresh options instead.
-        message.error(errorMessage('not_found'))
+        message.error(errorMessage('not_found', language))
         void refetchPhases()
         return false
       }
       // A code with its own copy (for example `invalid_labels`, WR-R2-01) says what to change.
-      const copy = errorMessage(code)
-      message.error(copy === GENERIC_ERROR ? t('ticket.updateFailed') : copy)
+      message.error(hasErrorCopy(code) ? errorMessage(code, language) : t('ticket.updateFailed'))
       return false
     }
   }

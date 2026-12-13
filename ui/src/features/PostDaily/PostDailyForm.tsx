@@ -292,7 +292,7 @@ const DailyFields = ({ daily, reload: reloadDaily, hidden }: FieldsProps) => {
         setProblem({ code: 'stale_daily', newDay: code === 'stale_daily' && isNewDay(e) })
       } else {
         // Network and the rest: the shared line as a toast, the text kept.
-        message.error(errorMessage(code))
+        message.error(errorMessage(code, language))
       }
     } finally {
       inFlight.current = false
@@ -317,7 +317,7 @@ const DailyFields = ({ daily, reload: reloadDaily, hidden }: FieldsProps) => {
       setSeen(fresh)
       adopt(fresh)
     } catch (e) {
-      message.error(errorMessage(getErrorCode(e)))
+      message.error(errorMessage(getErrorCode(e), language))
     } finally {
       setReloading(false)
     }
@@ -328,7 +328,7 @@ const DailyFields = ({ daily, reload: reloadDaily, hidden }: FieldsProps) => {
   const lineField = problem?.code === 'daily_too_long' ? problem.field : null
   const formLine =
     problem?.code === 'daily_empty' || (problem?.code === 'daily_too_long' && lineField === null)
-      ? errorMessage(problem.code)
+      ? errorMessage(problem.code, language)
       : null
 
   return (
@@ -386,7 +386,7 @@ const DailyFields = ({ daily, reload: reloadDaily, hidden }: FieldsProps) => {
                 id={errorId}
                 style={{ fontSize: token.fontSizeSM }}
               >
-                {errorMessage('daily_too_long')}
+                {errorMessage('daily_too_long', language)}
               </Text>
             )}
           </Flex>
@@ -396,7 +396,7 @@ const DailyFields = ({ daily, reload: reloadDaily, hidden }: FieldsProps) => {
         <Alert
           type="warning"
           showIcon
-          title={problem.newDay ? t('daily.newDayTitle') : errorMessage('stale_daily')}
+          title={problem.newDay ? t('daily.newDayTitle') : errorMessage('stale_daily', language)}
           description={problem.newDay ? t('daily.newDayLine') : undefined}
           action={
             <Flex gap={8} wrap>

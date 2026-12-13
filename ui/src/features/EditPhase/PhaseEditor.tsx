@@ -28,7 +28,7 @@ import {
   type PhaseRow,
 } from '@/entities/Phase'
 import { AREAS, useListLabelsQuery } from '@/entities/Ticket'
-import { GENERIC_ERROR, errorMessage, getErrorCode, getErrorExtra } from '@/shared/api'
+import { errorMessage, getErrorCode, getErrorExtra, hasErrorCopy } from '@/shared/api'
 import { getRoutePhase } from '@/shared/const/router'
 import type { TranslationKey } from '@/shared/lib/i18n'
 import { useLanguageContext } from '@/shared/lib/language'
@@ -282,26 +282,26 @@ const EditorDrawer = ({ mode, phase, phases: seed = [], open, onClose }: Props) 
         setError('num', t('phase.numTaken', { num }))
         return
       case 'invalid_phase_num':
-        setError('num', errorMessage(code))
+        setError('num', errorMessage(code, language))
         return
       case 'invalid_phase_title':
-        setError(isBacklogNum(num) ? 'title' : 'theme', errorMessage(code))
+        setError(isBacklogNum(num) ? 'title' : 'theme', errorMessage(code, language))
         return
       case 'phase_cycle': {
         const path = stringList(extra.path)
-        setError('depends_on', path ? loopMessage(path, language) : errorMessage(code))
+        setError('depends_on', path ? loopMessage(path, language) : errorMessage(code, language))
         return
       }
       case 'unknown_phases': {
         const nums = stringList(extra.nums)
         setError(
           'depends_on',
-          nums ? t('phase.unknownPhases', { list: nums.join(', ') }) : errorMessage(code),
+          nums ? t('phase.unknownPhases', { list: nums.join(', ') }) : errorMessage(code, language),
         )
         return
       }
       case 'invalid_spec_labels':
-        setError('spec_labels', errorMessage(code))
+        setError('spec_labels', errorMessage(code, language))
         return
       case 'invalid_phase': {
         // `field` is untrusted: an own key only, so `toString` or `constructor` never reads the
@@ -312,14 +312,13 @@ const EditorDrawer = ({ mode, phase, phases: seed = [], open, onClose }: Props) 
             : undefined
         // Status is hidden for a 999.x number, so its error stays a toast there.
         if (target && !(target.name === 'status' && isBacklogNum(num))) {
-          setError(target.name, target.key ? t(target.key) : errorMessage(code))
+          setError(target.name, target.key ? t(target.key) : errorMessage(code, language))
           return
         }
         break
       }
     }
-    const copy = errorMessage(code)
-    message.error(copy === GENERIC_ERROR ? t('phase.saveFailed') : copy)
+    message.error(hasErrorCopy(code) ? errorMessage(code, language) : t('phase.saveFailed'))
   }
 
   const create = async (values: PhaseFormValues) => {
@@ -413,7 +412,7 @@ const EditorDrawer = ({ mode, phase, phases: seed = [], open, onClose }: Props) 
       setNotice(null)
       setStale(false)
     } catch (error) {
-      message.error(errorMessage(getErrorCode(error)))
+      message.error(errorMessage(getErrorCode(error), language))
     }
   }
 

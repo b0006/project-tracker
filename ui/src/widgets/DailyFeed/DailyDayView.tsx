@@ -151,7 +151,7 @@ export const DailyDayView = ({ day, skip = false }: Props) => {
     if (!isError) return <Loading />
     const code = getErrorCode(error)
     return code === 'invalid_day' ? (
-      <Alert type="error" showIcon title={errorMessage('invalid_day')} />
+      <Alert type="error" showIcon title={errorMessage('invalid_day', language)} />
     ) : (
       <Alert type="error" showIcon title={t('daily.loadError')} action={reload} />
     )

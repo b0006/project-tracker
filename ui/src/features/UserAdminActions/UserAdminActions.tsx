@@ -103,7 +103,7 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
   const showError = (e: unknown, overrides?: Record<string, string>) => {
     const code = getErrorCode(e)
     const override = code !== undefined && overrides ? overrides[code] : undefined
-    message.error(override ?? errorMessage(code))
+    message.error(override ?? errorMessage(code, language))
   }
 
   // onOk always resolves: the confirm closes, and a failure shows the mapped toast instead.

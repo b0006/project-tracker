@@ -142,7 +142,7 @@ export const PlanReviewModal = ({ open, preview, onClose, onApplied }: Props) =>
       appliedPreview.current = preview
       onApplied()
     } catch (e: unknown) {
-      message.error(errorMessage(getErrorCode(e)))
+      message.error(errorMessage(getErrorCode(e), language))
     } finally {
       inFlight.current = false
       setApplying(false)

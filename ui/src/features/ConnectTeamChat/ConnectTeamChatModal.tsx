@@ -321,7 +321,7 @@ export const ConnectTeamChatModal = ({
         type="error"
         showIcon
         title={t('teamChat.prepareError')}
-        description={errorMessage(flow.code)}
+        description={errorMessage(flow.code, language)}
         action={
           <Button size="small" onClick={() => setFlow({ phase: 'issuing' })}>
             {t('teamChat.tryAgain')}

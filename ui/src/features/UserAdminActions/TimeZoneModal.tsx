@@ -66,7 +66,7 @@ const ZoneField = ({ user, selectRef }: { user: User; selectRef: Ref<RefSelectPr
  * `update_profile` is the real lead check for another user's row (T-07-09).
  */
 export const TimeZoneModal = ({ user, open, onClose }: Props) => {
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const { message } = App.useApp()
   const [form] = Form.useForm<ZoneValues>()
   const [patchUser, { isLoading }] = usePatchUserMutation()
@@ -90,9 +90,9 @@ export const TimeZoneModal = ({ user, open, onClose }: Props) => {
     } catch (e: unknown) {
       const code = getErrorCode(e)
       if (code === 'invalid_timezone') {
-        form.setFields([{ name: 'timezone', errors: [errorMessage(code)] }])
+        form.setFields([{ name: 'timezone', errors: [errorMessage(code, language)] }])
       } else {
-        message.error(errorMessage(code))
+        message.error(errorMessage(code, language))
       }
     } finally {
       submitting.current = false

@@ -68,7 +68,7 @@ type ProfileValues = { username: string; name: string; timezone?: string | null 
 
 export const SettingsPage = () => {
   const { message, modal } = App.useApp()
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const me = useSelector(selectUser)
   const dispatch = useAppDispatch()
   const [patchUser, { isLoading: savingProfile }] = usePatchUserMutation()
@@ -234,9 +234,9 @@ export const SettingsPage = () => {
       if (field === 'current_password' && profileLinkOpen) {
         setProfileSessionEnded(true)
       } else if (field) {
-        profileForm.setFields([{ name: field, errors: [errorMessage(code)] }])
+        profileForm.setFields([{ name: field, errors: [errorMessage(code, language)] }])
       } else {
-        message.error(errorMessage(code))
+        message.error(errorMessage(code, language))
       }
     }
   }

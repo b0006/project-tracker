@@ -44,7 +44,7 @@ const FIELD_CODES = new Set(['github_login_invalid', 'github_login_taken'])
  * the footer becomes Close. Esc and the mask close it unless the request is in flight.
  */
 export const GitHubHandleModal = ({ user, open, onClose }: Props) => {
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const { message } = App.useApp()
   const { token } = theme.useToken()
   const [form] = Form.useForm<FormValues>()
@@ -95,9 +95,9 @@ export const GitHubHandleModal = ({ user, open, onClose }: Props) => {
     } catch (e: unknown) {
       const code = getErrorCode(e)
       if (code !== undefined && FIELD_CODES.has(code)) {
-        form.setFields([{ name: 'github_login', errors: [errorMessage(code)] }])
+        form.setFields([{ name: 'github_login', errors: [errorMessage(code, language)] }])
       } else {
-        message.error(errorMessage(code))
+        message.error(errorMessage(code, language))
       }
     } finally {
       submitting.current = false
@@ -147,7 +147,7 @@ export const GitHubHandleModal = ({ user, open, onClose }: Props) => {
                 validator: (_, value: string | undefined) => {
                   const v = normalizeGithubHandle(value)
                   if (!v || isValidGithubHandle(v)) return Promise.resolve()
-                  return Promise.reject(new Error(errorMessage('github_login_invalid')))
+                  return Promise.reject(new Error(errorMessage('github_login_invalid', language)))
                 },
               },
             ]}

@@ -1,5 +1,5 @@
 import { tzStatusWord, type TzStatus } from '@/entities/TzItem'
-import { GENERIC_ERROR, errorMessage, getErrorCode } from '@/shared/api'
+import { errorMessage, getErrorCode, hasErrorCopy } from '@/shared/api'
 import type { Language } from '@/shared/const/languages'
 import { translate } from '@/shared/lib/i18n'
 
@@ -22,6 +22,5 @@ const STATUS_FAILED_KEY = 'tz.statusChangeFailed'
 export const statusChangeError = (error: unknown, language: Language = 'en'): string => {
   const code = getErrorCode(error)
   if (code === 'not_found') return translate(language, ITEM_GONE_KEY)
-  const line = errorMessage(code)
-  return line === GENERIC_ERROR ? translate(language, STATUS_FAILED_KEY) : line
+  return hasErrorCopy(code) ? errorMessage(code, language) : translate(language, STATUS_FAILED_KEY)
 }

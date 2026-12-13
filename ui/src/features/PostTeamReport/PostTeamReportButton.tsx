@@ -3,7 +3,7 @@ import { App, Button, Tooltip } from 'antd'
 import { SendOutlined } from '@ant-design/icons'
 import { usePostTeamReportTelegramMutation, type TeamTelegramPost } from '@/entities/Report'
 import type { TeamChat } from '@/entities/Telegram'
-import { GENERIC_ERROR, errorMessage, getErrorCode } from '@/shared/api'
+import { errorMessage, getErrorCode, hasErrorCopy } from '@/shared/api'
 import { useLanguageContext } from '@/shared/lib/language'
 import { PostTeamReportModal } from './PostTeamReportModal'
 
@@ -53,7 +53,7 @@ export const PostTeamReportButton = ({
   onTeamChatChanged,
 }: Props) => {
   const { message } = App.useApp()
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const [previewReport] = usePostTeamReportTelegramMutation()
   const inFlight = useRef(false)
   const [loading, setLoading] = useState(false)
@@ -89,9 +89,10 @@ export const PostTeamReportButton = ({
       // A refresh that fails leaves no stale preview open to post from.
       setOpen(false)
       const code = getErrorCode(e)
-      const copy = errorMessage(code)
       // A mapped refusal says what is wrong; anything else is a preview that didn't load.
-      message.error(copy === GENERIC_ERROR || code === 'network_error' ? t('report.previewFailed') : copy)
+      message.error(
+        code === 'network_error' || !hasErrorCopy(code) ? t('report.previewFailed') : errorMessage(code, language),
+      )
       if (code === 'team_chat_not_bound' || code === 'team_chat_broken' || code === 'telegram_unavailable') {
         onTeamChatChanged()
       }

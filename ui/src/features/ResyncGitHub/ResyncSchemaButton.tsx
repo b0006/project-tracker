@@ -20,7 +20,7 @@ interface Props {
  */
 export const ResyncSchemaButton = ({ disabled = false }: Props) => {
   const { message } = App.useApp()
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const [resync] = useResyncDbSchemaMutation()
   const busyRef = useRef(false)
   const [busy, setBusy] = useState(false)
@@ -35,7 +35,7 @@ export const ResyncSchemaButton = ({ disabled = false }: Props) => {
         message.success(t('github.schemaQueued'))
       })
       .catch((e: unknown) => {
-        message.error(errorMessage(getErrorCode(e)))
+        message.error(errorMessage(getErrorCode(e), language))
       })
       .finally(() => {
         busyRef.current = false

@@ -234,7 +234,7 @@ const TeamWeekView = ({ cycleRef }: { cycleRef: string }) => {
         type="error"
         showIcon
         title={t('report.teamLoadFailed')}
-        description={code === 'forbidden' ? errorMessage(code) : t('report.checkConnection')}
+        description={code === 'forbidden' ? errorMessage(code, language) : t('report.checkConnection')}
         action={<Button onClick={() => void refetch()}>{t('report.reloadTeam')}</Button>}
       />
     )

@@ -112,7 +112,7 @@ export const CreateTicketModal = ({
         return
       }
       // Mapped copy only; the server's raw `detail` is never shown (UI-SPEC error map, T-01-31).
-      message.error(errorMessage(code))
+      message.error(errorMessage(code, language))
     }
   }
 

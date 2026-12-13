@@ -33,7 +33,7 @@ interface EmailStepProps {
 
 /** "Sign in by email link" / "Reset your password": asks for the email and sends the link. */
 export const EmailStep = ({ variant, initialEmail, onSent, onBack }: EmailStepProps) => {
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const [requestLink, { isLoading }] = useRequestEmailLinkMutation()
   const [error, setError] = useState<string | null>(null)
   // One request at a time: the loading button blocks clicks, this also blocks Enter.
@@ -64,7 +64,7 @@ export const EmailStep = ({ variant, initialEmail, onSent, onBack }: EmailStepPr
       await req.unwrap().finally(() => req.reset())
       if (alive.current) onSent(email)
     } catch (e: unknown) {
-      if (alive.current) setError(errorMessage(getErrorCode(e)))
+      if (alive.current) setError(errorMessage(getErrorCode(e), language))
     } finally {
       inFlight.current = false
     }
@@ -125,7 +125,7 @@ interface CodeStepProps {
 
 /** "Check your email": the hedged sent line and the 6-digit code from the email. */
 export const CodeStep = ({ email, onUseDifferentEmail, onBack, onSignedIn }: CodeStepProps) => {
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const [signIn, { isLoading }] = useSignInWithCodeMutation()
   const [requestLink, { isLoading: isResending }] = useRequestEmailLinkMutation()
   const dispatch = useAppDispatch()
@@ -178,7 +178,7 @@ export const CodeStep = ({ email, onUseDifferentEmail, onBack, onSignedIn }: Cod
       // for every cause (D-07). Start over from the first box. R2-WR-01: the code step's own line
       // points at the emailed link before "ask for a new one", which alone would loop;
       // `/signin/link` keeps the shared line.
-      setError(errorCode === 'invalid_link' ? t('auth.codeInvalid') : errorMessage(errorCode))
+      setError(errorCode === 'invalid_link' ? t('auth.codeInvalid') : errorMessage(errorCode, language))
       if (errorCode === 'invalid_link') {
         setCode('')
         setCodeStatus('error')
@@ -202,7 +202,7 @@ export const CodeStep = ({ email, onUseDifferentEmail, onBack, onSignedIn }: Cod
       setNow(sentAt)
       setCooldownUntil(sentAt + RESEND_COOLDOWN_MS)
     } catch (e: unknown) {
-      setError(errorMessage(getErrorCode(e)))
+      setError(errorMessage(getErrorCode(e), language))
     } finally {
       resendInFlight.current = false
     }

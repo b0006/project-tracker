@@ -19,7 +19,7 @@ interface Props {
  */
 export const ArchiveMenu = ({ page }: Props) => {
   const { message, modal } = App.useApp()
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const [archivePage] = useArchiveDocPageMutation()
 
   const archive = async () => {
@@ -27,7 +27,7 @@ export const ArchiveMenu = ({ page }: Props) => {
       await archivePage({ pageId: page.id }).unwrap()
       message.success(t('docs.archivedToast', { title: page.title }))
     } catch (error: unknown) {
-      message.error(errorMessage(getErrorCode(error)))
+      message.error(errorMessage(getErrorCode(error), language))
     }
   }
 
@@ -65,7 +65,7 @@ export const ArchiveMenu = ({ page }: Props) => {
 /** The archived banner's **Unarchive page** (lead, team pages): no confirm, it only undoes. */
 export const UnarchiveButton = ({ page }: Props) => {
   const { message } = App.useApp()
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const [unarchivePage, { isLoading }] = useUnarchiveDocPageMutation()
 
   const unarchive = async () => {
@@ -73,7 +73,7 @@ export const UnarchiveButton = ({ page }: Props) => {
       await unarchivePage({ pageId: page.id }).unwrap()
       message.success(t('docs.unarchivedToast', { title: page.title }))
     } catch (error: unknown) {
-      message.error(errorMessage(getErrorCode(error)))
+      message.error(errorMessage(getErrorCode(error), language))
     }
   }
 

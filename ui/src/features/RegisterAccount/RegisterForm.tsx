@@ -70,7 +70,7 @@ interface RegisterFormProps {
  * form state only; the mutation result is read once and dropped from the cache.
  */
 export const RegisterForm = ({ onRegistered }: RegisterFormProps) => {
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const { message } = App.useApp()
   const { token } = theme.useToken()
   const dispatch = useAppDispatch()
@@ -142,10 +142,10 @@ export const RegisterForm = ({ onRegistered }: RegisterFormProps) => {
         setGithubTaken(true)
         focusField('github_login')
       } else if (code !== undefined && Object.hasOwn(FIELD_OF_CODE, code)) {
-        form.setFields([{ name: FIELD_OF_CODE[code], errors: [errorMessage(code)] }])
+        form.setFields([{ name: FIELD_OF_CODE[code], errors: [errorMessage(code, language)] }])
         focusField(FIELD_OF_CODE[code])
       } else {
-        setFormError((prev) => ({ text: errorMessage(code), seq: (prev?.seq ?? 0) + 1 }))
+        setFormError((prev) => ({ text: errorMessage(code, language), seq: (prev?.seq ?? 0) + 1 }))
       }
     } finally {
       submitting.current = false
@@ -179,7 +179,7 @@ export const RegisterForm = ({ onRegistered }: RegisterFormProps) => {
         help={
           githubTaken ? (
             <>
-              {errorMessage('github_account_taken')}{' '}
+              {errorMessage('github_account_taken', language)}{' '}
               <Link to={getRouteLogin()}>{t('auth.signIn')}</Link>
             </>
           ) : undefined
@@ -189,7 +189,7 @@ export const RegisterForm = ({ onRegistered }: RegisterFormProps) => {
             validator: (_, value: string | undefined) => {
               const handle = normalizeGithubHandle(value)
               if (!handle) return reject(t('auth.githubRequired'))
-              if (!isValidGithubHandle(handle)) return reject(errorMessage('github_login_invalid'))
+              if (!isValidGithubHandle(handle)) return reject(errorMessage('github_login_invalid', language))
               return Promise.resolve()
             },
           },
@@ -217,7 +217,7 @@ export const RegisterForm = ({ onRegistered }: RegisterFormProps) => {
             validator: (_, value: string | undefined) => {
               const trimmed = (value ?? '').trim()
               if (!trimmed) return reject(t('profile.usernameRequired'))
-              if (!USERNAME_RE.test(trimmed)) return reject(errorMessage('username_invalid'))
+              if (!USERNAME_RE.test(trimmed)) return reject(errorMessage('username_invalid', language))
               return Promise.resolve()
             },
           },
@@ -286,10 +286,10 @@ export const RegisterForm = ({ onRegistered }: RegisterFormProps) => {
           ({ getFieldValue }) => ({
             validator: (_, value: string | undefined) => {
               const password = value ?? ''
-              if (password.length < PASSWORD_MIN) return reject(errorMessage('password_too_short'))
+              if (password.length < PASSWORD_MIN) return reject(errorMessage('password_too_short', language))
               const username = String(getFieldValue('username') ?? '').trim()
               if (username && password.toLowerCase() === username.toLowerCase()) {
-                return reject(errorMessage('password_matches_username'))
+                return reject(errorMessage('password_matches_username', language))
               }
               return Promise.resolve()
             },

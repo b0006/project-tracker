@@ -26,12 +26,16 @@ interface MoveValues {
 }
 
 /** The line under Start time for a refused move, by the server's `extra.reason`. */
-const moveRefusalLine = (error: unknown, t: ReturnType<typeof useLanguageContext>['t']): string => {
+const moveRefusalLine = (
+  error: unknown,
+  t: ReturnType<typeof useLanguageContext>['t'],
+  language: ReturnType<typeof useLanguageContext>['language'],
+): string => {
   const reason = getErrorExtra(error).reason
   if (reason === 'past') return t('meetings.movePast')
   if (reason === 'malformed') return t('meetings.moveMalformed')
   // `invalid_occurrence_move` by its `extra.reason` (R1 WR-04); `collision` keeps the code's line.
-  return errorMessage('invalid_occurrence_move')
+  return errorMessage('invalid_occurrence_move', language)
 }
 
 const LOCAL_RE = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/
@@ -160,10 +164,10 @@ export const MoveOccurrenceModal = ({ occurrence: occ, viewerZone, now, onClose 
       } catch (error) {
         const code = getErrorCode(error)
         if (code === 'invalid_occurrence_move') {
-          form.setFields([{ name: 'time', errors: [moveRefusalLine(error, t)] }])
+          form.setFields([{ name: 'time', errors: [moveRefusalLine(error, t, language)] }])
           return
         }
-        message.error(errorMessage(code))
+        message.error(errorMessage(code, language))
         if (REFRESH_CODES.has(code ?? '')) {
           dispatch(refreshOccurrence(occ.meeting_id, occ.occurrence_date))
           busy.current = false

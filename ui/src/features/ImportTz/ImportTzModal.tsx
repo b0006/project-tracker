@@ -2,7 +2,8 @@ import { useRef, useState } from 'react'
 import { Alert, Button, Flex, Modal, Skeleton, Typography, Upload, theme } from 'antd'
 import { ImportOutlined, InboxOutlined } from '@ant-design/icons'
 import { useImportTzMutation, type TzImportReport } from '@/entities/TzItem'
-import { GENERIC_ERROR, errorMessage, getErrorCode, getErrorExtra } from '@/shared/api'
+import { errorMessage, getErrorCode, getErrorExtra, hasErrorCopy } from '@/shared/api'
+import type { Language } from '@/shared/const/languages'
 import type { TranslationKey } from '@/shared/lib/i18n'
 import { useLanguageContext } from '@/shared/lib/language'
 import { ImportTzPreview, ImportTzProblems, ImportTzResult } from './ImportTzPreview'
@@ -60,10 +61,10 @@ const PICK: Step = { kind: 'pick' }
 const applyErrorLine = (
   code: string | undefined,
   t: (key: TranslationKey, params?: Record<string, string | number>) => string,
+  language: Language,
 ): string => {
   if (code === 'payload_too_large') return t('roadmap.import.tooLarge')
-  const copy = errorMessage(code)
-  return copy === GENERIC_ERROR ? t('tz.checkConnection') : copy
+  return hasErrorCopy(code) ? errorMessage(code, language) : t('tz.checkConnection')
 }
 
 /** The `invalid_tz_file` step from the error body's `errors` (untrusted). */
@@ -84,7 +85,7 @@ export interface ImportTzModalProps {
  */
 export const ImportTzModal = ({ open, onClose }: ImportTzModalProps) => {
   const { token } = theme.useToken()
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const [importTz] = useImportTzMutation()
   const [step, setStep] = useState<Step>(PICK)
   // Each pick, Choose another file and close bumps this, so a late answer for an old pick is
@@ -175,7 +176,7 @@ export const ImportTzModal = ({ open, onClose }: ImportTzModalProps) => {
         doc.current = null
         setStep(invalidStep(e))
       } else {
-        setStep({ kind: 'preview', filename, report, applyError: applyErrorLine(code, t) })
+        setStep({ kind: 'preview', filename, report, applyError: applyErrorLine(code, t, language) })
       }
     }
   }
@@ -255,9 +256,9 @@ export const ImportTzModal = ({ open, onClose }: ImportTzModalProps) => {
     if (step.kind === 'invalid') {
       body = <ImportTzProblems problems={step.problems} truncated={step.truncated} />
     } else {
-      const copy = errorMessage(step.code)
+      const copy = hasErrorCopy(step.code) ? errorMessage(step.code, language) : null
       body =
-        copy === GENERIC_ERROR ? (
+        copy === null ? (
           <Alert
             type="error"
             showIcon

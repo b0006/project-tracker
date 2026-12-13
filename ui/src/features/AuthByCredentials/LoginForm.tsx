@@ -6,8 +6,9 @@ import { startSession, useLoginMutation } from '@/entities/User'
 import { errorMessage, getErrorCode } from '@/shared/api'
 import { useAppDispatch } from '@/shared/lib/hooks'
 import { getRouteRoot } from '@/shared/const/router'
-import type { TranslationKey } from '@/shared/lib/i18n'
 import { useLanguageContext } from '@/shared/lib/language'
+import type { Language } from '@/shared/const/languages'
+import type { TranslationKey } from '@/shared/lib/i18n'
 
 interface LocationState {
   from?: { pathname?: string; search?: string }
@@ -20,12 +21,12 @@ type T = (key: TranslationKey, params?: Record<string, string | number>) => stri
 // UI-SPEC "Login page: logout reasons and errors". The server only says the account is
 // deactivated after a correct password (D19), so that case is a warning, not a credentials error.
 // The error-code copy (`errorMessage`) is the shared map's; this adds only the deactivated lines.
-const toLoginError = (e: unknown, t: T): LoginError => {
+const toLoginError = (e: unknown, t: T, language: Language): LoginError => {
   const code = getErrorCode(e)
   // A schema 422 on the password (over 200 characters): no account has such a password, so it is
   // the ordinary credentials line, never a new-password length rule.
   if (code === 'password_too_long' || code === 'password_too_short') {
-    return { type: 'error', title: errorMessage('invalid_credentials') }
+    return { type: 'error', title: errorMessage('invalid_credentials', language) }
   }
   if (code === 'account_deactivated') {
     return {
@@ -34,7 +35,7 @@ const toLoginError = (e: unknown, t: T): LoginError => {
       description: t('auth.deactivatedBody'),
     }
   }
-  return { type: 'error', title: errorMessage(code) }
+  return { type: 'error', title: errorMessage(code, language) }
 }
 
 interface LoginFormProps {
@@ -53,7 +54,7 @@ export const LoginForm = ({
   onEmailLink,
   onForgot,
 }: LoginFormProps) => {
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const [login, { isLoading }] = useLoginMutation()
   const dispatch = useAppDispatch()
   const navigate = useNavigate()
@@ -94,7 +95,7 @@ export const LoginForm = ({
         replace: true,
       })
     } catch (e: unknown) {
-      setError(toLoginError(e, t))
+      setError(toLoginError(e, t, language))
     } finally {
       inFlight.current = false
     }

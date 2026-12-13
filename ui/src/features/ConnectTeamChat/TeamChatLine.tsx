@@ -38,7 +38,7 @@ const LINK_STYLE = { paddingInline: 0, height: 'auto' } as const
 export const TeamChatLine = ({ teamChat }: { teamChat: TeamChatQuery }) => {
   const { message } = App.useApp()
   const { token } = theme.useToken()
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const screens = Grid.useBreakpoint()
   // Below `sm` the text comes first and the actions get their own line (UI-SPEC Responsive).
   const phone = !screens.sm
@@ -72,7 +72,7 @@ export const TeamChatLine = ({ teamChat }: { teamChat: TeamChatQuery }) => {
       await deleteTeamChat().unwrap()
       message.success(t('teamChat.disconnected'))
     } catch (e: unknown) {
-      message.error(errorMessage(getErrorCode(e)))
+      message.error(errorMessage(getErrorCode(e), language))
     }
   }
 

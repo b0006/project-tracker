@@ -181,7 +181,7 @@ export const CalendarLinkReveal = ({ open, link, onDone, afterClose }: RevealPro
  */
 export const SubscribeCalendar = () => {
   const { message } = App.useApp()
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const { token } = theme.useToken()
   const screens = Grid.useBreakpoint()
   const phone = !screens.sm
@@ -207,7 +207,7 @@ export const SubscribeCalendar = () => {
       setLink({ url: res.url, webcalUrl: res.webcal_url })
       setRevealOpen(true)
     } catch (e: unknown) {
-      message.error(errorMessage(getErrorCode(e)))
+      message.error(errorMessage(getErrorCode(e), language))
     } finally {
       busy.current = false
       setIssuing(false)
@@ -220,7 +220,7 @@ export const SubscribeCalendar = () => {
       await deleteFeed().unwrap()
       message.success(t('calendar.turnedOff'))
     } catch (e: unknown) {
-      message.error(errorMessage(getErrorCode(e)))
+      message.error(errorMessage(getErrorCode(e), language))
     }
   }
 

@@ -30,7 +30,7 @@ import {
 import { TimeZoneSelect } from '@/entities/TimeZone'
 import { selectUser, useListUsersQuery } from '@/entities/User'
 import { MarkdownEditor } from '@/features/MarkdownEditor'
-import { GENERIC_ERROR, errorMessage, getErrorCode, getErrorExtra } from '@/shared/api'
+import { errorMessage, getErrorCode, getErrorExtra, hasErrorCopy } from '@/shared/api'
 import { codePointCount, codePointLength } from '@/shared/lib/codePoints'
 import { useLanguageContext } from '@/shared/lib/language'
 import {
@@ -210,7 +210,7 @@ const FormDrawer = ({ open, mode, meetingId, onClose, onSaved }: MeetingFormDraw
   const showServerError = (error: unknown, values: MeetingFormValues) => {
     const code = getErrorCode(error)
     const extra = getErrorExtra(error)
-    const line = errorMessage(code)
+    const line = errorMessage(code, language)
     switch (code) {
       case 'stale_meeting':
         setStale(true)
@@ -248,7 +248,7 @@ const FormDrawer = ({ open, mode, meetingId, onClose, onSaved }: MeetingFormDraw
         if (extra.field === 'start_local') return setError('time', line)
         break
     }
-    message.error(line === GENERIC_ERROR ? t('meetings.saveFailed') : line)
+    message.error(hasErrorCopy(code) ? line : t('meetings.saveFailed'))
   }
 
   const create = async (values: MeetingFormValues) => {
@@ -323,7 +323,7 @@ const FormDrawer = ({ open, mode, meetingId, onClose, onSaved }: MeetingFormDraw
         setBase(fresh)
         setStale(false)
       } catch (error) {
-        message.error(errorMessage(getErrorCode(error)))
+        message.error(errorMessage(getErrorCode(error), language))
       }
     }
     if (asking.current) return

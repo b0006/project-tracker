@@ -24,7 +24,7 @@ interface Props {
  */
 export const AttachmentsPanel = ({ attachments, onChanged }: Props) => {
   const { message } = App.useApp()
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const [deleteAttachment] = useDeleteAttachmentMutation()
 
   const remove = async (id: number) => {
@@ -32,7 +32,7 @@ export const AttachmentsPanel = ({ attachments, onChanged }: Props) => {
       await deleteAttachment(id).unwrap()
       onChanged?.()
     } catch (e: unknown) {
-      message.error(errorMessage(getErrorCode(e)))
+      message.error(errorMessage(getErrorCode(e), language))
     }
   }
 
@@ -126,6 +126,7 @@ const AuthedImage = ({ attachment }: { attachment: Attachment }) => {
 
 const AuthedDownload = ({ attachment }: { attachment: Attachment }) => {
   const { message } = App.useApp()
+  const { language } = useLanguageContext()
   const download = async () => {
     try {
       const r = await fetch(`${API_BASE_URL}${attachment.url}`, {
@@ -144,7 +145,7 @@ const AuthedDownload = ({ attachment }: { attachment: Attachment }) => {
       // Revoke on the next tick: revoking synchronously can cancel the download (Safari, Firefox).
       setTimeout(() => URL.revokeObjectURL(href), 0)
     } catch (e: unknown) {
-      message.error(errorMessage(getErrorCode(e) ?? (e instanceof TypeError ? 'network_error' : undefined)))
+      message.error(errorMessage(getErrorCode(e) ?? (e instanceof TypeError ? 'network_error' : undefined), language))
     }
   }
   return <a onClick={() => void download()} style={{ cursor: 'pointer' }}>{attachment.filename}</a>

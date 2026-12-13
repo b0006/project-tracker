@@ -35,10 +35,11 @@ const { Text } = Typography
 /** A failed occurrence write: the mapped toast, and a refetch when the schedule moved under us. */
 const useOccurrenceFailure = (occ: Occ) => {
   const { message } = App.useApp()
+  const { language } = useLanguageContext()
   const dispatch = useDispatch()
   return (error: unknown) => {
     const code = getErrorCode(error)
-    message.error(errorMessage(code))
+    message.error(errorMessage(code, language))
     if (REFRESH_CODES.has(code ?? '')) dispatch(refreshOccurrence(occ.meeting_id, occ.occurrence_date))
   }
 }

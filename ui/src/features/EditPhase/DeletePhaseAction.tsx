@@ -48,7 +48,7 @@ export const DeletePhaseAction = ({ phase }: Props) => {
       message.error(
         count !== undefined
           ? t('phase.deleteHasTickets', { count: counted(count, language, TICKET_FORMS) })
-          : errorMessage(code),
+          : errorMessage(code, language),
       )
     }
   }

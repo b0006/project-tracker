@@ -65,7 +65,7 @@ export const MarkdownEditor = ({
 }: Props) => {
   const { message } = App.useApp()
   const { token } = theme.useToken()
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const placeholderText = placeholder ?? t('docs.mdPlaceholder')
   const [upload, { isLoading }] = useUploadAttachmentMutation()
   const ref = useRef<{ resizableTextArea?: { textArea: HTMLTextAreaElement } }>(null)
@@ -139,7 +139,7 @@ export const MarkdownEditor = ({
     } catch (e: unknown) {
       // Mapped copy only; the server's raw `detail` is never shown (UI-SPEC error map, T-01-31).
       const code = getErrorCode(e)
-      message.error(code ? errorMessage(code) : t('docs.uploadFailed'))
+      message.error(code ? errorMessage(code, language) : t('docs.uploadFailed'))
     }
   }
 

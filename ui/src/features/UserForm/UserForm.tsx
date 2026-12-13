@@ -135,9 +135,9 @@ export const UserForm = ({ open, onClose }: Props) => {
     } catch (e: unknown) {
       const code = getErrorCode(e)
       if (code !== undefined && Object.hasOwn(FIELD_OF_CODE, code)) {
-        form.setFields([{ name: FIELD_OF_CODE[code], errors: [errorMessage(code)] }])
+        form.setFields([{ name: FIELD_OF_CODE[code], errors: [errorMessage(code, language)] }])
       } else {
-        message.error(errorMessage(code))
+        message.error(errorMessage(code, language))
       }
     } finally {
       submitting.current = false
@@ -303,7 +303,7 @@ export const UserForm = ({ open, onClose }: Props) => {
               validator: (_, value: string | undefined) => {
                 const v = normalizeGithubHandle(value)
                 if (!v || isValidGithubHandle(v)) return Promise.resolve()
-                return Promise.reject(new Error(errorMessage('github_login_invalid')))
+                return Promise.reject(new Error(errorMessage('github_login_invalid', language)))
               },
             },
           ]}

@@ -23,7 +23,7 @@ export const ResendConfirmationButton = ({
   size,
   type = 'default',
 }: ResendConfirmationButtonProps) => {
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const { message } = App.useApp()
   const [resend, { isLoading }] = useResendVerificationMutation()
   // A second press while the request runs does nothing.
@@ -37,7 +37,7 @@ export const ResendConfirmationButton = ({
       await req.unwrap().finally(() => req.reset())
       message.success(t('auth.resendSentToast', { email }))
     } catch (e: unknown) {
-      message.error(errorMessage(getErrorCode(e)))
+      message.error(errorMessage(getErrorCode(e), language))
     } finally {
       inFlight.current = false
     }

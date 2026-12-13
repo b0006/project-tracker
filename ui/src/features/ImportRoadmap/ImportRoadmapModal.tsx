@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { Alert, Button, Flex, Modal, Skeleton, Typography, Upload, theme } from 'antd'
 import { ImportOutlined, InboxOutlined } from '@ant-design/icons'
 import { useImportRoadmapMutation, type ImportReport } from '@/entities/Phase'
-import { GENERIC_ERROR, errorMessage, getErrorCode, getErrorExtra } from '@/shared/api'
+import { errorMessage, getErrorCode, getErrorExtra, hasErrorCopy } from '@/shared/api'
 import type { TranslationKey } from '@/shared/lib/i18n'
 import { useLanguageContext } from '@/shared/lib/language'
 import { ImportPreview, ImportProblems, ImportResult } from './ImportPreview'
@@ -71,7 +71,7 @@ export interface ImportRoadmapModalProps {
  */
 export const ImportRoadmapModal = ({ open, onClose }: ImportRoadmapModalProps) => {
   const { token } = theme.useToken()
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const [importRoadmap] = useImportRoadmapMutation()
   const [step, setStep] = useState<Step>(PICK)
   // Each pick, Choose another file and close bumps this, so a late answer for an old pick is
@@ -84,8 +84,7 @@ export const ImportRoadmapModal = ({ open, onClose }: ImportRoadmapModalProps) =
    */
   const applyErrorLine = (code: string | undefined): string => {
     if (code === 'payload_too_large') return t('roadmap.import.tooLarge')
-    const copy = errorMessage(code)
-    return copy === GENERIC_ERROR ? t('roadmap.checkConnection') : copy
+    return hasErrorCopy(code) ? errorMessage(code, language) : t('roadmap.checkConnection')
   }
 
   // A reopened Modal starts over at the picker.
@@ -242,9 +241,9 @@ export const ImportRoadmapModal = ({ open, onClose }: ImportRoadmapModalProps) =
     if (step.kind === 'invalid') {
       body = <ImportProblems problems={step.problems} truncated={step.truncated} />
     } else {
-      const copy = errorMessage(step.code)
+      const copy = hasErrorCopy(step.code) ? errorMessage(step.code, language) : null
       body =
-        copy === GENERIC_ERROR ? (
+        copy === null ? (
           <Alert
             type="error"
             showIcon

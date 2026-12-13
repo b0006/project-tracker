@@ -273,7 +273,7 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
     if (r.isSuccess && r.data) {
       adopt(r.data)
     } else {
-      message.error(errorMessage(getErrorCode(r.error)))
+      message.error(errorMessage(getErrorCode(r.error), language))
     }
   }
 
@@ -322,13 +322,13 @@ const LeadCard = ({ settings, people, reload }: LeadCardProps) => {
       }
       case 'invalid_wip_override':
         if (rowShown) {
-          setRowErrors({ [userId]: errorMessage(code) })
+          setRowErrors({ [userId]: errorMessage(code, language) })
           setPanelOpen(true)
           return
         }
         break
     }
-    message.error(errorMessage(code))
+    message.error(errorMessage(code, language))
   }
 
   const save = async () => {

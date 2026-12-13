@@ -68,7 +68,7 @@ export const ChangePasswordForm = ({
   const dispatch = useAppDispatch()
   const [changePassword, { isLoading }] = useChangePasswordMutation()
   const [form] = Form.useForm<Values>()
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const forced = mode === 'forced'
   const copy: Copy = forced
     ? {
@@ -124,10 +124,10 @@ export const ChangePasswordForm = ({
       if (code === 'invalid_current_password' && !askCurrent) {
         setSessionEnded(true)
       } else if (field) {
-        const text = code === 'password_reused' ? copy.reused : errorMessage(code)
+        const text = code === 'password_reused' ? copy.reused : errorMessage(code, language)
         form.setFields([{ name: field, errors: [text] }])
       } else {
-        message.error(errorMessage(code))
+        message.error(errorMessage(code, language))
       }
     } finally {
       inFlight.current = false

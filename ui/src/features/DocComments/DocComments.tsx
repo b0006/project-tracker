@@ -10,7 +10,7 @@ import {
 } from '@/entities/Doc'
 import { selectIsLead, selectUser } from '@/entities/User'
 import { MarkdownEditor } from '@/features/MarkdownEditor'
-import { errorMessage, GENERIC_ERROR, getErrorCode } from '@/shared/api'
+import { errorMessage, getErrorCode, hasErrorCopy } from '@/shared/api'
 import type { Language } from '@/shared/const/languages'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
 import { translate } from '@/shared/lib/i18n'
@@ -25,8 +25,8 @@ const { Text } = Typography
  * comment's own fallback. The server's raw `detail` is never shown.
  */
 const writeError = (e: unknown, language: Language = 'en'): string => {
-  const copy = errorMessage(getErrorCode(e))
-  return copy === GENERIC_ERROR ? translate(language, 'docs.commentSaved') : copy
+  const code = getErrorCode(e)
+  return hasErrorCopy(code) ? errorMessage(code, language) : translate(language, 'docs.commentSaved')
 }
 
 interface FormProps {

@@ -245,7 +245,7 @@ const CycleWeek = ({ cycleRef: ref }: { cycleRef: string }) => {
       }).unwrap()
       setPreview({ ...request, result })
     } catch (e: unknown) {
-      message.error(errorMessage(getErrorCode(e)))
+      message.error(errorMessage(getErrorCode(e), language))
     } finally {
       reviewInFlight.current = false
       setReviewing(false)

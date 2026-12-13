@@ -25,7 +25,7 @@ interface ConsumeLinkProps {
  * Sign in, so the person can retry the same unused link.
  */
 export const ConsumeLink = ({ token, onSignedIn }: ConsumeLinkProps) => {
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const [consume, { isLoading }] = useConsumeEmailLinkMutation()
   const dispatch = useAppDispatch()
   const navigate = useNavigate()
@@ -46,7 +46,7 @@ export const ConsumeLink = ({ token, onSignedIn }: ConsumeLinkProps) => {
       onSignedIn()
     } catch (e: unknown) {
       const code = getErrorCode(e)
-      setError(errorMessage(code))
+      setError(errorMessage(code, language))
       if (code === 'invalid_link') setDead(true)
       inFlight.current = false
     }

@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { GENERIC_ERROR, errorMessage, getErrorCode, getErrorExtra, getErrorKeys } from './getErrorCode'
+import {
+  GENERIC_ERROR,
+  errorMessage,
+  getErrorCode,
+  getErrorExtra,
+  getErrorKeys,
+  hasErrorCopy,
+} from './getErrorCode'
 
 // Phase 7: meetings (D-35, UI-SPEC "Error code → copy map additions"), one line per code.
 const MEETING_COPY: Record<string, string> = {
@@ -199,7 +206,7 @@ describe('getErrorCode', () => {
       )
       expect(getErrorCode(v422(field, { type: 'missing' }))).toBe('password_too_short')
     }
-    expect(errorMessage('password_too_long')).toBe('Use at most 200 characters.')
+    expect(errorMessage('password_too_long', 'en')).toBe('Use at most 200 characters.')
   })
 
   it('folds a schema 422 on the contact and registration fields into their domain codes', () => {
@@ -252,14 +259,31 @@ describe('getErrorCode', () => {
 
 describe('errorMessage', () => {
   it.each(Object.entries(COPY))('maps %s to the UI-SPEC copy', (code, copy) => {
-    expect(errorMessage(code)).toBe(copy)
+    expect(errorMessage(code, 'en')).toBe(copy)
   })
 
   it('gives the generic copy for an unknown or missing code', () => {
     expect(GENERIC_ERROR).toBe('Something went wrong. Try again.')
-    expect(errorMessage('no_such_code')).toBe(GENERIC_ERROR)
-    expect(errorMessage('constructor')).toBe(GENERIC_ERROR)
-    expect(errorMessage(undefined)).toBe(GENERIC_ERROR)
+    expect(errorMessage('no_such_code', 'en')).toBe(GENERIC_ERROR)
+    expect(errorMessage('constructor', 'en')).toBe(GENERIC_ERROR)
+    expect(errorMessage(undefined, 'en')).toBe(GENERIC_ERROR)
+  })
+
+  it('reads the same code in Russian under `ru` and keeps the code English (L10N-05)', () => {
+    expect(errorMessage('not_found', 'ru')).toBe('Не удалось это найти. Возможно, его удалили.')
+    expect(errorMessage('last_lead', 'ru')).toBe(
+      'Команде нужен хотя бы один лид. Сначала сделайте лидом кого-нибудь другого.',
+    )
+    expect(errorMessage('no_such_code', 'ru')).toBe('Что-то пошло не так. Попробуйте ещё раз.')
+    expect(errorMessage('not_found', 'ru')).not.toContain('not_found')
+  })
+
+  it('hasErrorCopy names the codes with a line of their own in any language', () => {
+    expect(hasErrorCopy('not_found')).toBe(true)
+    expect(hasErrorCopy('constructor')).toBe(false)
+    expect(hasErrorCopy(undefined)).toBe(false)
+    // The generic comparison these replaced worked only while the UI was English-only.
+    expect(errorMessage('no_such_code', 'ru') === GENERIC_ERROR).toBe(false)
   })
 
   it('never passes the raw server detail through', () => {
@@ -351,8 +375,8 @@ describe('daily codes', () => {
   })
 
   it('never puts the field or the keys into the copy', () => {
-    expect(errorMessage('daily_too_long')).not.toContain('blocker')
-    expect(errorMessage('unknown_ticket_keys')).not.toContain('UL-')
+    expect(errorMessage('daily_too_long', 'en')).not.toContain('blocker')
+    expect(errorMessage('unknown_ticket_keys', 'en')).not.toContain('UL-')
   })
 })
 
@@ -360,7 +384,7 @@ describe('time zone codes (Phase 7, D-35)', () => {
   it('reads invalid_timezone from a {detail, code} body and gives its copy', () => {
     const body = { status: 422, data: { detail: 'x', code: 'invalid_timezone', field: 'timezone' } }
     expect(getErrorCode(body)).toBe('invalid_timezone')
-    expect(errorMessage('invalid_timezone')).toBe('Pick a time zone from the list.')
+    expect(errorMessage('invalid_timezone', 'en')).toBe('Pick a time zone from the list.')
   })
 
   it('folds a schema 422 whose loc ends in timezone into invalid_timezone', () => {
@@ -380,13 +404,13 @@ describe('meeting codes (Phase 7, D-35, U52)', () => {
   it.each(Object.entries(MEETING_COPY))('reads %s from a {detail, code} body and gives its line', (code, copy) => {
     const body = { status: code === 'stale_meeting' ? 409 : 422, data: { detail: 'raw detail', code, revision: 3 } }
     expect(getErrorCode(body)).toBe(code)
-    expect(errorMessage(code)).toBe(copy)
-    expect(errorMessage(code)).not.toContain('raw detail')
+    expect(errorMessage(code, 'en')).toBe(copy)
+    expect(errorMessage(code, 'en')).not.toContain('raw detail')
   })
 
   it('keeps the existing lines of revision_required and not_found', () => {
-    expect(errorMessage('revision_required')).toBe('Reload the page and save again.')
-    expect(errorMessage('not_found')).toBe("We couldn't find that. It may have been deleted.")
+    expect(errorMessage('revision_required', 'en')).toBe('Reload the page and save again.')
+    expect(errorMessage('not_found', 'en')).toBe("We couldn't find that. It may have been deleted.")
   })
 })
 
@@ -399,14 +423,14 @@ describe('dependency codes (Phase 9, UI-SPEC "Error code → copy")', () => {
   ])('reads %s from a {detail, code} body and gives its line', (code, copy) => {
     const body = { status: 422, data: { detail: 'raw detail', code, path: ['UL-1', 'UL-2'] } }
     expect(getErrorCode(body)).toBe(code)
-    expect(errorMessage(code)).toBe(copy)
-    expect(errorMessage(code)).not.toContain('raw detail')
-    expect(errorMessage(code)).not.toContain('UL-1')
+    expect(errorMessage(code, 'en')).toBe(copy)
+    expect(errorMessage(code, 'en')).not.toContain('raw detail')
+    expect(errorMessage(code, 'en')).not.toContain('UL-1')
   })
 
   it('keeps the global forbidden and unknown_ticket_keys lines (the card overrides them)', () => {
-    expect(errorMessage('forbidden')).toBe('Only a lead can do that.')
-    expect(errorMessage('unknown_ticket_keys')).toBe(
+    expect(errorMessage('forbidden', 'en')).toBe('Only a lead can do that.')
+    expect(errorMessage('unknown_ticket_keys', 'en')).toBe(
       "Some ticket keys in your report don't exist. Fix or remove them, then submit again.",
     )
   })

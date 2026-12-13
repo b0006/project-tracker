@@ -1,6 +1,7 @@
 import { useEffect, useState, type AnchorHTMLAttributes, type MouseEvent, type ReactNode } from 'react'
 import { App, theme } from 'antd'
 import { attachmentId, errorMessage, fetchAttachment, getErrorCode, openAttachment } from '@/shared/api'
+import { useLanguageContext } from '@/shared/lib/language'
 
 const fallbackName = (path: string) => `attachment-${attachmentId(path) ?? 'file'}`
 
@@ -17,11 +18,15 @@ interface LinkProps extends Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'
  */
 export const AttachmentLink = ({ href, children, ...rest }: LinkProps) => {
   const { message } = App.useApp()
+  const { language } = useLanguageContext()
   const open = (e: MouseEvent<HTMLAnchorElement>) => {
     e.preventDefault()
     openAttachment(href, fallbackName(href)).catch((err: unknown) => {
       message.error(
-        errorMessage(getErrorCode(err) ?? (err instanceof TypeError ? 'network_error' : undefined)),
+        errorMessage(
+          getErrorCode(err) ?? (err instanceof TypeError ? 'network_error' : undefined),
+          language,
+        ),
       )
     })
   }
@@ -55,6 +60,7 @@ interface ImageProps {
  */
 export const AttachmentImage = ({ path, alt, inLink }: ImageProps) => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   // Keyed by path, so a new path shows the placeholder again with no reset inside the effect.
   // `src: null`: the fetch failed or the file is no image.
   const [loaded, setLoaded] = useState<{ path: string; src: string | null } | null>(null)
@@ -77,9 +83,9 @@ export const AttachmentImage = ({ path, alt, inLink }: ImageProps) => {
     }
   }, [path])
 
-  const label = alt || 'attachment'
+  const label = alt || t('attachment.defaultAlt')
   if (loaded?.path !== path) {
-    return <span style={{ color: token.colorTextTertiary }}>{`Loading ${label}…`}</span>
+    return <span style={{ color: token.colorTextTertiary }}>{t('attachment.loadingFile', { name: label })}</span>
   }
   if (loaded.src) {
     return <img src={loaded.src} alt={alt ?? ''} style={{ maxWidth: '100%', borderRadius: 4 }} />

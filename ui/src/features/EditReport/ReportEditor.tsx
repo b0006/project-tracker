@@ -173,7 +173,7 @@ export const ReportEditor = ({ report, cycle, onReportChange, onReadOnly, ref }:
   }
 
   const readOnly = () => {
-    message.error(errorMessage('cycle_read_only'))
+    message.error(errorMessage('cycle_read_only', language))
     onReadOnly?.()
   }
 
@@ -261,7 +261,7 @@ export const ReportEditor = ({ report, cycle, onReportChange, onReadOnly, ref }:
       problemsRef.current?.focus()
     } else if (code === 'stale_draft') autosave.markStale()
     else if (code === 'cycle_read_only') readOnly()
-    else message.error(errorMessage(code))
+    else message.error(errorMessage(code, language))
   }
 
   const handleSubmitted = (result: SubmitResult, request: SubmitRequest) => {
@@ -325,7 +325,7 @@ export const ReportEditor = ({ report, cycle, onReportChange, onReadOnly, ref }:
       }
       replaceWith(fresh)
     } catch (e: unknown) {
-      message.error(errorMessage(getErrorCode(e)))
+      message.error(errorMessage(getErrorCode(e), language))
     }
   }
 
@@ -425,7 +425,7 @@ export const ReportEditor = ({ report, cycle, onReportChange, onReadOnly, ref }:
                 role="alert"
                 style={{ color: token.colorError, fontSize: token.fontSizeSM, marginTop: 16 }}
               >
-                {errorMessage('problems_required')}
+                {errorMessage('problems_required', language)}
               </div>
             )}
             {isProblems && latest.blocked_hints.length > 0 && (

@@ -26,7 +26,7 @@ interface ConfirmEmailProps {
  * sign-in link (U12). A rate limit or a network error keeps Confirm email for a retry.
  */
 export const ConfirmEmail = ({ token }: ConfirmEmailProps) => {
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const [verify, { isLoading }] = useVerifyEmailMutation()
   const navigate = useNavigate()
   const [error, setError] = useState<string | null>(null)
@@ -48,7 +48,7 @@ export const ConfirmEmail = ({ token }: ConfirmEmailProps) => {
     } catch (e: unknown) {
       const code = getErrorCode(e)
       if (code === 'invalid_link') setDead(true)
-      else setError(errorMessage(code))
+      else setError(errorMessage(code, language))
       inFlight.current = false
     }
   }

@@ -28,7 +28,7 @@ interface Props {
  */
 export const ResyncAllButton = ({ onResult, onStart }: Props) => {
   const { modal, message } = App.useApp()
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const [resync] = useResyncGithubMutation()
   const busyRef = useRef(false)
   // True from OK until the server answers. AntD keeps "Not now" and Esc live while `onOk`'s
@@ -48,7 +48,7 @@ export const ResyncAllButton = ({ onResult, onStart }: Props) => {
       .unwrap()
       .then(onResult)
       .catch((e: unknown) => {
-        message.error(errorMessage(getErrorCode(e)))
+        message.error(errorMessage(getErrorCode(e), language))
       })
       .finally(() => {
         runningRef.current = false

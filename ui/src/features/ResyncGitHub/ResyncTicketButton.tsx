@@ -64,7 +64,7 @@ export const ResyncTicketButton = ({ ticketKey }: Props) => {
       if (info) message.info(text)
       else message.success(text)
     } catch (e: unknown) {
-      message.error(errorMessage(getErrorCode(e)))
+      message.error(errorMessage(getErrorCode(e), language))
     } finally {
       inFlight.current = false
       setLoading(false)
