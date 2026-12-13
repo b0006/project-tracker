@@ -881,7 +881,7 @@ Plans:
   3. No hardcoded user-facing English remains in the page components: every string goes through `t()` with the flat `en`/`ru` dictionaries, and `ru` is typed to cover every key, so a missing translation fails the type check.
   4. All existing tests pass (English-asserting tests mock the language context, as the shell tests already do), and the full vitest, lint and build gates stay green.
 
-**Plans:** 16 plans in 16 waves (each wave touches the shared `en.ts`/`ru.ts` dictionaries, so waves are serialized)
+**Plans:** 16 plans in 16 waves — **all 16 executed 2026-12-13** (each wave touches the shared `en.ts`/`ru.ts` dictionaries, so waves are serialized)
 
 Plans:
 - [x] 13-01-PLAN.md — Wave 1 (tracer): My Work + notifications + describeEvent
@@ -899,7 +899,7 @@ Plans:
 - [x] 13-13-PLAN.md — Wave 13: Daily
 - [x] 13-14-PLAN.md — Wave 14: Auth + change password
 - [x] 13-15-PLAN.md — Wave 15: Cycles
-- [ ] 13-16-PLAN.md — Wave 16: Shared (error copy + shared UI + date/age/plural helpers)
+- [x] 13-16-PLAN.md — Wave 16: Shared (error copy + shared UI + date/age/plural helpers)
 
 **UI hint**: yes
 **Notes**:
