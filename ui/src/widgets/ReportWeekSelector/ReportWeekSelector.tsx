@@ -2,6 +2,7 @@ import { Flex, Segmented, Select } from 'antd'
 import { HistoryOutlined } from '@ant-design/icons'
 import { formatCycleRange, useGetCycleQuery, useListCyclesQuery } from '@/entities/Cycle'
 import type { ReportWeek } from '@/entities/Report'
+import { useLanguageContext } from '@/shared/lib/language'
 
 interface Props {
   /** The week on screen; `past` selects no segment. */
@@ -35,6 +36,7 @@ const previousKey = (key: string | undefined): string | null => {
  * than last week, newest first, at most 20, which open read-only.
  */
 export const ReportWeekSelector = ({ week, cycleKey, onSelect }: Props) => {
+  const { t } = useLanguageContext()
   const { data: current } = useGetCycleQuery({ cycle: 'current' })
   // Two more than shown: last week (and an early-closed current week) are filtered out below.
   const { data: closed, isLoading } = useListCyclesQuery({
@@ -52,24 +54,24 @@ export const ReportWeekSelector = ({ week, cycleKey, onSelect }: Props) => {
   return (
     <Flex gap={8} wrap align="center">
       <Segmented
-        aria-label="Report week"
+        aria-label={t('report.weekAria')}
         value={week === 'past' ? '' : week}
         options={[
-          { label: 'This week', value: 'current' },
-          { label: 'Last week', value: 'previous' },
+          { label: t('report.thisWeek'), value: 'current' },
+          { label: t('report.lastWeek'), value: 'previous' },
         ]}
         onChange={(v) => onSelect(v === 'previous' ? 'previous' : undefined)}
       />
       <Select
-        aria-label="Past weeks"
+        aria-label={t('report.pastWeeks')}
         prefix={<HistoryOutlined />}
-        placeholder="Past weeks"
+        placeholder={t('report.pastWeeks')}
         style={{ minWidth: 220 }}
         value={week === 'past' ? cycleKey : undefined}
         loading={isLoading}
         // At most 20 rows: render them all (the virtual list only renders what it measures).
         virtual={false}
-        notFoundContent="No older weeks yet."
+        notFoundContent={t('report.noOlderWeeks')}
         options={past.map((c) => ({
           value: c.key,
           label: `${c.key} · ${formatCycleRange(c.first_day, c.last_day)}`,

@@ -10,6 +10,19 @@ import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
 import { PostTeamReportButton } from './PostTeamReportButton'
 
+// The report copy is language-aware; these tests assert the English wording.
+vi.mock('@/shared/lib/language', async () => {
+  const { translate } = await import('@/shared/lib/i18n')
+  return {
+    useLanguageContext: () => ({
+      language: 'en' as const,
+      setLanguage: vi.fn(),
+      t: (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
+        translate('en', key, params),
+    }),
+  }
+})
+
 // A real store and the real generated endpoint (with the entity's cache rule) over a fetch stub:
 // the preview, the confirm and the TeamChat refetch run as in the app.
 

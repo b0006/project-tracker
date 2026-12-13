@@ -4,9 +4,8 @@ import { SendOutlined } from '@ant-design/icons'
 import { usePostTeamReportTelegramMutation, type TeamTelegramPost } from '@/entities/Report'
 import type { TeamChat } from '@/entities/Telegram'
 import { GENERIC_ERROR, errorMessage, getErrorCode } from '@/shared/api'
+import { useLanguageContext } from '@/shared/lib/language'
 import { PostTeamReportModal } from './PostTeamReportModal'
-
-const PREVIEW_FAILED = "Couldn't load the preview. Check your connection and try again."
 
 /** The parts of `GET /telegram/team-chat` the button reads; the page passes its one read. */
 export type PostTeamChatState = Pick<TeamChat, 'enabled' | 'bound' | 'broken' | 'chat_title'>
@@ -27,10 +26,14 @@ interface Props {
 }
 
 /** Why Post can't go now (T12), or undefined when it can. */
-const disabledReason = (teamChat: PostTeamChatState, empty: boolean): string | undefined => {
-  if (!teamChat.bound) return 'Connect the team chat first.'
-  if (teamChat.broken) return 'Connect the team chat again first.'
-  if (empty) return 'Nothing to post yet.'
+const disabledReason = (
+  t: ReturnType<typeof useLanguageContext>['t'],
+  teamChat: PostTeamChatState,
+  empty: boolean,
+): string | undefined => {
+  if (!teamChat.bound) return t('report.connectChatFirst')
+  if (teamChat.broken) return t('report.reconnectChatFirst')
+  if (empty) return t('report.nothingToPost')
   return undefined
 }
 
@@ -50,6 +53,7 @@ export const PostTeamReportButton = ({
   onTeamChatChanged,
 }: Props) => {
   const { message } = App.useApp()
+  const { t } = useLanguageContext()
   const [previewReport] = usePostTeamReportTelegramMutation()
   const inFlight = useRef(false)
   const [loading, setLoading] = useState(false)
@@ -65,7 +69,7 @@ export const PostTeamReportButton = ({
   const [preview, setPreview] = useState<{ round: number; data: TeamTelegramPost } | null>(null)
 
   if (!teamChat?.enabled) return null
-  const reason = disabledReason(teamChat, empty)
+  const reason = disabledReason(t, teamChat, empty)
 
   // `cycle` is the page's week for a new preview; a refresh after 409 `report_changed` names the
   // week the open modal shows, so the lead keeps reviewing the same week (WR-02, WR-03).
@@ -87,7 +91,7 @@ export const PostTeamReportButton = ({
       const code = getErrorCode(e)
       const copy = errorMessage(code)
       // A mapped refusal says what is wrong; anything else is a preview that didn't load.
-      message.error(copy === GENERIC_ERROR || code === 'network_error' ? PREVIEW_FAILED : copy)
+      message.error(copy === GENERIC_ERROR || code === 'network_error' ? t('report.previewFailed') : copy)
       if (code === 'team_chat_not_bound' || code === 'team_chat_broken' || code === 'telegram_unavailable') {
         onTeamChatChanged()
       }
@@ -107,7 +111,7 @@ export const PostTeamReportButton = ({
       disabled={reason !== undefined}
       onClick={() => void start()}
     >
-      Post to team chat
+      {t('report.postButton')}
     </Button>
   )
 

@@ -3,6 +3,19 @@ import { App } from 'antd'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CopyTeamReportButton } from './CopyTeamReportButton'
 
+// The report copy is language-aware; these tests assert the English wording.
+vi.mock('@/shared/lib/language', async () => {
+  const { translate } = await import('@/shared/lib/i18n')
+  return {
+    useLanguageContext: () => ({
+      language: 'en' as const,
+      setLanguage: vi.fn(),
+      t: (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
+        translate('en', key, params),
+    }),
+  }
+})
+
 // AntD's Tooltip measures itself; jsdom has no ResizeObserver.
 class NoopResizeObserver {
   observe() {}

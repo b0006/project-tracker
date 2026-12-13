@@ -19,24 +19,33 @@ import { PostTeamReportButton } from '@/features/PostTeamReport'
 import { errorMessage, getErrorCode } from '@/shared/api'
 import { getRouteReport, getRouteTeamReport } from '@/shared/const/router'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
-import { plural } from '@/shared/lib/plural'
+import { counted } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 import { ChannelText } from '@/shared/ui/ChannelText'
 import { UserAvatar } from '@/shared/ui/UserAvatar'
 
 const { Title, Text } = Typography
 
-const HELPER = 'This is the text for «Еженедельные отчёты». It includes only submitted reports.'
+// The Russian forms are the genitive after the counted noun in «Не отправили: N …»-style lines.
+const PEOPLE = {
+  one: 'person',
+  many: 'people',
+  ruOne: 'человек',
+  ruFew: 'человека',
+  ruMany: 'человек',
+}
 
 /** The page's `?cycle=` value for links: this week is no param. */
 const linkCycle = (ref: string) => (ref === 'current' ? undefined : ref)
 
 const TitleRow = ({ team, cycleRef }: { team?: TeamReport; cycleRef?: string }) => {
   const navigate = useNavigate()
+  const { t } = useLanguageContext()
   return (
     <Flex align="baseline" justify="space-between" gap={8} wrap>
       <Flex align="baseline" gap={8} wrap>
         <Title level={3} style={{ margin: 0 }}>
-          Team report
+          {t('report.teamTitle')}
         </Title>
         {team && (
           <Text type="secondary">
@@ -49,7 +58,7 @@ const TitleRow = ({ team, cycleRef }: { team?: TeamReport; cycleRef?: string }) 
         style={{ paddingInline: 0 }}
         onClick={() => navigate(getRouteReport(cycleRef && linkCycle(cycleRef)))}
       >
-        Open my report
+        {t('report.buttonOpen')}
       </Button>
     </Flex>
   )
@@ -58,10 +67,11 @@ const TitleRow = ({ team, cycleRef }: { team?: TeamReport; cycleRef?: string }) 
 /** Who has not submitted (U20): avatar, name and whether a draft exists. No times, no ranking. */
 const MissingList = ({ missing }: { missing: MissingMember[] }) => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   return (
     <Flex vertical gap={8}>
       <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-        Not submitted yet:
+        {t('report.notSubmittedYet')}
       </Text>
       <Flex vertical>
         {missing.map((m, i) => (
@@ -76,7 +86,7 @@ const MissingList = ({ missing }: { missing: MissingMember[] }) => {
           >
             <UserAvatar name={m.name} size="small" color={m.avatar_color} />
             <Text>{m.name}</Text>
-            <Text type="secondary">{m.has_draft ? 'Draft started' : 'No draft yet'}</Text>
+            <Text type="secondary">{m.has_draft ? t('report.draftStarted') : t('report.noDraftYet')}</Text>
           </Flex>
         ))}
       </Flex>
@@ -86,18 +96,15 @@ const MissingList = ({ missing }: { missing: MissingMember[] }) => {
 
 const Submissions = ({ team }: { team: TeamReport }) => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   if (team.expected === 0) {
-    return (
-      <Text type="secondary">
-        No members on the roster yet. Leads' reports still appear in the text.
-      </Text>
-    )
+    return <Text type="secondary">{t('report.noRoster')}</Text>
   }
   if (team.missing.length === 0) {
     return (
       <Flex align="center" gap={8}>
         <CheckCircleOutlined style={{ color: token.colorSuccess }} />
-        <Text>Everyone on the roster has submitted.</Text>
+        <Text>{t('report.allSubmitted')}</Text>
       </Flex>
     )
   }
@@ -114,6 +121,7 @@ const Submissions = ({ team }: { team: TeamReport }) => {
 export const TeamReportPage = () => {
   const [params] = useSearchParams()
   const navigate = useNavigate()
+  const { t } = useLanguageContext()
   const ref = parseReportCycleRef(params.get('cycle'))
   if (ref === null) {
     return (
@@ -122,8 +130,8 @@ export const TeamReportPage = () => {
         <Alert
           type="warning"
           showIcon
-          title="That week isn't valid. Cycle keys look like 2026-W46."
-          action={<Button onClick={() => navigate(getRouteTeamReport())}>Show this week</Button>}
+          title={t('report.invalidWeek')}
+          action={<Button onClick={() => navigate(getRouteTeamReport())}>{t('report.showThisWeek')}</Button>}
         />
       </Flex>
     )
@@ -140,19 +148,26 @@ interface Posted {
 /** The line under the Team chat line after a post (UI-SPEC "Posted"). The title is React text. */
 const PostedLine = ({ posted }: { posted: Posted }) => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
+  const suffix = t('report.postedAtSuffix', { timestamp: formatTimestamp(posted.at) })
   return (
     <Space size={8} align="start">
       <CheckCircleOutlined aria-hidden style={{ color: token.colorSuccess }} />
       <Text style={{ overflowWrap: 'anywhere' }}>
-        Posted to{' '}
         {posted.chatTitle ? (
-          <Text strong style={{ overflowWrap: 'anywhere' }}>
-            {posted.chatTitle}
-          </Text>
+          <>
+            {t('report.postedToPrefix')}{' '}
+            <Text strong style={{ overflowWrap: 'anywhere' }}>
+              {posted.chatTitle}
+            </Text>{' '}
+            {suffix}
+          </>
         ) : (
-          'the team chat'
-        )}{' '}
-        at {formatTimestamp(posted.at)}. If more people submit, you can post the updated report.
+          <>
+            {t('report.postedToDefault')}{' '}
+            {suffix}
+          </>
+        )}
       </Text>
     </Space>
   )
@@ -161,6 +176,7 @@ const PostedLine = ({ posted }: { posted: Posted }) => {
 const TeamWeekView = ({ cycleRef }: { cycleRef: string }) => {
   const navigate = useNavigate()
   const screens = Grid.useBreakpoint()
+  const { language, t } = useLanguageContext()
   // `currentData` belongs to this week only; a refetch (after Create missing drafts) keeps it.
   // Members submit while the lead has the tab open: coming back to it (focus, reconnect, or this
   // page again) asks the server again, so Copy team report never copies a stale text (UI1-WR-03).
@@ -196,7 +212,9 @@ const TeamWeekView = ({ cycleRef }: { cycleRef: string }) => {
     body = (
       <Empty
         description={
-          cycleRef === 'previous' ? 'No team report for last week.' : `No team report for ${cycleRef}.`
+          cycleRef === 'previous'
+            ? t('report.noTeamPrevious')
+            : t('report.noTeamWeek', { cycleKey: cycleRef })
         }
       />
     )
@@ -206,8 +224,8 @@ const TeamWeekView = ({ cycleRef }: { cycleRef: string }) => {
       <Alert
         type="warning"
         showIcon
-        title="There is no team report for that week yet. Reports exist only for this week and earlier."
-        action={<Button onClick={() => navigate(getRouteTeamReport())}>Show this week</Button>}
+        title={t('report.noTeamYet')}
+        action={<Button onClick={() => navigate(getRouteTeamReport())}>{t('report.showThisWeek')}</Button>}
       />
     )
   } else if (code !== null) {
@@ -215,18 +233,18 @@ const TeamWeekView = ({ cycleRef }: { cycleRef: string }) => {
       <Alert
         type="error"
         showIcon
-        title="Couldn't load the team report."
-        description={code === 'forbidden' ? errorMessage(code) : 'Check your connection and try again.'}
-        action={<Button onClick={() => void refetch()}>Reload team report</Button>}
+        title={t('report.teamLoadFailed')}
+        description={code === 'forbidden' ? errorMessage(code) : t('report.checkConnection')}
+        action={<Button onClick={() => void refetch()}>{t('report.reloadTeam')}</Button>}
       />
     )
   } else if (!team) {
     body = (
       <>
-        <Card title="Submissions">
+        <Card title={t('report.submissionsCard')}>
           <Skeleton active paragraph={{ rows: 3 }} />
         </Card>
-        <Card title="Channel text">
+        <Card title={t('report.channelTextCard')}>
           <Skeleton active paragraph={{ rows: 3 }} />
         </Card>
       </>
@@ -270,7 +288,7 @@ const TeamWeekView = ({ cycleRef }: { cycleRef: string }) => {
       <>
         <Card
           // AntD's Card head is already the contract's 16/600 heading style (UI-REVIEW fix 3).
-          title={`${team.submitted}/${team.expected} submitted`}
+          title={t('report.submittedCount', { submitted: team.submitted, expected: team.expected })}
           extra={
             team.editable ? (
               <CreateMissingDraftsButton cycle={cycleRef} disabled={!lacksDraft} />
@@ -279,19 +297,20 @@ const TeamWeekView = ({ cycleRef }: { cycleRef: string }) => {
         >
           <Submissions team={team} />
         </Card>
-        <Card title="Channel text" extra={screens.md ? actions : undefined}>
+        <Card title={t('report.channelTextCard')} extra={screens.md ? actions : undefined}>
           <Flex vertical gap={16}>
             <TeamChatLine teamChat={teamChat} />
             {posted && <PostedLine posted={posted} />}
             {!screens.md && actions}
             <Text type="secondary">
-              {HELPER}
+              {t('report.teamHelper')}
               {team.missing.length > 0 &&
-                ` ${plural(team.missing.length, 'person', 'people')} ${team.missing.length === 1 ? "hasn't" : "haven't"} submitted yet.` +
-                  ' Copying now leaves them out.'}
+                ` ${t(team.missing.length === 1 ? 'report.missingOne' : 'report.missingMany', {
+                  people: counted(team.missing.length, language, PEOPLE),
+                })}`}
             </Text>
             {empty ? (
-              <Empty description={`Nobody has submitted a report for ${team.cycle.key} yet.`} />
+              <Empty description={t('report.nobodySubmitted', { cycleKey: team.cycle.key })} />
             ) : (
               <ChannelText text={team.team_text} maxHeight={480} />
             )}

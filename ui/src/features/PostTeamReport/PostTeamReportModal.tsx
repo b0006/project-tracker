@@ -3,10 +3,13 @@ import { Alert, App, Flex, Modal, Typography, theme } from 'antd'
 import { usePostTeamReportTelegramMutation, type TeamTelegramPost } from '@/entities/Report'
 import { errorMessage, getErrorCode } from '@/shared/api'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
-import { plural } from '@/shared/lib/plural'
+import { counted, type TranslationKey } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 import { ChannelText } from '@/shared/ui/ChannelText'
 
 const { Text } = Typography
+
+type Translate = (key: TranslationKey, params?: Record<string, string | number>) => string
 
 /**
  * Who posted this exact text, when, and to which chat (its title then, from the server, never
@@ -34,25 +37,27 @@ const postedFromError = (error: unknown): PostedBy => {
   }
 }
 
-const postedDescription = ({ posted_at, posted_by }: PostedBy): string => {
-  const at = posted_at ? ` at ${formatTimestamp(posted_at)}` : ''
-  const by = posted_by ? ` by ${posted_by}` : ''
-  return at || by ? `Posted${at}${by}. Nothing has changed since.` : 'Nothing has changed since.'
+const postedDescription = ({ posted_at, posted_by }: PostedBy, t: Translate): string => {
+  const at = posted_at ? t('report.postedAt', { timestamp: formatTimestamp(posted_at) }) : ''
+  const by = posted_by ? t('report.postedBy', { name: posted_by }) : ''
+  return at || by ? t('report.postedLine', { at, by }) : t('report.nothingChanged')
 }
 
 /** "2", "2 and 3", "1, 2 and 4". */
-const listParts = (parts: readonly number[]): string =>
-  parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`
+const listParts = (parts: readonly number[], t: Translate): string =>
+  parts.length < 2
+    ? parts.join('')
+    : `${parts.slice(0, -1).join(', ')}${t('report.andWord')}${parts[parts.length - 1]}`
 
 /**
  * Parts of an earlier posting of this text whose outcome is unknown (the send may have arrived):
  * the server never sends them again (outbox WR-08), so the modal says so.
  */
-const unknownPartsNote = (parts: readonly number[]): string | null => {
+const unknownPartsNote = (parts: readonly number[], t: Translate): string | null => {
   if (parts.length === 0) return null
   return parts.length === 1
-    ? `Message ${parts[0]} may already be in the chat from an earlier try, so it isn't sent again.`
-    : `Messages ${listParts(parts)} may already be in the chat from an earlier try, so they aren't sent again.`
+    ? t('report.unknownPartOne', { parts: parts[0] })
+    : t('report.unknownPartMany', { parts: listParts(parts, t) })
 }
 
 /** The codes after which the Team chat line may be out of date, so the page refetches it. */
@@ -87,7 +92,16 @@ interface Props {
 }
 
 /** The chat title as people wrote it, or a plain noun when the server has none. */
-const chatName = (title: string | null | undefined): string => title || 'the team chat'
+const chatName = (title: string | null | undefined, t: Translate): string =>
+  title || t('report.theTeamChat')
+
+// Counted nouns in the posting copy. English stays exactly `plural`'s wording.
+const MESSAGES = {
+  one: 'message',
+  ruOne: 'сообщение',
+  ruFew: 'сообщения',
+  ruMany: 'сообщений',
+}
 
 /**
  * Post the team report to the team chat (UI-SPEC "Post to team chat", Contract 4): the exact
@@ -103,6 +117,7 @@ export const PostTeamReportModal = ({
   onReportChanged,
 }: Props) => {
   const { message } = App.useApp()
+  const { language, t } = useLanguageContext()
   const { token } = theme.useToken()
   const [postReport] = usePostTeamReportTelegramMutation()
   // The ref stops a double press before `confirmLoading` renders (the SubmitReportModal pattern).
@@ -118,10 +133,10 @@ export const PostTeamReportModal = ({
   const parts = preview.parts ?? []
   const n = parts.length
   const posted: PostedBy | null = conflict ?? preview.posted ?? null
-  const title = chatName(preview.chat_title)
+  const title = chatName(preview.chat_title, t)
   // A 409 already_posted names the parts of unknown outcome as of the confirm; else the preview's.
   const unknown = conflict?.unknown_parts ?? preview.unknown_parts ?? []
-  const unknownNote = unknownPartsNote(unknown)
+  const unknownNote = unknownPartsNote(unknown, t)
   // Posted, but parts of unknown outcome are what is missing: the report may not be complete in
   // the chat, so the Alert does not state it as fact (review round 2 IN-06, as the server's 409).
   const unsure = posted !== null && unknown.length > 0
@@ -148,7 +163,7 @@ export const PostTeamReportModal = ({
       onClose()
       message.success(
         <span style={{ overflowWrap: 'anywhere' }}>
-          Report sent to {chatName(chatTitle)}. It arrives in a few seconds.
+          {t('report.sentToast', { chat: chatName(chatTitle, t) })}
         </span>,
       )
       onPosted(chatTitle, result.posted?.posted_at ?? new Date().toISOString())
@@ -184,11 +199,11 @@ export const PostTeamReportModal = ({
       width={720}
       title={
         <span style={{ overflowWrap: 'anywhere' }}>
-          Post the {preview.cycle_key} report to {title}?
+          {t('report.postTitle', { cycleKey: preview.cycle_key, title })}
         </span>
       }
-      okText={n > 1 ? `Post ${n} messages` : 'Post report'}
-      cancelText="Cancel"
+      okText={n > 1 ? t('report.postMessages', { messages: counted(n, language, MESSAGES) }) : t('report.postReport')}
+      cancelText={t('report.cancel')}
       okButtonProps={{ disabled: refreshing || posted !== null || n === 0 }}
       confirmLoading={confirming}
       onOk={confirm}
@@ -201,12 +216,15 @@ export const PostTeamReportModal = ({
         <Text type="secondary">
           {n === 0
             ? errorMessage('nothing_to_post')
-            : `This is exactly what the chat gets, in ${plural(n, 'message')}.`}
+            : t('report.previewNote', { messages: counted(n, language, MESSAGES) })}
         </Text>
         {unknownNote && <Text type="secondary">{unknownNote}</Text>}
         {preview.submitted < preview.expected && (
           <Text>
-            {preview.submitted} of {preview.expected} submitted. Posting now leaves the others out.
+            {t('report.partiallySubmitted', {
+              submitted: preview.submitted,
+              expected: preview.expected,
+            })}
           </Text>
         )}
         {posted && (
@@ -215,14 +233,15 @@ export const PostTeamReportModal = ({
             showIcon
             title={
               <span style={{ overflowWrap: 'anywhere' }}>
-                {unsure ? 'This exact report may already be in' : 'This exact report is already in'}{' '}
-                {chatName(posted.chat_title)}.
+                {t(unsure ? 'report.maybeAlreadyIn' : 'report.alreadyIn', {
+                  chat: chatName(posted.chat_title, t),
+                })}
               </span>
             }
             description={
               unsure
-                ? `${postedDescription(posted)} To post it in full again, connect the team chat again first.`
-                : postedDescription(posted)
+                ? t('report.postFullAgain', { desc: postedDescription(posted, t) })
+                : postedDescription(posted, t)
             }
           />
         )}
@@ -233,7 +252,11 @@ export const PostTeamReportModal = ({
               <Flex key={i} vertical gap={4}>
                 {n > 1 && (
                   <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-                    Message {i + 1} of {n} · {part.chars.toLocaleString('en-US')} characters
+                    {t('report.partLabel', {
+                      index: i + 1,
+                      total: n,
+                      chars: part.chars.toLocaleString('en-US'),
+                    })}
                   </Text>
                 )}
                 <ChannelText text={part.text} />

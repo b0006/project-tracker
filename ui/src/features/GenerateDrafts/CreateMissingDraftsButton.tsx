@@ -3,13 +3,23 @@ import { App, Button, Tooltip } from 'antd'
 import { FileAddOutlined } from '@ant-design/icons'
 import { useCreateMissingDraftsMutation } from '@/entities/Report'
 import { errorMessage, getErrorCode } from '@/shared/api'
-import { plural } from '@/shared/lib/plural'
+import { counted } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 
 interface Props {
   /** `current`, `previous` or the week's key, as the page asked for the team report. */
   cycle: string
   /** Every missing member already has a draft. */
   disabled?: boolean
+}
+
+// English keeps `plural`'s wording exactly; the Russian forms follow the numeral.
+const PEOPLE = {
+  one: 'person',
+  many: 'people',
+  ruOne: 'человека',
+  ruFew: 'человек',
+  ruMany: 'человек',
 }
 
 /**
@@ -19,6 +29,7 @@ interface Props {
  */
 export const CreateMissingDraftsButton = ({ cycle, disabled = false }: Props) => {
   const { message } = App.useApp()
+  const { language, t } = useLanguageContext()
   const [createMissingDrafts] = useCreateMissingDraftsMutation()
   const inFlight = useRef(false)
   const [loading, setLoading] = useState(false)
@@ -31,8 +42,8 @@ export const CreateMissingDraftsButton = ({ cycle, disabled = false }: Props) =>
       const { created } = await createMissingDrafts({ createDraftsRequest: { cycle } }).unwrap()
       message.success(
         created === 0
-          ? 'Everyone already had a draft.'
-          : `Created drafts for ${plural(created, 'person', 'people')}.`,
+          ? t('report.allHadDrafts')
+          : t('report.draftsCreated', { people: counted(created, language, PEOPLE) }),
       )
     } catch (e: unknown) {
       message.error(errorMessage(getErrorCode(e)))
@@ -44,7 +55,7 @@ export const CreateMissingDraftsButton = ({ cycle, disabled = false }: Props) =>
 
   // A disabled button gets no pointer events, so the tooltip hangs on a wrapper.
   return (
-    <Tooltip title={disabled ? 'Everyone missing already has a draft.' : undefined}>
+    <Tooltip title={disabled ? t('report.everyoneHasDraft') : undefined}>
       <span style={{ display: 'inline-block' }}>
         <Button
           icon={<FileAddOutlined />}
@@ -52,7 +63,7 @@ export const CreateMissingDraftsButton = ({ cycle, disabled = false }: Props) =>
           disabled={disabled}
           onClick={() => void create()}
         >
-          Create missing drafts
+          {t('report.createDrafts')}
         </Button>
       </span>
     </Tooltip>

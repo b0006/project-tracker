@@ -933,4 +933,78 @@ export const ru: Record<keyof typeof en, string> = {
   'report.backToEditing': 'Вернуться к правке',
   'report.submitPreviewNote': 'Это ровно тот текст, который лид копирует в «Еженедельные отчёты».',
   'report.submitAgainNote': 'Лид увидит новую версию. Прежние версии останутся.',
+
+  // --- Страница «Командный отчёт» (TeamReportPage) ----------------------------------------------------
+  'report.teamTitle': 'Командный отчёт',
+  'report.teamHelper':
+    'Это текст для «Еженедельные отчёты». В него попадают только отправленные отчёты.',
+  'report.submissionsCard': 'Отчётность',
+  'report.channelTextCard': 'Текст для канала',
+  'report.submittedCount': '{submitted}/{expected} отправили',
+  'report.notSubmittedYet': 'Ещё не отправили:',
+  'report.draftStarted': 'Черновик начат',
+  'report.noDraftYet': 'Черновика нет',
+  'report.noRoster': 'В составе пока нет участников. Отчёты лидов всё равно попадают в текст.',
+  'report.allSubmitted': 'Все из состава отправили отчёт.',
+  'report.missingOne': '{people} ещё не отправил. Копирование сейчас оставит его вне отчёта.',
+  'report.missingMany': '{people} ещё не отправили. Копирование сейчас оставит их вне отчёта.',
+  'report.postedToPrefix': 'Опубликовано в чат',
+  'report.postedToDefault': 'Опубликовано в командном чате',
+  'report.postedAtSuffix':
+    '— {timestamp}. Если отправят ещё, можно опубликовать обновлённый отчёт.',
+  'report.noTeamPrevious': 'Командного отчёта за прошлую неделю нет.',
+  'report.noTeamWeek': 'Командного отчёта за {cycleKey} нет.',
+  'report.noTeamYet':
+    'Командного отчёта за эту неделю ещё нет. Отчёты бывают только за текущую и прошлые недели.',
+  'report.teamLoadFailed': 'Не удалось загрузить командный отчёт.',
+  'report.reloadTeam': 'Перезагрузить командный отчёт',
+  'report.nobodySubmitted': 'За {cycleKey} ещё никто не отправил отчёт.',
+
+  // --- Публикация в командный чат (features/PostTeamReport) -------------------------------------------
+  'report.postButton': 'Опубликовать в командном чате',
+  'report.connectChatFirst': 'Сначала подключите командный чат.',
+  'report.reconnectChatFirst': 'Сначала подключите командный чат заново.',
+  'report.nothingToPost': 'Публиковать пока нечего.',
+  'report.previewFailed': 'Не удалось загрузить предпросмотр. Проверьте соединение и попробуйте снова.',
+  'report.postTitle': 'Опубликовать отчёт {cycleKey} в {title}?',
+  'report.theTeamChat': 'командный чат',
+  'report.previewNote': 'Это ровно то, что получит чат, — {messages}.',
+  'report.partLabel': 'Сообщение {index} из {total} · {chars} символов',
+  'report.postMessages': 'Опубликовать {messages}',
+  'report.postReport': 'Опубликовать отчёт',
+  'report.cancel': 'Отмена',
+  'report.partiallySubmitted':
+    '{submitted} из {expected} отправили. Публикация сейчас оставит остальных вне отчёта.',
+  'report.maybeAlreadyIn': 'Этот отчёт, возможно, уже опубликован в {chat}.',
+  'report.alreadyIn': 'Этот отчёт уже опубликован в {chat}.',
+  'report.postedLine': 'Опубликовано{at}{by}. С тех пор ничего не изменилось.',
+  'report.postedAt': ' в {timestamp}',
+  'report.postedBy': ' · {name}',
+  'report.nothingChanged': 'С тех пор ничего не изменилось.',
+  'report.postFullAgain':
+    '{desc} Чтобы опубликовать полностью заново, сначала подключите командный чат снова.',
+  'report.unknownPartOne':
+    'Сообщение {parts} уже могло попасть в чат из прошлой попытки, поэтому оно не отправится снова.',
+  'report.unknownPartMany':
+    'Сообщения {parts} уже могли попасть в чат из прошлой попытки, поэтому они не отправятся снова.',
+  'report.andWord': ' и ',
+  'report.sentToast': 'Отчёт отправлен в {chat}. Он придёт через несколько секунд.',
+
+  // --- Копирование командного отчёта (features/CopyTeamReport) ----------------------------------------
+  'report.copyButton': 'Скопировать командный отчёт',
+  'report.nothingToCopy': 'Копировать пока нечего.',
+  'report.teamCopied': 'Командный отчёт скопирован. Вставьте его в «Еженедельные отчёты».',
+
+  // --- Создание недостающих черновиков (features/GenerateDrafts) --------------------------------------
+  'report.createDrafts': 'Создать недостающие черновики',
+  'report.everyoneHasDraft': 'У всех, кто не сдал, уже есть черновик.',
+  'report.allHadDrafts': 'У всех уже был черновик.',
+  'report.draftsCreated': 'Черновики созданы для {people}.',
+
+  // --- Выбор недели отчёта (widgets/ReportWeekSelector) ------------------------------------------------
+  'report.weekAria': 'Неделя отчёта',
+  'report.thisWeek': 'Эта неделя',
+  'report.lastWeek': 'Прошлая неделя',
+  'report.pastWeeks': 'Прошлые недели',
+  'report.noOlderWeeks': 'Более старых недель пока нет.',
 }

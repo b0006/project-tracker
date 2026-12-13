@@ -1,5 +1,6 @@
 import { App, Button, Tooltip } from 'antd'
 import { CopyOutlined } from '@ant-design/icons'
+import { useLanguageContext } from '@/shared/lib/language'
 
 interface Props {
   /** `team_text` exactly as the server sent it. */
@@ -22,19 +23,20 @@ export const CopyTeamReportButton = ({
   block = false,
 }: Props) => {
   const { message } = App.useApp()
+  const { t } = useLanguageContext()
 
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(text)
-      message.success('Team report copied. Paste it into «Еженедельные отчёты».')
+      message.success(t('report.teamCopied'))
     } catch {
-      message.error("Couldn't copy. Select the text below and copy it by hand.")
+      message.error(t('report.copyFailed'))
     }
   }
 
   // A disabled button gets no pointer events, so the tooltip hangs on a wrapper.
   return (
-    <Tooltip title={disabled ? 'Nothing to copy yet.' : undefined}>
+    <Tooltip title={disabled ? t('report.nothingToCopy') : undefined}>
       <span style={{ display: block ? 'block' : 'inline-block' }}>
         <Button
           type={type}
@@ -43,7 +45,7 @@ export const CopyTeamReportButton = ({
           disabled={disabled}
           onClick={() => void copy()}
         >
-          Copy team report
+          {t('report.copyButton')}
         </Button>
       </span>
     </Tooltip>

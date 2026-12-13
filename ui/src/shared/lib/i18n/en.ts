@@ -960,6 +960,80 @@ export const en = {
   'report.submitPreviewNote':
     'This is exactly what your lead copies into «Еженедельные отчёты».',
   'report.submitAgainNote': 'Your lead sees the new version. Earlier versions are kept.',
+
+  // --- Team report page (TeamReportPage) -------------------------------------------------------------
+  'report.teamTitle': 'Team report',
+  'report.teamHelper':
+    'This is the text for «Еженедельные отчёты». It includes only submitted reports.',
+  'report.submissionsCard': 'Submissions',
+  'report.channelTextCard': 'Channel text',
+  'report.submittedCount': '{submitted}/{expected} submitted',
+  'report.notSubmittedYet': 'Not submitted yet:',
+  'report.draftStarted': 'Draft started',
+  'report.noDraftYet': 'No draft yet',
+  'report.noRoster': "No members on the roster yet. Leads' reports still appear in the text.",
+  'report.allSubmitted': 'Everyone on the roster has submitted.',
+  'report.missingOne': "{people} hasn't submitted yet. Copying now leaves them out.",
+  'report.missingMany': "{people} haven't submitted yet. Copying now leaves them out.",
+  'report.postedToPrefix': 'Posted to',
+  'report.postedToDefault': 'Posted to the team chat',
+  'report.postedAtSuffix':
+    'at {timestamp}. If more people submit, you can post the updated report.',
+  'report.noTeamPrevious': 'No team report for last week.',
+  'report.noTeamWeek': 'No team report for {cycleKey}.',
+  'report.noTeamYet':
+    'There is no team report for that week yet. Reports exist only for this week and earlier.',
+  'report.teamLoadFailed': "Couldn't load the team report.",
+  'report.reloadTeam': 'Reload team report',
+  'report.nobodySubmitted': 'Nobody has submitted a report for {cycleKey} yet.',
+
+  // --- Post to team chat (features/PostTeamReport) ----------------------------------------------------
+  'report.postButton': 'Post to team chat',
+  'report.connectChatFirst': 'Connect the team chat first.',
+  'report.reconnectChatFirst': 'Connect the team chat again first.',
+  'report.nothingToPost': 'Nothing to post yet.',
+  'report.previewFailed': "Couldn't load the preview. Check your connection and try again.",
+  'report.postTitle': 'Post the {cycleKey} report to {title}?',
+  'report.theTeamChat': 'the team chat',
+  'report.previewNote': 'This is exactly what the chat gets, in {messages}.',
+  'report.partLabel': 'Message {index} of {total} · {chars} characters',
+  'report.postMessages': 'Post {messages}',
+  'report.postReport': 'Post report',
+  'report.cancel': 'Cancel',
+  'report.partiallySubmitted':
+    '{submitted} of {expected} submitted. Posting now leaves the others out.',
+  'report.maybeAlreadyIn': 'This exact report may already be in {chat}.',
+  'report.alreadyIn': 'This exact report is already in {chat}.',
+  'report.postedLine': 'Posted{at}{by}. Nothing has changed since.',
+  'report.postedAt': ' at {timestamp}',
+  'report.postedBy': ' by {name}',
+  'report.nothingChanged': 'Nothing has changed since.',
+  'report.postFullAgain':
+    '{desc} To post it in full again, connect the team chat again first.',
+  'report.unknownPartOne':
+    "Message {parts} may already be in the chat from an earlier try, so it isn't sent again.",
+  'report.unknownPartMany':
+    "Messages {parts} may already be in the chat from an earlier try, so they aren't sent again.",
+  'report.andWord': ' and ',
+  'report.sentToast': 'Report sent to {chat}. It arrives in a few seconds.',
+
+  // --- Copy team report (features/CopyTeamReport) ------------------------------------------------------
+  'report.copyButton': 'Copy team report',
+  'report.nothingToCopy': 'Nothing to copy yet.',
+  'report.teamCopied': 'Team report copied. Paste it into «Еженедельные отчёты».',
+
+  // --- Create missing drafts (features/GenerateDrafts) --------------------------------------------------
+  'report.createDrafts': 'Create missing drafts',
+  'report.everyoneHasDraft': 'Everyone missing already has a draft.',
+  'report.allHadDrafts': 'Everyone already had a draft.',
+  'report.draftsCreated': 'Created drafts for {people}.',
+
+  // --- Report week selector (widgets/ReportWeekSelector) -------------------------------------------------
+  'report.weekAria': 'Report week',
+  'report.thisWeek': 'This week',
+  'report.lastWeek': 'Last week',
+  'report.pastWeeks': 'Past weeks',
+  'report.noOlderWeeks': 'No older weeks yet.',
 } as const
 
 export type TranslationKey = keyof typeof en
