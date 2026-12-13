@@ -8,6 +8,7 @@ import {
   MinusCircleOutlined,
   WarningOutlined,
 } from '@ant-design/icons'
+import { useLanguageContext } from '@/shared/lib/language'
 import type { PhaseRow } from '../model/types'
 import { formatPhaseDates, trackWord } from '../lib/track'
 
@@ -25,6 +26,7 @@ const LOOK: Record<string, { color?: string; icon: ReactNode }> = {
 
 /** The on-track state as a tag (ADR 0031): the server's `track.state`, named in one place. */
 export const PhaseTrackTag = ({ state }: { state: string }) => {
+  const { language } = useLanguageContext()
   const look = LOOK[state] ?? LOOK.no_dates
   return (
     <Tag
@@ -33,7 +35,7 @@ export const PhaseTrackTag = ({ state }: { state: string }) => {
       data-track={state}
       style={{ marginInlineEnd: 0, flex: 'none' }}
     >
-      {trackWord(state)}
+      {trackWord(state, language)}
     </Tag>
   )
 }

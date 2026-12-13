@@ -5,6 +5,19 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { TzOverview, TzSectionRow, TzUncoveredRow } from '@/entities/TzItem'
 import { TzCoverage, TzCoverageSkeleton } from './TzCoverage'
 
+// The rows render the Phase entity's Optional tag, which reads the language context.
+vi.mock('@/shared/lib/language', async () => {
+  const { translate } = await import('@/shared/lib/i18n')
+  return {
+    useLanguageContext: () => ({
+      language: 'en' as const,
+      setLanguage: vi.fn(),
+      t: (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
+        translate('en', key, params),
+    }),
+  }
+})
+
 // jsdom has no ResizeObserver; AntD's Card and Grid helpers may ask for one.
 class NoopResizeObserver {
   observe() {}

@@ -7,6 +7,7 @@ import {
   SyncOutlined,
 } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
+import { useLanguageContext } from '@/shared/lib/language'
 import type { PhaseRow } from '../model/types'
 import { phaseStatusWord } from '../lib/statusWord'
 import './PhaseParts.css'
@@ -36,6 +37,7 @@ const STATUS_LOOK: Record<string, { color?: string; icon: ReactNode }> = {
 
 /** Outlined, icon + word, so a phase status never reads as a filled ticket status tag (U1). */
 export const PhaseStatusTag = ({ status }: { status: string }) => {
+  const { language } = useLanguageContext()
   const look = STATUS_LOOK[status] ?? STATUS_LOOK.TODO
   return (
     <Tag
@@ -44,7 +46,7 @@ export const PhaseStatusTag = ({ status }: { status: string }) => {
       icon={look.icon}
       style={{ marginInlineEnd: 0, flex: 'none' }}
     >
-      {phaseStatusWord(status)}
+      {phaseStatusWord(status, language)}
     </Tag>
   )
 }
@@ -52,13 +54,14 @@ export const PhaseStatusTag = ({ status }: { status: string }) => {
 /** A note, not a state: an outlined tag with a star (imported title text is never rewritten). */
 export const OptionalTag = () => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   return (
     <Tag
       variant="outlined"
       icon={<StarFilled aria-hidden style={{ color: token.colorWarning }} />}
       style={{ marginInlineEnd: 0, flex: 'none' }}
     >
-      Optional
+      {t('phase.optional')}
     </Tag>
   )
 }
@@ -73,6 +76,7 @@ type TitleParts = Pick<PhaseRow, 'num' | 'title' | 'theme' | 'scope'>
  */
 export const PhaseTitle = ({ phase, to }: { phase: TitleParts; to?: string }) => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   const text =
     phase.theme !== null && phase.theme !== '' ? (
       <>
@@ -91,7 +95,7 @@ export const PhaseTitle = ({ phase, to }: { phase: TitleParts; to?: string }) =>
     <Link
       to={to}
       className="phase-title-link"
-      aria-label={`Phase ${phase.num}: ${phase.title}`}
+      aria-label={t('phase.titleAria', { num: phase.num, title: phase.title })}
       style={style}
     >
       {text}

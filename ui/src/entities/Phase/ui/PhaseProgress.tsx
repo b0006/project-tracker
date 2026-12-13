@@ -1,7 +1,9 @@
 import { Flex, Progress, theme, Typography } from 'antd'
 import { progressFill } from '@/shared/lib/progressFill'
-import { plural } from '@/shared/lib/plural'
+import { counted } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 import type { PhaseProgress as PhaseProgressData } from '../model/types'
+import { OPEN_TICKET_FORMS } from '../lib/countForms'
 
 const { Text } = Typography
 
@@ -21,12 +23,13 @@ interface Props {
  */
 export const PhaseProgress = ({ num, progress, showOpen = false, maxWidth }: Props) => {
   const { token } = theme.useToken()
+  const { language, t } = useLanguageContext()
   const { done, total, open_tickets: open } = progress
   const small = { fontSize: token.fontSizeSM }
   if (total === 0) {
     return (
       <Text type="secondary" style={small}>
-        No tickets yet
+        {t('phase.noTicketsYet')}
       </Text>
     )
   }
@@ -38,14 +41,14 @@ export const PhaseProgress = ({ num, progress, showOpen = false, maxWidth }: Pro
         {...progressFill(done, total)}
         showInfo={false}
         strokeColor={token.colorSuccess}
-        aria-label={`Phase ${num} tickets`}
+        aria-label={t('phase.progressAria', { num })}
         // AntD sets aria-valuenow to the fill percent; say the count instead (UI2-WR-05).
-        aria-valuetext={`${done} of ${total} done`}
+        aria-valuetext={t('phase.progressValue', { done, total })}
         style={{ flex: '1 1 80px', minWidth: 80, margin: 0 }}
       />
       <Text type="secondary" style={{ ...small, flex: 'none' }}>
-        {done} / {total} done
-        {showOpen && open > 0 ? ` · ${plural(open, 'open ticket')}` : null}
+        {t('phase.progressDone', { done, total })}
+        {showOpen && open > 0 ? ` · ${counted(open, language, OPEN_TICKET_FORMS)}` : null}
       </Text>
     </Flex>
   )

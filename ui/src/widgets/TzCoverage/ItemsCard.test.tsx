@@ -8,6 +8,19 @@ import type { TzItemRow } from '@/entities/TzItem'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { ItemsCard, type ItemsCardProps, type TzFilters } from './ItemsCard'
 
+// The rows render the Phase entity's Optional tag, which reads the language context.
+vi.mock('@/shared/lib/language', async () => {
+  const { translate } = await import('@/shared/lib/i18n')
+  return {
+    useLanguageContext: () => ({
+      language: 'en' as const,
+      setLanguage: vi.fn(),
+      t: (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
+        translate('en', key, params),
+    }),
+  }
+})
+
 const NO_FILTERS: TzFilters = { section: null, status: null, uncovered: false, differs: false, q: '' }
 
 // jsdom has no ResizeObserver; AntD's Select, Tooltip and Card helpers may ask for one.

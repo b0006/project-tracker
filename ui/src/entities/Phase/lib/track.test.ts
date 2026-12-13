@@ -28,33 +28,34 @@ describe('phase dates', () => {
 
 describe('track words', () => {
   it('names every state and falls back to the raw one', () => {
-    expect(trackWord('on_track')).toBe('On track')
-    expect(trackWord('behind')).toBe('Behind')
-    expect(trackWord('overdue')).toBe('Overdue')
-    expect(trackWord('upcoming')).toBe('Not started')
-    expect(trackWord('no_dates')).toBe('No dates')
-    expect(trackWord('done')).toBe('Done')
-    expect(trackWord('paused')).toBe('paused')
+    // The helpers read the dictionaries: the tests pin the English source of truth (`'en'`).
+    expect(trackWord('on_track', 'en')).toBe('On track')
+    expect(trackWord('behind', 'en')).toBe('Behind')
+    expect(trackWord('overdue', 'en')).toBe('Overdue')
+    expect(trackWord('upcoming', 'en')).toBe('Not started')
+    expect(trackWord('no_dates', 'en')).toBe('No dates')
+    expect(trackWord('done', 'en')).toBe('Done')
+    expect(trackWord('paused', 'en')).toBe('paused')
   })
 
   it('says what the plan expects, in counts', () => {
-    expect(trackLine({ track: track('behind', 7, 2), progress: progress(5, 10) })).toBe(
+    expect(trackLine({ track: track('behind', 7, 2), progress: progress(5, 10) }, 'en')).toBe(
       'plan: 7 of 10 done by today · 2 days left',
     )
-    expect(trackLine({ track: track('on_track', 9, 0), progress: progress(9, 10) })).toBe(
+    expect(trackLine({ track: track('on_track', 9, 0), progress: progress(9, 10) }, 'en')).toBe(
       'plan: 9 of 10 done by today · due today',
     )
-    expect(trackLine({ track: track('on_track', 0, 1), progress: progress(0, 0) })).toBe(
+    expect(trackLine({ track: track('on_track', 0, 1), progress: progress(0, 0) }, 'en')).toBe(
       '1 day left',
     )
-    expect(trackLine({ track: track('overdue', 10, -3), progress: progress(9, 10) })).toBe(
+    expect(trackLine({ track: track('overdue', 10, -3), progress: progress(9, 10) }, 'en')).toBe(
       '3 days late',
     )
   })
 
   it('adds nothing for a phase without dates, not started or closed', () => {
-    expect(trackLine({ track: track('no_dates', null, null), progress: progress(0, 3) })).toBeNull()
-    expect(trackLine({ track: track('upcoming', 0, 14), progress: progress(0, 3) })).toBeNull()
-    expect(trackLine({ track: track('done', 3, -2), progress: progress(3, 3) })).toBeNull()
+    expect(trackLine({ track: track('no_dates', null, null), progress: progress(0, 3) }, 'en')).toBeNull()
+    expect(trackLine({ track: track('upcoming', 0, 14), progress: progress(0, 3) }, 'en')).toBeNull()
+    expect(trackLine({ track: track('done', 3, -2), progress: progress(3, 3) }, 'en')).toBeNull()
   })
 })

@@ -1034,6 +1034,28 @@ export const en = {
   'report.lastWeek': 'Last week',
   'report.pastWeeks': 'Past weeks',
   'report.noOlderWeeks': 'No older weeks yet.',
+
+  // --- Phase entity: the status words, the track signal and the phase tags (ADR 0031) -------------
+  'phase.statusTodo': 'To do',
+  'phase.statusInProgress': 'In progress',
+  'phase.statusDone': 'Done',
+  'phase.trackNoDates': 'No dates',
+  'phase.trackUpcoming': 'Not started',
+  'phase.trackOnTrack': 'On track',
+  'phase.trackBehind': 'Behind',
+  'phase.trackOverdue': 'Overdue',
+  'phase.optional': 'Optional',
+  'phase.titleAria': 'Phase {num}: {title}',
+  'phase.depAria': 'Phase {num}: {title}, {status}',
+  'phase.waitingOn': 'Waiting on',
+  'phase.noTicketsYet': 'No tickets yet',
+  'phase.progressDone': '{done} / {total} done',
+  'phase.progressAria': 'Phase {num} tickets',
+  'phase.progressValue': '{done} of {total} done',
+  'phase.linePlan': 'plan: {expected} of {total} done by today · {due}',
+  'phase.lineDueToday': 'due today',
+  'phase.lineDaysLeft': '{count} left',
+  'phase.lineDaysLate': '{count} late',
 } as const
 
 export type TranslationKey = keyof typeof en
