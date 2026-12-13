@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { Button, Flex, Modal, Typography } from 'antd'
 import { SendOutlined } from '@ant-design/icons'
 import { useSubmitReportMutation, type ReportSections, type SubmitResult } from '@/entities/Report'
+import { useLanguageContext } from '@/shared/lib/language'
 import { ChannelText } from '@/shared/ui/ChannelText'
 
 const { Text } = Typography
@@ -58,6 +59,7 @@ export const SubmitReportModal = ({
   onSubmitted,
   onError,
 }: Props) => {
+  const { t } = useLanguageContext()
   const [submitReport] = useSubmitReportMutation()
   // The ref stops a double click before the loading state renders (as TakeButton does).
   const inFlight = useRef(false)
@@ -124,16 +126,18 @@ export const SubmitReportModal = ({
         loading={previewing}
         onClick={() => void start()}
       >
-        {again ? 'Submit again' : 'Submit report'}
+        {again ? t('report.submitAgain') : t('report.submit')}
       </Button>
       <Modal
         open={open}
         width={720}
         title={
-          again ? `Submit an updated report for ${cycleKey}?` : `Submit your report for ${cycleKey}?`
+          again
+            ? t('report.submitUpdatedTitle', { cycleKey })
+            : t('report.submitTitle', { cycleKey })
         }
-        okText="Submit report"
-        cancelText="Back to editing"
+        okText={t('report.submit')}
+        cancelText={t('report.backToEditing')}
         confirmLoading={confirming}
         onOk={confirm}
         onCancel={() => {
@@ -144,10 +148,10 @@ export const SubmitReportModal = ({
       >
         <Flex vertical gap={16}>
           <Text type="secondary">
-            This is exactly what your lead copies into «Еженедельные отчёты».
+            {t('report.submitPreviewNote')}
           </Text>
           {preview && <ChannelText text={preview.result.rendered_text} maxHeight="60vh" />}
-          {again && <Text>Your lead sees the new version. Earlier versions are kept.</Text>}
+          {again && <Text>{t('report.submitAgainNote')}</Text>}
         </Flex>
       </Modal>
     </>

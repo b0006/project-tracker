@@ -17,25 +17,21 @@ import { ReportEditor, type ReportEditorHandle } from '@/features/EditReport'
 import { getErrorCode } from '@/shared/api'
 import { getRouteReport, getRouteTeamReport } from '@/shared/const/router'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
+import { useLanguageContext } from '@/shared/lib/language'
 import { ChannelText } from '@/shared/ui/ChannelText'
 
 const { Title, Text } = Typography
-
-const SECTION_TITLES: [keyof Pick<ReportSubmission, 'done' | 'planned' | 'problems'>, string][] = [
-  ['done', 'Что сделано'],
-  ['planned', 'Что планируем'],
-  ['problems', 'Сложности'],
-]
 
 /** `cycle` is the page's `?cycle=` value, kept on the lead's link to the team report. */
 const TitleRow = ({ report, cycle }: { report?: Report; cycle?: string }) => {
   const isLead = useSelector(selectIsLead)
   const navigate = useNavigate()
+  const { t } = useLanguageContext()
   return (
     <Flex align="baseline" justify="space-between" gap={8} wrap style={{ maxWidth: 880 }}>
       <Flex align="baseline" gap={8} wrap>
         <Title level={3} style={{ margin: 0 }}>
-          My report
+          {t('report.myTitle')}
         </Title>
         {report && (
           <>
@@ -48,7 +44,7 @@ const TitleRow = ({ report, cycle }: { report?: Report; cycle?: string }) => {
       </Flex>
       {isLead && (
         <Button type="link" style={{ paddingInline: 0 }} onClick={() => navigate(getRouteTeamReport(cycle))}>
-          See the team report
+          {t('report.seeTeamReport')}
         </Button>
       )}
     </Flex>
@@ -57,18 +53,24 @@ const TitleRow = ({ report, cycle }: { report?: Report; cycle?: string }) => {
 
 /** An older week (U19): the latest submission as it was sent, or a note that there was none. */
 const ReadOnlyWeek = ({ report }: { report: Report }) => {
+  const { t } = useLanguageContext()
   const submission = report.latest_submission
   const key = report.cycle.key
+  const sectionTitles: [keyof Pick<ReportSubmission, 'done' | 'planned' | 'problems'>, string][] = [
+    ['done', t('report.sectionDone')],
+    ['planned', t('report.sectionPlanned')],
+    ['problems', t('report.sectionProblems')],
+  ]
   return (
     <Flex vertical gap={24} style={{ maxWidth: 880 }}>
       <Alert
         type="info"
         showIcon
-        title={`Reports for ${key} are read-only. You can change this week's and last week's reports.`}
+        title={t('report.readOnlyWeek', { cycleKey: key })}
       />
       {submission ? (
         <>
-          {SECTION_TITLES.map(([field, title]) => (
+          {sectionTitles.map(([field, title]) => (
             <Flex vertical gap={8} key={field}>
               <Title level={5} style={{ margin: 0 }}>
                 {title}
@@ -77,11 +79,14 @@ const ReadOnlyWeek = ({ report }: { report: Report }) => {
             </Flex>
           ))}
           <Text type="secondary">
-            {`Submitted ${formatTimestamp(submission.submitted_at)} · version ${submission.version}`}
+            {t('report.submittedVersion', {
+              timestamp: formatTimestamp(submission.submitted_at),
+              version: submission.version,
+            })}
           </Text>
         </>
       ) : (
-        <Empty description={`You didn't submit a report for ${key}.`} />
+        <Empty description={t('report.noneSubmitted', { cycleKey: key })} />
       )}
     </Flex>
   )
@@ -96,6 +101,7 @@ const ReadOnlyWeek = ({ report }: { report: Report }) => {
 export const ReportPage = () => {
   const [params] = useSearchParams()
   const navigate = useNavigate()
+  const { t } = useLanguageContext()
   const ref = parseReportCycleRef(params.get('cycle'))
   if (ref === null) {
     return (
@@ -104,8 +110,8 @@ export const ReportPage = () => {
         <Alert
           type="warning"
           showIcon
-          title="That week isn't valid. Cycle keys look like 2026-W46."
-          action={<Button onClick={() => navigate(getRouteReport())}>Show this week</Button>}
+          title={t('report.invalidWeek')}
+          action={<Button onClick={() => navigate(getRouteReport())}>{t('report.showThisWeek')}</Button>}
         />
       </Flex>
     )
@@ -115,6 +121,7 @@ export const ReportPage = () => {
 
 const ReportWeekView = ({ cycleRef }: { cycleRef: string }) => {
   const navigate = useNavigate()
+  const { t } = useLanguageContext()
   const editor = useRef<ReportEditorHandle>(null)
   // Opening an editable week creates its draft on the server (D-05); a past week only reads.
   // `currentData` belongs to this week only, and later refetches never cover the editor.
@@ -151,11 +158,11 @@ const ReportWeekView = ({ cycleRef }: { cycleRef: string }) => {
       return
     }
     modal.confirm({
-      title: "Your latest changes aren't saved",
-      content: 'Copy your text first if you need it. Switch weeks anyway?',
-      okText: 'Switch anyway',
+      title: t('report.unsavedTitle'),
+      content: t('report.unsavedBody'),
+      okText: t('report.switchAnyway'),
       okButtonProps: { danger: true },
-      cancelText: 'Stay here',
+      cancelText: t('report.stayHere'),
       onOk: () => navigate(getRouteReport(cycle)),
     })
   }
@@ -173,8 +180,8 @@ const ReportWeekView = ({ cycleRef }: { cycleRef: string }) => {
       <Alert
         type="warning"
         showIcon
-        title="There is no report for that week yet. Reports exist only for this week and earlier."
-        action={<Button onClick={() => navigate(getRouteReport())}>Show this week</Button>}
+        title={t('report.noFutureWeek')}
+        action={<Button onClick={() => navigate(getRouteReport())}>{t('report.showThisWeek')}</Button>}
       />
     )
   } else if (isError && !currentData && !missing) {
@@ -182,16 +189,16 @@ const ReportWeekView = ({ cycleRef }: { cycleRef: string }) => {
       <Alert
         type="error"
         showIcon
-        title="Couldn't load your report."
-        description="Check your connection and try again."
-        action={<Button onClick={() => void refetch()}>Reload report</Button>}
+        title={t('report.loadFailed')}
+        description={t('report.checkConnection')}
+        action={<Button onClick={() => void refetch()}>{t('report.reload')}</Button>}
       />
     )
   } else if (missing) {
     content = (
       <Empty
         description={
-          cycleRef === 'previous' ? 'No report for last week.' : `No report for ${cycleRef}.`
+          cycleRef === 'previous' ? t('report.noReportPrevious') : t('report.noReportWeek', { cycleKey: cycleRef })
         }
       />
     )
@@ -208,7 +215,7 @@ const ReportWeekView = ({ cycleRef }: { cycleRef: string }) => {
           <Alert
             type="info"
             showIcon
-            title="This is last week's report. You can still edit and submit it until this week ends."
+            title={t('report.previousEditable')}
             style={{ maxWidth: 880 }}
           />
         )}

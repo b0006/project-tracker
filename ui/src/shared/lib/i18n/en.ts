@@ -894,6 +894,72 @@ export const en = {
   'report.buttonStart': 'Start my report',
   'report.buttonOpen': 'Open my report',
   'report.buttonView': 'View my report',
+
+  // --- My report page (ReportPage) -----------------------------------------------------------------
+  'report.myTitle': 'My report',
+  'report.seeTeamReport': 'See the team report',
+  'report.sectionDone': 'Что сделано',
+  'report.sectionPlanned': 'Что планируем',
+  'report.sectionProblems': 'Сложности',
+  'report.readOnlyWeek':
+    "Reports for {cycleKey} are read-only. You can change this week's and last week's reports.",
+  'report.submittedVersion': 'Submitted {timestamp} · version {version}',
+  'report.noneSubmitted': "You didn't submit a report for {cycleKey}.",
+  'report.invalidWeek': "That week isn't valid. Cycle keys look like 2026-W46.",
+  'report.showThisWeek': 'Show this week',
+  'report.unsavedTitle': "Your latest changes aren't saved",
+  'report.unsavedBody': 'Copy your text first if you need it. Switch weeks anyway?',
+  'report.switchAnyway': 'Switch anyway',
+  'report.stayHere': 'Stay here',
+  'report.noFutureWeek':
+    'There is no report for that week yet. Reports exist only for this week and earlier.',
+  'report.loadFailed': "Couldn't load your report.",
+  'report.checkConnection': 'Check your connection and try again.',
+  'report.reload': 'Reload report',
+  'report.noReportPrevious': 'No report for last week.',
+  'report.noReportWeek': 'No report for {cycleKey}.',
+  'report.previousEditable':
+    "This is last week's report. You can still edit and submit it until this week ends.",
+
+  // --- The report editor, its alerts and the submit modal (features/EditReport) --------------------
+  'report.doneHelper':
+    'Built from your activity this week, one line per ticket. Edit it freely.',
+  'report.donePlaceholder': '- UL-12 Что сделали',
+  'report.plannedHelper': 'What you plan next, one line per ticket.',
+  'report.plannedPlaceholder': '- UL-15 Что дальше',
+  'report.saving': 'Saving…',
+  'report.savedAt': 'Saved {timestamp}',
+  'report.saveError':
+    "Couldn't save. Your text is still here; we'll try again when you type.",
+  'report.submittedEditedNow':
+    "Submitted {timestamp}. You've changed it since; submit again so your lead sees the changes.",
+  'report.submittedSimple': 'Submitted {timestamp}',
+  'report.textCopied': 'Your text copied.',
+  'report.copyFailed': "Couldn't copy. Select the text below and copy it by hand.",
+  'report.copyMyText': 'Copy my text',
+  'report.reloadDraft': 'Reload draft',
+  'report.leftUnsaved': "Couldn't save your latest report edits.",
+  'report.submittedToast': 'Report submitted for {cycleKey}.',
+  'report.updatedSubmittedToast': 'Updated report submitted for {cycleKey}.',
+  'report.rebuildTitle': "Rebuild the draft from this week's activity?",
+  'report.rebuildBody':
+    "This replaces all three sections with a fresh draft, including what you wrote yourself, and clears «Сложности». Your submitted reports don't change.",
+  'report.rebuildOk': 'Rebuild draft',
+  'report.keepMyText': 'Keep my text',
+  'report.rebuilt': 'Draft rebuilt from your activity.',
+  'report.regenerate': 'Regenerate from activity',
+  'report.blockedHintsTitle': 'Your blocked tickets, in case they belong here:',
+  'report.dailyHintsTitle': 'From your dailies, in case they belong here:',
+  'report.githubHintsTitle': 'From GitHub, in case they belong here:',
+  'report.total': 'Total {count} / {max}',
+  'report.submit': 'Submit report',
+  'report.submitAgain': 'Submit again',
+  'report.submitTitle': 'Submit your report for {cycleKey}?',
+  'report.submitUpdatedTitle': 'Submit an updated report for {cycleKey}?',
+  'report.backToEditing': 'Back to editing',
+  'report.submitPreviewNote':
+    'This is exactly what your lead copies into «Еженедельные отчёты».',
+  'report.submitAgainNote': 'Your lead sees the new version. Earlier versions are kept.',
 } as const
 
 export type TranslationKey = keyof typeof en

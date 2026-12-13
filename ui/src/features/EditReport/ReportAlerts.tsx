@@ -1,5 +1,6 @@
 import { Alert, Button, Flex, Typography } from 'antd'
 import { errorMessage, getErrorCode, getErrorKeys } from '@/shared/api'
+import { useLanguageContext } from '@/shared/lib/language'
 
 const { Text } = Typography
 
@@ -44,20 +45,23 @@ interface StaleProps {
  * 409 `stale_draft`: someone else (another tab, an AI client) saved this draft. Autosave is
  * paused; Copy my text comes first so the member's words survive the reload.
  */
-export const StaleDraftAlert = ({ onCopy, onReload, reloading }: StaleProps) => (
-  <Alert
-    type="warning"
-    showIcon
-    title={errorMessage('stale_draft')}
-    action={
-      <Flex gap={8} wrap>
-        <Button size="small" onClick={onCopy}>
-          Copy my text
-        </Button>
-        <Button size="small" loading={reloading} onClick={onReload}>
-          Reload draft
-        </Button>
-      </Flex>
-    }
-  />
-)
+export const StaleDraftAlert = ({ onCopy, onReload, reloading }: StaleProps) => {
+  const { t } = useLanguageContext()
+  return (
+    <Alert
+      type="warning"
+      showIcon
+      title={errorMessage('stale_draft')}
+      action={
+        <Flex gap={8} wrap>
+          <Button size="small" onClick={onCopy}>
+            {t('report.copyMyText')}
+          </Button>
+          <Button size="small" loading={reloading} onClick={onReload}>
+            {t('report.reloadDraft')}
+          </Button>
+        </Flex>
+      }
+    />
+  )
+}

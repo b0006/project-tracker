@@ -9,6 +9,19 @@ import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { RoutePaths } from '@/shared/const/router'
 import { ReportPage } from './ReportPage'
 
+// The report copy is language-aware; these tests assert the English wording.
+vi.mock('@/shared/lib/language', async () => {
+  const { translate } = await import('@/shared/lib/i18n')
+  return {
+    useLanguageContext: () => ({
+      language: 'en' as const,
+      setLanguage: vi.fn(),
+      t: (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
+        translate('en', key, params),
+    }),
+  }
+})
+
 // AntD's Select, TextArea autoSize and Typography measure themselves; jsdom has no ResizeObserver.
 class NoopResizeObserver {
   observe() {}

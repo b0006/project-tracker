@@ -13,7 +13,10 @@ import { formatDayShort } from '@/entities/Daily'
 import { TicketKey } from '@/entities/Ticket'
 import { errorMessage, getErrorCode, getErrorKeys } from '@/shared/api'
 import { getRouteTicket } from '@/shared/const/router'
+import type { Language } from '@/shared/const/languages'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
+import { translate } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 import { safeGithubUrl } from '@/shared/lib/safeGithubUrl'
 import { ReportTooLongAlert, StaleDraftAlert, UnknownKeysAlert } from './ReportAlerts'
 import { SubmitReportModal, type SubmitRequest } from './SubmitReportModal'
@@ -48,20 +51,22 @@ interface SectionSpec {
   placeholder?: string
 }
 
-const SECTIONS: SectionSpec[] = [
+// The section titles mirror the channel's Russian headings in both languages (the report text is
+// copied into «Еженедельные отчёты»); the helpers and placeholders follow the UI language.
+const reportSectionsSpecs = (t: ReturnType<typeof useLanguageContext>['t']): SectionSpec[] => [
   {
     field: 'done',
-    title: 'Что сделано',
-    helper: 'Built from your activity this week, one line per ticket. Edit it freely.',
-    placeholder: '- UL-12 Что сделали',
+    title: t('report.sectionDone'),
+    helper: t('report.doneHelper'),
+    placeholder: t('report.donePlaceholder'),
   },
   {
     field: 'planned',
-    title: 'Что планируем',
-    helper: 'What you plan next, one line per ticket.',
-    placeholder: '- UL-15 Что дальше',
+    title: t('report.sectionPlanned'),
+    helper: t('report.plannedHelper'),
+    placeholder: t('report.plannedPlaceholder'),
   },
-  { field: 'problems', title: 'Сложности' },
+  { field: 'problems', title: t('report.sectionProblems') },
 ]
 
 // The same `UL-n` tokens the server checks (case-insensitive), compared upper-cased.
@@ -93,17 +98,16 @@ interface Props {
   ref?: Ref<ReportEditorHandle>
 }
 
-const SAVE_ERROR = "Couldn't save. Your text is still here; we'll try again when you type."
-
 const SaveStatusLine = ({ status, savedAt }: { status: SaveStatus; savedAt: string | null }) => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   const text =
     status === 'saving'
-      ? 'Saving…'
+      ? t('report.saving')
       : status === 'saved' && savedAt
-        ? `Saved ${formatTimestamp(savedAt)}`
+        ? t('report.savedAt', { timestamp: formatTimestamp(savedAt) })
         : status === 'error'
-          ? SAVE_ERROR
+          ? t('report.saveError')
           : ''
   return (
     <div
@@ -119,14 +123,16 @@ const SaveStatusLine = ({ status, savedAt }: { status: SaveStatus; savedAt: stri
   )
 }
 
-const submittedLine = (r: Report): string | null => {
+const submittedLine = (r: Report, language: Language): string | null => {
   const s = r.latest_submission
   if (!s) return null
   const at = formatTimestamp(s.submitted_at)
   if (r.status === 'edited_after_submit') {
-    return `Submitted ${at}. You've changed it since; submit again so your lead sees the changes.`
+    return translate(language, 'report.submittedEditedNow', { timestamp: at })
   }
-  return `Submitted ${at}${s.version >= 2 ? ` · version ${s.version}` : ''}`
+  return s.version >= 2
+    ? translate(language, 'report.submittedVersion', { timestamp: at, version: s.version })
+    : translate(language, 'report.submittedSimple', { timestamp: at })
 }
 
 /**
@@ -139,6 +145,8 @@ const submittedLine = (r: Report): string | null => {
  */
 export const ReportEditor = ({ report, cycle, onReportChange, onReadOnly, ref }: Props) => {
   const { message, modal } = App.useApp()
+  const { language, t } = useLanguageContext()
+  const sections = reportSectionsSpecs(t)
   const { token } = theme.useToken()
   const screens = Grid.useBreakpoint()
   const phone = !screens.md
@@ -169,33 +177,33 @@ export const ReportEditor = ({ report, cycle, onReportChange, onReadOnly, ref }:
     onReadOnly?.()
   }
 
-  const copySections = async (sections: ReportSections) => {
-    const text = SECTIONS.map((s) => `${s.title}\n${sections[s.field]}`).join('\n\n')
+  const copySections = async (sectionsToCopy: ReportSections) => {
+    const text = sections.map((s) => `${s.title}\n${sectionsToCopy[s.field]}`).join('\n\n')
     try {
       await navigator.clipboard.writeText(text)
-      message.success('Your text copied.')
+      message.success(t('report.textCopied'))
     } catch {
-      message.error("Couldn't copy. Select the text below and copy it by hand.")
+      message.error(t('report.copyFailed'))
     }
   }
 
   // The editor is gone, so the toast carries the text (UI1-WR-01).
-  const leftUnsaved = (sections: ReportSections) => {
+  const leftUnsaved = (pending: ReportSections) => {
     const key = `report-unsaved-${reportId}`
     message.error({
       key,
       duration: 0,
       content: (
         <Flex component="span" align="center" gap={8} wrap style={{ display: 'inline-flex' }}>
-          <span>Couldn't save your latest report edits.</span>
+          <span>{t('report.leftUnsaved')}</span>
           <Button
             size="small"
             onClick={() => {
               message.destroy(key)
-              void copySections(sections)
+              void copySections(pending)
             }}
           >
-            Copy my text
+            {t('report.copyMyText')}
           </Button>
         </Flex>
       ),
@@ -276,8 +284,8 @@ export const ReportEditor = ({ report, cycle, onReportChange, onReadOnly, ref }:
     })
     message.success(
       again
-        ? `Updated report submitted for ${report.cycle.key}.`
-        : `Report submitted for ${report.cycle.key}.`,
+        ? t('report.updatedSubmittedToast', { cycleKey: report.cycle.key })
+        : t('report.submittedToast', { cycleKey: report.cycle.key }),
     )
   }
 
@@ -285,12 +293,11 @@ export const ReportEditor = ({ report, cycle, onReportChange, onReadOnly, ref }:
     if (submittingRef.current) return
     await autosave.flush()
     modal.confirm({
-      title: "Rebuild the draft from this week's activity?",
-      content:
-        "This replaces all three sections with a fresh draft, including what you wrote yourself, and clears «Сложности». Your submitted reports don't change.",
-      okText: 'Rebuild draft',
+      title: t('report.rebuildTitle'),
+      content: t('report.rebuildBody'),
+      okText: t('report.rebuildOk'),
       okButtonProps: { danger: true },
-      cancelText: 'Keep my text',
+      cancelText: t('report.keepMyText'),
       // Returning the promise keeps Rebuild draft loading until the new draft lands.
       // The revision is read at confirm time: a stale one is 409 `stale_draft`, so an edit
       // saved elsewhere since this copy is never discarded.
@@ -298,7 +305,7 @@ export const ReportEditor = ({ report, cycle, onReportChange, onReadOnly, ref }:
         try {
           const reportRegenerateRequest = { revision: autosave.getRevision() }
           replaceWith(await regenerateReport({ reportId, reportRegenerateRequest }).unwrap())
-          message.success('Draft rebuilt from your activity.')
+          message.success(t('report.rebuilt'))
         } catch (e: unknown) {
           handleError(e)
         }
@@ -329,7 +336,7 @@ export const ReportEditor = ({ report, cycle, onReportChange, onReadOnly, ref }:
   // Optional in the generated type (an additive field): a missing list is no hints.
   const dailyHints = latest.daily_hints ?? []
   const total = values.done.length + values.planned.length + values.problems.length
-  const submitted = submittedLine(latest)
+  const submitted = submittedLine(latest, language)
 
   const submitButton = (
     <SubmitReportModal
@@ -360,7 +367,7 @@ export const ReportEditor = ({ report, cycle, onReportChange, onReadOnly, ref }:
       disabled={submitting}
       onClick={() => void regenerate()}
     >
-      Regenerate from activity
+      {t('report.regenerate')}
     </Button>
   )
 
@@ -379,7 +386,7 @@ export const ReportEditor = ({ report, cycle, onReportChange, onReadOnly, ref }:
         {problem?.code === 'report_too_long' && <ReportTooLongAlert error={problem.error} />}
       </Flex>
 
-      {SECTIONS.map((s) => {
+      {sections.map((s) => {
         const headingId = `${baseId}-${s.field}-title`
         const helperId = `${baseId}-${s.field}-helper`
         const errorId = `${baseId}-${s.field}-error`
@@ -424,7 +431,7 @@ export const ReportEditor = ({ report, cycle, onReportChange, onReadOnly, ref }:
             {isProblems && latest.blocked_hints.length > 0 && (
               <Flex vertical gap={4} style={{ marginTop: fieldError ? 8 : 16 }}>
                 <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-                  Your blocked tickets, in case they belong here:
+                  {t('report.blockedHintsTitle')}
                 </Text>
                 {latest.blocked_hints.map((h) => (
                   <Flex key={h.key} align="center" gap={8} style={{ minWidth: 0 }}>
@@ -455,7 +462,7 @@ export const ReportEditor = ({ report, cycle, onReportChange, onReadOnly, ref }:
                 style={{ marginTop: fieldError || latest.blocked_hints.length > 0 ? 8 : 16 }}
               >
                 <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-                  From your dailies, in case they belong here:
+                  {t('report.dailyHintsTitle')}
                 </Text>
                 {/* Display only (D-15): no Insert action, the member's text is never touched. */}
                 {dailyHints.map((h, i) => {
@@ -481,7 +488,7 @@ export const ReportEditor = ({ report, cycle, onReportChange, onReadOnly, ref }:
                 }}
               >
                 <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-                  From GitHub, in case they belong here:
+                  {t('report.githubHintsTitle')}
                 </Text>
                 {/* Suggestions only (D-27): the member's text is never touched. React text only. */}
                 {latest.github_hints.map((h, i) => {
@@ -494,7 +501,7 @@ export const ReportEditor = ({ report, cycle, onReportChange, onReadOnly, ref }:
                           href={href}
                           target="_blank"
                           rel="noopener noreferrer"
-                          title={`${h.text} (opens GitHub in a new tab)`}
+                          title={`${h.text}${t('ticket.devOpensGithub')}`}
                           style={hintTextStyle}
                         >
                           {h.text}
@@ -521,7 +528,7 @@ export const ReportEditor = ({ report, cycle, onReportChange, onReadOnly, ref }:
               color: total > TOTAL_MAX ? token.colorError : token.colorTextSecondary,
             }}
           >
-            {`Total ${fmt(total)} / ${fmt(TOTAL_MAX)}`}
+            {t('report.total', { count: fmt(total), max: fmt(TOTAL_MAX) })}
           </Text>
         )}
         {submitted && <Text type="secondary">{submitted}</Text>}
