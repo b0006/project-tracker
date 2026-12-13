@@ -892,7 +892,7 @@ Plans:
 - [x] 13-06-PLAN.md — Wave 6: Report (my + team)
 - [x] 13-07-PLAN.md — Wave 7: Roadmap + Phase
 - [x] 13-08-PLAN.md — Wave 8: ТЗ coverage
-- [ ] 13-09-PLAN.md — Wave 9: Meetings
+- [x] 13-09-PLAN.md — Wave 9: Meetings
 - [ ] 13-10-PLAN.md — Wave 10: Docs
 - [ ] 13-11-PLAN.md — Wave 11: GitHub
 - [ ] 13-12-PLAN.md — Wave 12: Users
