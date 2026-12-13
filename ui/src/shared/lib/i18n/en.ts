@@ -1319,6 +1319,15 @@ export const en = {
   'roadmap.import.skippedTicketsInPhases': 'Skipped {count} in skipped phases.',
   'roadmap.import.leftOutDeps': 'Left out {count} between phases already in the tracker, on skipped phases, or that would close a loop.',
   'roadmap.import.andWord': ' and ',
+
+  // --- ТЗ coverage page: status words and the item parts (entities/TzItem) -------------------------
+  // ТЗ codes, section titles and item texts are the spec's own words: they stay verbatim. `ТЗ`
+  // itself is never translated (nav.tz is «ТЗ» in both languages).
+  'tz.statusNotStarted': 'Not started',
+  'tz.statusInProgress': 'In progress',
+  'tz.statusDone': 'Done',
+  'tz.statusDropped': 'Dropped',
+  'tz.barAria': '{label}: {done} done, {inProgress} in progress, {notStarted} not started',
 } as const
 
 export type TranslationKey = keyof typeof en

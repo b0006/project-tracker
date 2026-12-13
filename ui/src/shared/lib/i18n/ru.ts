@@ -1292,4 +1292,11 @@ export const ru: Record<keyof typeof en, string> = {
   'roadmap.import.skippedTicketsInPhases': 'Пропущено {count} в пропущенных фазах.',
   'roadmap.import.leftOutDeps': 'Не добавлено {count}: между фазами уже в трекере, на пропущенных фазах или замыкающие цикл.',
   'roadmap.import.andWord': ' и ',
+
+  // --- Страница покрытия ТЗ: статусы и части пункта (entities/TzItem) --------------------------------
+  'tz.statusNotStarted': 'Не начато',
+  'tz.statusInProgress': 'В работе',
+  'tz.statusDone': 'Готово',
+  'tz.statusDropped': 'Отброшено',
+  'tz.barAria': '{label}: готово {done}, в работе {inProgress}, не начато {notStarted}',
 }

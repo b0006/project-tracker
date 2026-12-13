@@ -7,6 +7,7 @@ import {
   SyncOutlined,
 } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
+import { useLanguageContext } from '@/shared/lib/language'
 import { tzStatusWord } from '../lib/statusWord'
 
 const { Text } = Typography
@@ -42,6 +43,7 @@ const STATUS_LOOK: Record<string, { color?: string; icon: ReactNode; secondary?:
  */
 export const TzStatusTag = ({ status }: { status: string }) => {
   const { token } = theme.useToken()
+  const { language } = useLanguageContext()
   const look = STATUS_LOOK[status] ?? STATUS_LOOK.NOT_STARTED
   return (
     <Tag
@@ -54,7 +56,7 @@ export const TzStatusTag = ({ status }: { status: string }) => {
         color: look.secondary ? token.colorTextSecondary : undefined,
       }}
     >
-      {tzStatusWord(status)}
+      {tzStatusWord(status, language)}
     </Tag>
   )
 }
@@ -75,6 +77,7 @@ interface BarProps {
  */
 export const TzStatusBar = ({ done, inProgress, notStarted, label }: BarProps) => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   if (done + inProgress + notStarted === 0) return null
   const segment = (count: number, name: string, color: string) =>
     count > 0 ? (
@@ -86,7 +89,7 @@ export const TzStatusBar = ({ done, inProgress, notStarted, label }: BarProps) =
   return (
     <div
       role="img"
-      aria-label={`${label}: ${done} done, ${inProgress} in progress, ${notStarted} not started`}
+      aria-label={t('tz.barAria', { label, done, inProgress, notStarted })}
       style={{
         display: 'flex',
         height: 8,
