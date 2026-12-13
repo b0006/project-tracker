@@ -2244,6 +2244,50 @@ export const en = {
   // the post, or `Daily · not posted yet`. The "Daily" label is `nav.daily`.
   'daily.postedLink': 'posted {time}',
   'daily.notPosted': 'not posted yet',
+
+  // The Daily page header: the team day, the due time in team time and the intro. The zone label
+  // (`Moscow`, `New York`) is data; only the words around it translate.
+  'daily.dueLine': '{day} · due {due}',
+  'daily.dueLineZone': '{day} · due {due} {zone} time',
+  'daily.intro':
+    'Progress, blockers and help, written once a day instead of a meeting. Mention tickets as UL-41.',
+
+  // The Person history Select in the page header.
+  'daily.personHistoryAria': 'Person history',
+  'daily.personHistoryPlaceholder': "Show a person's history",
+
+  // The post form's status line (every time is TEAM_TZ data). `myWork.posted`, `myWork.dailyDue`
+  // and `myWork.dailyNotPostedDue` cover the rest of these lines.
+  'daily.postedForDay': 'Posted for {day} at {time}',
+  'daily.editableUntilMidnight': 'editable until midnight',
+  'daily.editedPart': 'edited {time}',
+
+  // The post form's buttons, toasts and in-place lines.
+  'daily.save': 'Save daily',
+  'daily.post': 'Post daily',
+  'daily.unsavedChanges': 'Unsaved changes',
+  'daily.shortcutHint': 'Ctrl+Enter to post (⌘+Enter on a Mac)',
+  'daily.savedToast': 'Daily saved.',
+  'daily.postedToast': 'Daily posted.',
+  'daily.copiedText': 'Copied your text.',
+  'daily.copyFailed': "Couldn't copy. Select the text and copy it by hand.",
+  'daily.copyMyText': 'Copy my text',
+  'daily.reloadDaily': 'Reload daily',
+  'daily.unknownKeysLine':
+    "Some ticket keys in your daily don't exist. Fix or remove them, then post again.",
+  'daily.newDayTitle': 'A new day started. The daily you were editing is from an earlier day.',
+  'daily.newDayLine': "Copy your text, then reload to post it as today's daily.",
+
+  // The post form's section helpers and example placeholders. The placeholders are the deliberate
+  // Russian examples of the format in every language (D-13: the team writes its dailies in
+  // Russian), so both dictionaries keep the same text.
+  'daily.progressHelper': 'What moved since yesterday.',
+  'daily.blockerHelper':
+    'What stops you right now. Tickets named here show as stuck on the Team page.',
+  'daily.helpHelper': 'Who you need, and for what.',
+  'daily.progressPlaceholder': 'Прогресс: UL-41 — PR #23 на ревью…',
+  'daily.blockerPlaceholder': 'Блокер: …',
+  'daily.helpPlaceholder': 'Помощь: …',
 } as const
 
 export type TranslationKey = keyof typeof en

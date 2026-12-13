@@ -14,7 +14,10 @@ import {
   type MyDailyResponse,
 } from '@/entities/Daily'
 import { errorMessage, getErrorCode, getErrorExtra, getErrorKeys } from '@/shared/api'
+import type { Language } from '@/shared/const/languages'
 import { useAppDispatch } from '@/shared/lib/hooks'
+import { translate } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 
 const { Title, Text } = Typography
 
@@ -33,24 +36,27 @@ interface SectionSpec {
   placeholder: string
 }
 
-const SECTIONS: SectionSpec[] = [
+// The three sections with their labels, helpers and example placeholders in the reader's language
+// (13-13). The titles are UI copy; the placeholders are the deliberate Russian format examples in
+// every language, and the text people post is data.
+const sectionsOf = (language: Language): SectionSpec[] => [
   {
     field: 'progress',
-    title: 'Progress',
-    helper: 'What moved since yesterday.',
-    placeholder: 'Прогресс: UL-41 — PR #23 на ревью…',
+    title: translate(language, 'daily.sectionProgress'),
+    helper: translate(language, 'daily.progressHelper'),
+    placeholder: translate(language, 'daily.progressPlaceholder'),
   },
   {
     field: 'blocker',
-    title: 'Blocker',
-    helper: 'What stops you right now. Tickets named here show as stuck on the Team page.',
-    placeholder: 'Блокер: …',
+    title: translate(language, 'daily.sectionBlocker'),
+    helper: translate(language, 'daily.blockerHelper'),
+    placeholder: translate(language, 'daily.blockerPlaceholder'),
   },
   {
     field: 'help',
-    title: 'Help',
-    helper: 'Who you need, and for what.',
-    placeholder: 'Помощь: …',
+    title: translate(language, 'daily.sectionHelp'),
+    helper: translate(language, 'daily.helpHelper'),
+    placeholder: translate(language, 'daily.helpPlaceholder'),
   },
 ]
 
@@ -89,14 +95,6 @@ const keySet = (keys: readonly string[]) =>
 const holdsAnyKey = (text: string, keys: Set<string>) =>
   Array.from(text.matchAll(KEY_RE)).some((m) => keys.has(serverKey(m[1])))
 
-// The local line for `unknown_ticket_keys` (U33): the shared copy says "your report".
-const UNKNOWN_KEYS_LINE =
-  "Some ticket keys in your daily don't exist. Fix or remove them, then post again."
-
-// The stale Alert's copy when the edited post is an earlier day's (UI-SPEC U20).
-const NEW_DAY_TITLE = 'A new day started. The daily you were editing is from an earlier day.'
-const NEW_DAY_LINE = "Copy your text, then reload to post it as today's daily."
-
 /**
  * `stale_daily` with `revision: null`: the save carried the loaded post's revision and today has no
  * post, so the loaded post is an earlier day's (the team day turned). The form never reads the
@@ -116,7 +114,8 @@ type Problem =
   | { code: 'stale_daily'; newDay: boolean }
 
 /**
- * The line over the fields (D-11, UI-SPEC "Saved state" / "Not posted"), every time in team time:
+ * The line over the fields (D-11, UI-SPEC "Saved state" / "Not posted"), every time in team time,
+ * the words in the reader's language (13-13): the English reads
  * "Posted 10:42 · editable until midnight" (+ " · edited 11:05"; "Posted for Thu, Nov 12 at 00:30"
  * when a save landed on another day than the form had loaded), or, with no post, "Due 13:00."
  * before the due time and "Not posted yet · due 13:00" after it. Only a weekday past the due time
@@ -136,6 +135,7 @@ const StatusLine = ({
   now: number
 }) => {
   const { token } = theme.useToken()
+  const { language, t } = useLanguageContext()
   const style = { fontSize: token.fontSizeSM }
   const at = (iso: string) => formatTeamTime(iso, daily.tz)
   if (post) {
@@ -143,10 +143,13 @@ const StatusLine = ({
     return (
       <Text type="secondary" style={style}>
         {otherDay
-          ? `Posted for ${formatDayShort(post.day)} at ${at(post.posted_at)}`
-          : `Posted ${at(post.posted_at)}`}{' '}
-        · editable until midnight
-        {edited ? ` · edited ${at(post.updated_at)}` : ''}
+          ? t('daily.postedForDay', {
+              day: formatDayShort(post.day, undefined, language),
+              time: at(post.posted_at),
+            })
+          : t('myWork.posted', { time: at(post.posted_at) })}{' '}
+        · {t('daily.editableUntilMidnight')}
+        {edited ? ` · ${t('daily.editedPart', { time: at(post.updated_at) })}` : ''}
       </Text>
     )
   }
@@ -154,14 +157,14 @@ const StatusLine = ({
   if (now < new Date(daily.due_at).getTime()) {
     return (
       <Text type="secondary" style={style}>
-        Due {due}.
+        {t('myWork.dailyDue', { due })}
       </Text>
     )
   }
   const warn = isAfterDueOnWeekday(daily.day, daily.due_at, new Date(now))
   return (
     <Text type={warn ? 'warning' : 'secondary'} style={style}>
-      Not posted yet · due {due}
+      {t('myWork.dailyNotPostedDue', { due })}
     </Text>
   )
 }
@@ -190,7 +193,9 @@ interface FieldsProps {
 const DailyFields = ({ daily, reload: reloadDaily, hidden }: FieldsProps) => {
   const { message } = App.useApp()
   const { token } = theme.useToken()
+  const { language, t } = useLanguageContext()
   const screens = Grid.useBreakpoint()
+  const sections = sectionsOf(language)
   const baseId = useId()
   const [seen, setSeen] = useState(daily)
   // The day of the answer the fields were last initialised from.
@@ -244,7 +249,7 @@ const DailyFields = ({ daily, reload: reloadDaily, hidden }: FieldsProps) => {
     // One request at a time; Save daily with nothing changed does nothing (the button is off).
     if (inFlight.current || (post !== null && !dirty)) return
     setProblem(null)
-    if (SECTIONS.every((s) => values[s.field].trim() === '')) {
+    if (sections.every((s) => values[s.field].trim() === '')) {
       setProblem({ code: 'daily_empty' })
       focusField('progress')
       return
@@ -263,7 +268,7 @@ const DailyFields = ({ daily, reload: reloadDaily, hidden }: FieldsProps) => {
       // A saved post is the latest: no stale Alert outlives it.
       setProblem(null)
       // Focus stays where it was (the button, after a click).
-      message.success(wasPosted ? 'Daily saved.' : 'Daily posted.')
+      message.success(wasPosted ? t('daily.savedToast') : t('daily.postedToast'))
     } catch (e) {
       const code = getErrorCode(e)
       if (code === 'daily_empty') {
@@ -278,7 +283,7 @@ const DailyFields = ({ daily, reload: reloadDaily, hidden }: FieldsProps) => {
         const keys = getErrorKeys(e)
         setProblem({ code, keys })
         const unknown = keySet(keys)
-        const first = SECTIONS.find((s) => holdsAnyKey(values[s.field], unknown))
+        const first = sections.find((s) => holdsAnyKey(values[s.field], unknown))
         if (first) focusField(first.field)
       } else if (code === 'stale_daily' || code === 'revision_required') {
         // The one Alert, the text kept. `revision_required`: the form sent no revision but today
@@ -295,12 +300,12 @@ const DailyFields = ({ daily, reload: reloadDaily, hidden }: FieldsProps) => {
   }
 
   const copyText = async () => {
-    const text = SECTIONS.map((s) => `${s.title}: ${values[s.field]}`).join('\n')
+    const text = sections.map((s) => `${s.title}: ${values[s.field]}`).join('\n')
     try {
       await navigator.clipboard.writeText(text)
-      message.success('Copied your text.')
+      message.success(t('daily.copiedText'))
     } catch {
-      message.error("Couldn't copy. Select the text and copy it by hand.")
+      message.error(t('daily.copyFailed'))
     }
   }
 
@@ -334,7 +339,7 @@ const DailyFields = ({ daily, reload: reloadDaily, hidden }: FieldsProps) => {
         otherDay={post !== null && post.day === postedFor}
         now={now}
       />
-      {SECTIONS.map((s) => {
+      {sections.map((s) => {
         const headingId = `${baseId}-${s.field}-title`
         const helperId = `${baseId}-${s.field}-helper`
         const errorId = `${baseId}-${s.field}-error`
@@ -391,15 +396,15 @@ const DailyFields = ({ daily, reload: reloadDaily, hidden }: FieldsProps) => {
         <Alert
           type="warning"
           showIcon
-          title={problem.newDay ? NEW_DAY_TITLE : errorMessage('stale_daily')}
-          description={problem.newDay ? NEW_DAY_LINE : undefined}
+          title={problem.newDay ? t('daily.newDayTitle') : errorMessage('stale_daily')}
+          description={problem.newDay ? t('daily.newDayLine') : undefined}
           action={
             <Flex gap={8} wrap>
               <Button size="small" onClick={() => void copyText()}>
-                Copy my text
+                {t('daily.copyMyText')}
               </Button>
               <Button size="small" loading={reloading} onClick={() => void reload()}>
-                Reload daily
+                {t('daily.reloadDaily')}
               </Button>
             </Flex>
           }
@@ -409,7 +414,7 @@ const DailyFields = ({ daily, reload: reloadDaily, hidden }: FieldsProps) => {
         <Alert
           type="error"
           showIcon
-          title={UNKNOWN_KEYS_LINE}
+          title={t('daily.unknownKeysLine')}
           description={
             problem.keys.length > 0 ? (
               <Flex gap={8} wrap>
@@ -436,16 +441,16 @@ const DailyFields = ({ daily, reload: reloadDaily, hidden }: FieldsProps) => {
           disabled={post !== null && !dirty}
           onClick={() => void submit()}
         >
-          {post ? 'Save daily' : 'Post daily'}
+          {post ? t('daily.save') : t('daily.post')}
         </Button>
         {dirty && (
           <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-            Unsaved changes
+            {t('daily.unsavedChanges')}
           </Text>
         )}
         {screens.md && (
           <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-            Ctrl+Enter to post (⌘+Enter on a Mac)
+            {t('daily.shortcutHint')}
           </Text>
         )}
       </Flex>
@@ -460,6 +465,7 @@ const DailyFields = ({ daily, reload: reloadDaily, hidden }: FieldsProps) => {
  */
 export const PostDailyForm = ({ hidden = false }: { hidden?: boolean }) => {
   const dispatch = useAppDispatch()
+  const { t } = useLanguageContext()
   // Refetched on focus too; the form's own clock refetches once when the local day changes (U20).
   // Hidden (a past day or a history: the page keeps the form mounted so typed text survives), the
   // form adds no focus or reconnect refetch to those views; back on today it has both again.
@@ -481,7 +487,7 @@ export const PostDailyForm = ({ hidden = false }: { hidden?: boolean }) => {
     return refetch().unwrap()
   }
   return (
-    <Card ref={card} title="Your daily" style={{ maxWidth: 880 }}>
+    <Card ref={card} title={t('myWork.yourDaily')} style={{ maxWidth: 880 }}>
       {/* No form without the loaded post, so a save can never overwrite text it did not show. */}
       {data ? (
         <DailyFields daily={data} reload={reload} hidden={hidden} />
@@ -489,8 +495,8 @@ export const PostDailyForm = ({ hidden = false }: { hidden?: boolean }) => {
         <Alert
           type="error"
           showIcon
-          title="Couldn't load your daily."
-          action={<Button onClick={() => void refetch()}>Reload your daily</Button>}
+          title={t('myWork.dailyLoadError')}
+          action={<Button onClick={() => void refetch()}>{t('myWork.reloadDaily')}</Button>}
         />
       ) : (
         <Skeleton active title={false} paragraph={{ rows: 4 }} />

@@ -23,6 +23,7 @@ import {
 import { APP_NAME } from '@/shared/const/app'
 import { getRouteDaily } from '@/shared/const/router'
 import { useDocumentTitle } from '@/shared/lib/hooks'
+import { useLanguageContext } from '@/shared/lib/language'
 
 const { Title, Text } = Typography
 
@@ -43,7 +44,8 @@ const USER_RE = /^(\d+|me)$/
  * request (T-05.4-58); the server re-checks and answers 404 for unknown and system people.
  */
 export const DailyPage = () => {
-  useDocumentTitle(`Daily · ${APP_NAME}`)
+  const { language, t } = useLanguageContext()
+  useDocumentTitle(`${t('nav.daily')} · ${APP_NAME}`)
   const { token } = theme.useToken()
   const navigate = useNavigate()
   const [params] = useSearchParams()
@@ -100,8 +102,8 @@ export const DailyPage = () => {
   }))
   const personSelect = (
     <Select
-      aria-label="Person history"
-      placeholder="Show a person's history"
+      aria-label={t('daily.personHistoryAria')}
+      placeholder={t('daily.personHistoryPlaceholder')}
       showSearch
       optionFilterProp="label"
       options={options}
@@ -127,19 +129,27 @@ export const DailyPage = () => {
             <>
               <Flex align="baseline" gap={8} wrap>
                 <Title level={3} style={{ margin: 0 }}>
-                  Daily
+                  {t('nav.daily')}
                 </Title>
                 {data && (
-                  // Every daily time in TEAM_TZ, the zone named once here (U12).
+                  // Every daily time in TEAM_TZ, the zone named once here (U12); the zone label is
+                  // data, the words around it translate.
                   <Text type="secondary">
-                    {formatDayShort(data.day)} · due {formatTeamTime(data.due_at, data.tz)}
-                    {zone ? ` ${zone} time` : ''}
+                    {zone
+                      ? t('daily.dueLineZone', {
+                          day: formatDayShort(data.day, undefined, language),
+                          due: formatTeamTime(data.due_at, data.tz),
+                          zone,
+                        })
+                      : t('daily.dueLine', {
+                          day: formatDayShort(data.day, undefined, language),
+                          due: formatTeamTime(data.due_at, data.tz),
+                        })}
                   </Text>
                 )}
               </Flex>
               <Text type="secondary" style={{ display: 'block', fontSize: token.fontSizeSM }}>
-                Progress, blockers and help, written once a day instead of a meeting. Mention
-                tickets as UL-41.
+                {t('daily.intro')}
               </Text>
             </>
           )}
