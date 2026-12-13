@@ -1652,6 +1652,230 @@ export const en = {
   'meetings.toastMaybe': 'Marked as maybe',
   'meetings.toastCant': "Marked as can't make it",
   'meetings.toastCleared': 'Answer cleared',
+
+  // --- Docs: the entity tags, the page, the tree and the doc view (13-10) --------------------------
+
+  // The Doc entity tags (DocTags): the ADR status words, the source tags and their tooltips.
+  // Doc paths, page titles and the source values (`repo`, `generated`, `team`) are never translated.
+  'docs.statusProposed': 'Proposed',
+  'docs.statusAccepted': 'Accepted',
+  'docs.statusSuperseded': 'Superseded',
+  'docs.repoTag': 'Maintained in the repo',
+  'docs.repoTooltip':
+    'This page is synced from the repo on every release. Change it with a pull request.',
+  'docs.generatedTag': 'Generated',
+  'docs.generatedTooltip':
+    "This page is generated from the product's schema.prisma. Change the schema in its repository; the tracker refreshes this page.",
+  'docs.leadOnlyTag': 'Lead only',
+
+  // The tree group labels and node decorations (buildTree, DocsTree).
+  'docs.groupProject': 'Project',
+  'docs.groupProduct': 'Product architecture',
+  'docs.groupGenerated': 'Generated',
+  'docs.groupGuides': 'Guides',
+  'docs.groupConventions': 'Team conventions',
+  'docs.groupTracker': 'Tracker architecture',
+  'docs.groupDeprecated': 'Deprecated',
+  'docs.groupAdrs': 'ADRs',
+  'docs.treeNav': 'Docs pages',
+  'docs.newPage': 'New page',
+  'docs.noDocs': 'No docs yet',
+  'docs.noDocsHint': 'The repo docs show up here after the next release syncs them.',
+  'docs.treeLoadError': "Couldn't load the docs.",
+  'docs.checkConnection': 'Check your connection and try again.',
+  'docs.reloadDocs': 'Reload docs',
+
+  // The Docs page itself (DocsPage): landing, search field, drawers, the member's 403.
+  'docs.title': 'Docs',
+  'docs.landingIntro':
+    "The team's project pages, the product's architecture and the guides. The tracker's own conventions and architecture sit under Deprecated at the end. Pages marked Maintained in the repo change through pull requests.",
+  'docs.noProduct': 'No product architecture pages yet.',
+  'docs.noProductMember':
+    'No product architecture pages yet. Your lead adds them as the product spec takes shape.',
+  'docs.searchDocs': 'Search docs',
+  'docs.searchTooShort': 'Type at least 2 characters.',
+  'docs.pagesButton': 'Pages',
+  'docs.onThisPage': 'On this page',
+  'docs.leadsOnly': 'Leads only',
+  'docs.leadsOnlySub':
+    'Only a team lead can create doc pages. You can read and comment on every page.',
+  'docs.goToDocs': 'Go to Docs',
+
+  // The doc view (DocView): the 404s, the heading links, the meta row and the banners.
+  'docs.noPage': 'No page here',
+  'docs.noPageBefore': "There's no doc at ",
+  'docs.noPageAfter': ". It may have moved, or the link has a typo.",
+  'docs.createThisPage': 'Create this page',
+  'docs.noVersionSub': 'This page has no version {version}.',
+  'docs.goToCurrentVersion': 'Go to the current version',
+  'docs.copyLink': 'Copy link',
+  'docs.copyLinkAria': 'Copy link to {heading}',
+  'docs.linkCopied': 'Link copied. Paste it into a ticket to link this section.',
+  'docs.linkCopyFailed': "Couldn't copy the link. Copy it from the address bar instead.",
+  'docs.syncedMeta': 'Synced from the repo {time}',
+  'docs.generatedMeta': 'Generated from the schema {time}',
+  'docs.updatedMeta': 'Updated {time} by {name}',
+  'docs.breadcrumb': 'Breadcrumb',
+  'docs.missingSection':
+    "That section isn't on this page anymore. It may have been renamed; the outline lists the current ones.",
+  'docs.deprecatedBanner':
+    "Deprecated: this page describes the tracker itself, not the team's product. Do not follow it for product code; use the Project and Product architecture pages.",
+  'docs.supersededBy': 'Superseded by',
+  'docs.supersedes': 'Supersedes',
+  'docs.editButton': 'Edit',
+  'docs.historyButton': 'History',
+  'docs.archivedBanner': 'This page is archived.',
+  'docs.archivedSub': "It's hidden from the tree and search, but links to it still work.",
+  'docs.unarchive': 'Unarchive page',
+  'docs.pageLoadError': "Couldn't load this page.",
+  'docs.reloadPage': 'Reload page',
+
+  // Comments, outline, search results and backlinks under the page.
+  'docs.commentsTitle': 'Comments',
+  'docs.commentsLoadError': "Couldn't load the comments.",
+  'docs.reloadComments': 'Reload comments',
+  'docs.commentsEmpty': "No comments yet. Ask a question or point out something that's out of date.",
+  'docs.linkedFromTitle': 'Linked from tickets',
+  'docs.noResults': 'Try fewer or different words. Docs search looks at headings and text. To find a ticket, use Quick open (Ctrl+K or ⌘K).',
+  'docs.firstTwenty': 'Showing the first 20 sections. Add a word to narrow it down.',
+  'docs.searchFailed': "Couldn't search the docs.",
+  'docs.searchAgain': 'Search again',
+  'docs.resultsFor': 'Results for “{query}”',
+  'docs.noSectionsMatch': 'No sections match “{query}”',
+
+  // --- Docs: the editor, history, comments and the markdown editor (13-10) -------------------------
+  'docs.editorCreated': 'Created {title}.',
+  'docs.editorNoChanges': 'No changes to save.',
+  'docs.editorSaved': 'Saved {title} as version {version}.',
+  'docs.staleSaved': 'Someone else saved this page.',
+  'docs.staleSavedSub':
+    'Reload to see their version. Your text is still here; copy it first if you want to keep it.',
+  'docs.copyMyText': 'Copy my text',
+  'docs.textCopied': 'Your text is copied.',
+  'docs.textCopyFailed': "Couldn't copy. Select the text and copy it by hand.",
+  'docs.myTextTitle': 'Title: {title}',
+  'docs.myTextLabels': 'Spec labels: {labels}',
+  'docs.myTextStatus': 'Status: {status}',
+  'docs.myTextSupersededBy': 'Superseded by: {path}',
+  'docs.myTextVisibleTo': 'Visible to: {visibility}',
+  'docs.myTextNote': 'What changed: {note}',
+  'docs.confirmReloadTitle': 'Discard your changes?',
+  'docs.confirmReloadBody':
+    'Reload page replaces the whole form with the latest version. Copy your text first if you want to keep it.',
+  'docs.confirmDiscardBody': 'What you typed on this page is lost.',
+  'docs.discardChanges': 'Discard changes',
+  'docs.keepEditing': 'Keep editing',
+  'docs.pathHint':
+    "Lowercase letters, numbers and dashes, up to 4 parts separated by /. It becomes the page's link and can't be changed later.",
+  'docs.openPath': 'Open {path}',
+  'docs.editHeading': 'Edit {title}',
+  'docs.fieldTitle': 'Title',
+  'docs.fieldPath': 'Path',
+  'docs.fieldKind': 'Kind',
+  'docs.kindPage': 'Page',
+  'docs.kindAdr': 'ADR',
+  'docs.statusLabel': 'Status',
+  'docs.supersededByLabel': 'Superseded by',
+  'docs.specLabelsLabel': 'Spec labels (optional)',
+  'docs.specLabelsHint':
+    "Link this page to specs, like spec:login. The Team page's spec progress then links here.",
+  'docs.visibleToLabel': 'Visible to',
+  'docs.visibilityTeam': 'Everyone',
+  'docs.visibilityLead': 'Leads only',
+  'docs.visibilityHint': 'Leads only pages are hidden from members everywhere.',
+  'docs.contentLabel': 'Content',
+  'docs.tabWrite': 'Write',
+  'docs.tabPreview': 'Preview',
+  'docs.contentViewAria': 'Content view',
+  'docs.previewEmpty': 'Nothing to preview yet.',
+  'docs.markdownHint':
+    'Markdown. Headings become sections with their own links. Images by URL only.',
+  'docs.changeNoteLabel': 'What changed (optional)',
+  'docs.changeNotePlaceholder': 'Fixed the token example',
+  'docs.backToPage': 'Back to page',
+  'docs.savePage': 'Save page',
+  'docs.stopEditing': 'Stop editing',
+  'docs.createPage': 'Create page',
+  'docs.discardDraft': 'Discard draft',
+
+  // The archive menu.
+  'docs.archivedToast': 'Archived {title}.',
+  'docs.archiveConfirmTitle': 'Archive {title}?',
+  'docs.archiveConfirmBody':
+    'It leaves the tree and search. Links to it keep working, and you can unarchive it from the page.',
+  'docs.archivePage': 'Archive page',
+  'docs.keepPage': 'Keep page',
+  'docs.moreActions': 'More actions for {title}',
+  'docs.unarchivedToast': '{title} is back in the tree and search.',
+
+  // The history drawer and the old-version banner.
+  'docs.versionWord': 'Version {version}',
+  'docs.current': 'Current',
+  'docs.viewAria': 'View version {version}',
+  'docs.view': 'View',
+  'docs.generatedNote': 'Generated from the schema',
+  'docs.syncedNote': 'Synced from the repo',
+  'docs.noNote': 'No note',
+  'docs.historyTitle': 'History',
+  'docs.historyLoadError': "Couldn't load the history.",
+  'docs.reloadHistory': 'Reload history',
+  'docs.firstVersion': 'This is the first version.',
+  'docs.viewingVersion': "You're viewing version {version} of {total}.",
+  'docs.savedByOn': 'Saved by {name} on {time}.',
+  'docs.generatedOn': 'Generated from the schema on {time}.',
+  'docs.syncedOn': 'Synced from the repo on {time}.',
+  'docs.backToCurrent': 'Back to the current version',
+  'docs.restoreThis': 'Restore this version',
+  'docs.restoreVersion': 'Restored version {version}',
+  'docs.restoreConfirmTitle': 'Restore version {version}?',
+  'docs.restoreConfirmBody':
+    'Its content is saved as a new version {next}. Nothing in the history is lost.',
+  'docs.restoreButton': 'Restore version',
+  'docs.keepCurrent': 'Keep current version',
+  'docs.restoredToast': 'Restored version {version} as version {next}.',
+
+  // The doc comment form and rows.
+  'docs.commentSaved': "Couldn't save the comment. Try again.",
+  'docs.commentAdded': 'Comment added',
+  'docs.commentPlaceholder':
+    "Write a comment… Markdown works. Comments on docs don't notify anyone.",
+  'docs.addComment': 'Add comment',
+  'docs.deleteOwnComment': 'Delete this comment?',
+  'docs.deleteOtherComment': "Delete {name}'s comment?",
+  'docs.deleteCommentBody': "It disappears for everyone. This can't be undone.",
+  'docs.deleteComment': 'Delete comment',
+  'docs.keepComment': 'Keep comment',
+  'docs.commentDeleted': 'Comment deleted',
+  'docs.editedMark': ' · edited',
+  'docs.editComment': 'Edit comment',
+  'docs.editCommentAria': 'Edit comment by {name}',
+  'docs.deleteCommentAria': 'Delete comment by {name}',
+  'docs.keepOriginal': 'Keep original',
+  'docs.saveComment': 'Save comment',
+
+  // The markdown editor chrome (shared by docs, tickets and comments).
+  'docs.mdPlaceholder': 'Write in markdown…',
+  'docs.attachFirst': 'Save the ticket/comment first, then paste attachments.',
+  'docs.uploadFailed': 'Upload failed',
+  'docs.noTeammateMatch': 'No teammate matches “{query}”.',
+  'docs.attachFile': 'Attach file',
+  'docs.pasteHint': 'Paste a screenshot to upload inline',
+
+  // The doc form's validation copy (docForm).
+  'docs.validateTitleRequired': 'Give the page a title.',
+  'docs.validateTitleTooLong': 'Keep the title under 200 characters.',
+  'docs.validatePathRule':
+    'Use lowercase letters, numbers and dashes, up to 4 parts separated by /.',
+  'docs.validatePathReserved':
+    'conventions/, tracker/, guides/ and generated/ are kept for the repo and generated docs. Pick another path, like product/…',
+  'docs.validatePathTaken': 'A page already has this path. Open it, or pick another path.',
+  'docs.validateStatusRequired': 'Pick a status for the ADR.',
+  'docs.validateSupersededBy': 'Pick the ADR that replaces this one.',
+  'docs.validateSpecLabelRule':
+    'Spec labels use lowercase letters, numbers and dashes after spec:, like spec:login.',
+  'docs.validateSpecLabelMax': 'A page can have up to 10 spec labels.',
+  'docs.validateBodyTooLong': 'This page is too long. Split it into smaller pages.',
+  'docs.validateChangeNoteTooLong': 'Keep the change note under 200 characters.',
 } as const
 
 export type TranslationKey = keyof typeof en

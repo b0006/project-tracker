@@ -1619,4 +1619,227 @@ export const ru: Record<keyof typeof en, string> = {
   'meetings.toastMaybe': 'Отмечено «возможно»',
   'meetings.toastCant': 'Отмечено «не смогу»',
   'meetings.toastCleared': 'Ответ убран',
+
+  // --- Документация: теги сущности, страница, дерево и просмотр (13-10) ----------------------------
+
+  // Теги Doc (DocTags): статусы ADR, теги источника и их подсказки.
+  // Пути страниц, заголовки и значения source (`repo`, `generated`, `team`) не переводятся.
+  'docs.statusProposed': 'Предложен',
+  'docs.statusAccepted': 'Принят',
+  'docs.statusSuperseded': 'Заменён',
+  'docs.repoTag': 'Ведётся в репозитории',
+  'docs.repoTooltip':
+    'Страница синхронизируется из репозитория при каждом релизе. Меняйте её через pull request.',
+  'docs.generatedTag': 'Сгенерировано',
+  'docs.generatedTooltip':
+    'Страница сгенерирована из schema.prisma продукта. Меняйте схему в её репозитории — трекер обновит страницу.',
+  'docs.leadOnlyTag': 'Только лиды',
+
+  // Группы дерева и подписи (buildTree, DocsTree).
+  'docs.groupProject': 'Проект',
+  'docs.groupProduct': 'Архитектура продукта',
+  'docs.groupGenerated': 'Сгенерировано',
+  'docs.groupGuides': 'Руководства',
+  'docs.groupConventions': 'Конвенции команды',
+  'docs.groupTracker': 'Архитектура трекера',
+  'docs.groupDeprecated': 'Устаревшее',
+  'docs.groupAdrs': 'ADR',
+  'docs.treeNav': 'Страницы документации',
+  'docs.newPage': 'Новая страница',
+  'docs.noDocs': 'Документации пока нет',
+  'docs.noDocsHint': 'Доки из репозитория появятся здесь после синхронизации в следующем релизе.',
+  'docs.treeLoadError': 'Не удалось загрузить документацию.',
+  'docs.checkConnection': 'Проверьте соединение и попробуйте снова.',
+  'docs.reloadDocs': 'Перезагрузить документацию',
+
+  // Страница Документации (DocsPage): лендинг, поиск, шторки, отказ участнику.
+  'docs.title': 'Документация',
+  'docs.landingIntro':
+    'Страницы команды о продукте, архитектура продукта и руководства. Собственные конвенции и архитектура трекера лежат в конце, в разделе «Устаревшее». Страницы с пометкой «Ведётся в репозитории» меняются через pull request.',
+  'docs.noProduct': 'Страниц архитектуры продукта пока нет.',
+  'docs.noProductMember':
+    'Страниц архитектуры продукта пока нет. Лид добавит их, когда спецификация продукта оформится.',
+  'docs.searchDocs': 'Поиск по документации',
+  'docs.searchTooShort': 'Введите хотя бы 2 символа.',
+  'docs.pagesButton': 'Страницы',
+  'docs.onThisPage': 'На этой странице',
+  'docs.leadsOnly': 'Только лиды',
+  'docs.leadsOnlySub':
+    'Создавать страницы документации может только лид. Читать и комментировать могут все.',
+  'docs.goToDocs': 'К документации',
+
+  // Просмотр страницы (DocView): ошибки 404, ссылки на разделы, мета и баннеры.
+  'docs.noPage': 'Здесь нет страницы',
+  'docs.noPageBefore': 'Документа нет по адресу ',
+  'docs.noPageAfter': '. Возможно, страницу переместили или в ссылке опечатка.',
+  'docs.createThisPage': 'Создать эту страницу',
+  'docs.noVersionSub': 'У этой страницы нет версии {version}.',
+  'docs.goToCurrentVersion': 'К текущей версии',
+  'docs.copyLink': 'Скопировать ссылку',
+  'docs.copyLinkAria': 'Скопировать ссылку на раздел {heading}',
+  'docs.linkCopied': 'Ссылка скопирована. Вставьте её в тикет, чтобы сослаться на раздел.',
+  'docs.linkCopyFailed': 'Не удалось скопировать ссылку. Скопируйте её из адресной строки.',
+  'docs.syncedMeta': 'Синхронизировано из репозитория {time}',
+  'docs.generatedMeta': 'Сгенерировано из схемы {time}',
+  'docs.updatedMeta': 'Обновлено {time}: {name}',
+  'docs.breadcrumb': 'Хлебные крошки',
+  'docs.missingSection':
+    'Этого раздела больше нет на странице. Возможно, заголовок переименовали; актуальные разделы — в оглавлении.',
+  'docs.deprecatedBanner':
+    'Устаревшее: эта страница — о самом трекере, а не о продукте команды. Не следуйте ей в коде продукта; используйте страницы «Проект» и «Архитектура продукта».',
+  'docs.supersededBy': 'Заменён на',
+  'docs.supersedes': 'Заменяет',
+  'docs.editButton': 'Править',
+  'docs.historyButton': 'История',
+  'docs.archivedBanner': 'Страница в архиве.',
+  'docs.archivedSub': 'Она скрыта из дерева и поиска, но ссылки на неё работают.',
+  'docs.unarchive': 'Вернуть из архива',
+  'docs.pageLoadError': 'Не удалось загрузить страницу.',
+  'docs.reloadPage': 'Перезагрузить страницу',
+
+  // Комментарии, оглавление, поиск и обратные ссылки на странице.
+  'docs.commentsTitle': 'Комментарии',
+  'docs.commentsLoadError': 'Не удалось загрузить комментарии.',
+  'docs.reloadComments': 'Перезагрузить комментарии',
+  'docs.commentsEmpty': 'Комментариев пока нет. Задайте вопрос или укажите, что устарело.',
+  'docs.linkedFromTitle': 'Ссылки из тикетов',
+  'docs.noResults':
+    'Попробуйте меньше или другие слова. Поиск смотрит заголовки и текст. Чтобы найти тикет, используйте быстрый поиск (Ctrl+K или ⌘K).',
+  'docs.firstTwenty': 'Показаны первые 20 разделов. Добавьте слово, чтобы сузить.',
+  'docs.searchFailed': 'Не удалось выполнить поиск по документации.',
+  'docs.searchAgain': 'Искать снова',
+  'docs.resultsFor': 'Результаты по «{query}»',
+  'docs.noSectionsMatch': 'Разделы по «{query}» не найдены',
+
+  // --- Документация: редактор, история, комментарии, markdown-редактор (13-10) --------------------
+  'docs.editorCreated': 'Страница {title} создана.',
+  'docs.editorNoChanges': 'Нет изменений для сохранения.',
+  'docs.editorSaved': 'Страница {title} сохранена как версия {version}.',
+  'docs.staleSaved': 'Эту страницу сохранил кто-то другой.',
+  'docs.staleSavedSub':
+    'Перезагрузите, чтобы увидеть их версию. Ваш текст ещё здесь; сначала скопируйте его, если хотите сохранить.',
+  'docs.copyMyText': 'Скопировать мой текст',
+  'docs.textCopied': 'Ваш текст скопирован.',
+  'docs.textCopyFailed': 'Не удалось скопировать. Выделите текст и скопируйте его вручную.',
+  'docs.myTextTitle': 'Название: {title}',
+  'docs.myTextLabels': 'Метки спецификаций: {labels}',
+  'docs.myTextStatus': 'Статус: {status}',
+  'docs.myTextSupersededBy': 'Заменён на: {path}',
+  'docs.myTextVisibleTo': 'Видимость: {visibility}',
+  'docs.myTextNote': 'Что изменилось: {note}',
+  'docs.confirmReloadTitle': 'Отменить изменения?',
+  'docs.confirmReloadBody':
+    'Перезагрузка заменит всю форму последней версией. Сначала скопируйте ваш текст, если хотите его сохранить.',
+  'docs.confirmDiscardBody': 'Введённое на этой странице не сохранится.',
+  'docs.discardChanges': 'Отменить изменения',
+  'docs.keepEditing': 'Продолжить правку',
+  'docs.pathHint':
+    'Строчные буквы, цифры и дефисы, до 4 частей через /. Станет ссылкой на страницу и потом не изменится.',
+  'docs.openPath': 'Открыть {path}',
+  'docs.editHeading': 'Правка: {title}',
+  'docs.fieldTitle': 'Название',
+  'docs.fieldPath': 'Путь',
+  'docs.fieldKind': 'Тип',
+  'docs.kindPage': 'Страница',
+  'docs.kindAdr': 'ADR',
+  'docs.statusLabel': 'Статус',
+  'docs.supersededByLabel': 'Заменён на',
+  'docs.specLabelsLabel': 'Метки спецификаций (необязательно)',
+  'docs.specLabelsHint':
+    'Свяжите страницу со спецификациями, например spec:login. Прогресс по меткам на странице команды тогда будет ссылаться сюда.',
+  'docs.visibleToLabel': 'Кто видит',
+  'docs.visibilityTeam': 'Все',
+  'docs.visibilityLead': 'Только лиды',
+  'docs.visibilityHint': 'Страницы «только лиды» скрыты от участников везде.',
+  'docs.contentLabel': 'Содержимое',
+  'docs.tabWrite': 'Правка',
+  'docs.tabPreview': 'Предпросмотр',
+  'docs.contentViewAria': 'Вид содержимого',
+  'docs.previewEmpty': 'Предпросмотра пока нет.',
+  'docs.markdownHint':
+    'Markdown. Заголовки становятся разделами со своими ссылками. Картинки только по URL.',
+  'docs.changeNoteLabel': 'Что изменилось (необязательно)',
+  'docs.changeNotePlaceholder': 'Исправлен пример токена',
+  'docs.backToPage': 'Назад к странице',
+  'docs.savePage': 'Сохранить страницу',
+  'docs.stopEditing': 'Закончить правку',
+  'docs.createPage': 'Создать страницу',
+  'docs.discardDraft': 'Удалить черновик',
+
+  // Меню архива.
+  'docs.archivedToast': '{title} в архиве.',
+  'docs.archiveConfirmTitle': 'Отправить {title} в архив?',
+  'docs.archiveConfirmBody':
+    'Страница уйдёт из дерева и поиска. Ссылки на неё продолжат работать, и её можно вернуть из архива со страницы.',
+  'docs.archivePage': 'В архив',
+  'docs.keepPage': 'Оставить страницу',
+  'docs.moreActions': 'Ещё действия: {title}',
+  'docs.unarchivedToast': '{title} снова в дереве и поиске.',
+
+  // Шторка истории и баннер старой версии.
+  'docs.versionWord': 'Версия {version}',
+  'docs.current': 'Текущая',
+  'docs.viewAria': 'Посмотреть версию {version}',
+  'docs.view': 'Смотреть',
+  'docs.generatedNote': 'Сгенерировано из схемы',
+  'docs.syncedNote': 'Синхронизировано из репозитория',
+  'docs.noNote': 'Без описания',
+  'docs.historyTitle': 'История',
+  'docs.historyLoadError': 'Не удалось загрузить историю.',
+  'docs.reloadHistory': 'Перезагрузить историю',
+  'docs.firstVersion': 'Это первая версия.',
+  'docs.viewingVersion': 'Вы смотрите версию {version} из {total}.',
+  'docs.savedByOn': 'Сохранено: {name}, {time}.',
+  'docs.generatedOn': 'Сгенерировано из схемы {time}.',
+  'docs.syncedOn': 'Синхронизировано из репозитория {time}.',
+  'docs.backToCurrent': 'К текущей версии',
+  'docs.restoreThis': 'Восстановить эту версию',
+  'docs.restoreConfirmTitle': 'Восстановить версию {version}?',
+  'docs.restoreConfirmBody':
+    'Её содержимое сохранится новой версией {next}. Ничего в истории не теряется.',
+  'docs.restoreButton': 'Восстановить',
+  'docs.keepCurrent': 'Оставить текущую версию',
+  'docs.restoredToast': 'Версия {version} восстановлена как версия {next}.',
+
+  // Форма и строки комментариев к странице.
+  'docs.commentSaved': 'Не удалось сохранить комментарий. Попробуйте снова.',
+  'docs.commentAdded': 'Комментарий добавлен',
+  'docs.commentPlaceholder':
+    'Напишите комментарий… Markdown работает. Комментарии на страницах никого не уведомляют.',
+  'docs.addComment': 'Добавить комментарий',
+  'docs.deleteOwnComment': 'Удалить этот комментарий?',
+  'docs.deleteOtherComment': 'Удалить комментарий {name}?',
+  'docs.deleteCommentBody': 'Он исчезнет у всех. Это необратимо.',
+  'docs.deleteComment': 'Удалить комментарий',
+  'docs.keepComment': 'Оставить комментарий',
+  'docs.commentDeleted': 'Комментарий удален',
+  'docs.editedMark': ' · изменён',
+  'docs.editComment': 'Изменить комментарий',
+  'docs.editCommentAria': 'Изменить комментарий: {name}',
+  'docs.deleteCommentAria': 'Удалить комментарий: {name}',
+  'docs.keepOriginal': 'Оставить как было',
+  'docs.saveComment': 'Сохранить комментарий',
+
+  // Обвязка markdown-редактора (общая для документов, тикетов и комментариев).
+  'docs.mdPlaceholder': 'Пишите на Markdown…',
+  'docs.attachFirst': 'Сначала сохраните тикет/комментарий, потом вставляйте файлы.',
+  'docs.uploadFailed': 'Загрузка не удалась',
+  'docs.noTeammateMatch': 'Никто из команды не подходит под «{query}».',
+  'docs.attachFile': 'Прикрепить файл',
+  'docs.pasteHint': 'Вставьте скриншот — он загрузится в текст',
+
+  // Тексты валидации формы страницы (docForm).
+  'docs.validateTitleRequired': 'Дайте странице название.',
+  'docs.validateTitleTooLong': 'Название страницы — до 200 символов.',
+  'docs.validatePathRule': 'Строчные буквы, цифры и дефисы, до 4 частей через /.',
+  'docs.validatePathReserved':
+    'conventions/, tracker/, guides/ и generated/ заняты под репозиторные и генерируемые доки. Выберите другой путь, например product/…',
+  'docs.validatePathTaken': 'У страницы уже есть такой путь. Откройте её или выберите другой.',
+  'docs.validateStatusRequired': 'Выберите статус ADR.',
+  'docs.validateSupersededBy': 'Выберите ADR, который заменяет этот.',
+  'docs.validateSpecLabelRule':
+    'Метки спецификаций: строчные буквы, цифры и дефисы после spec:, например spec:login.',
+  'docs.validateSpecLabelMax': 'У страницы может быть не больше 10 меток спецификаций.',
+  'docs.validateBodyTooLong': 'Страница слишком длинная. Разбейте её на более маленькие.',
+  'docs.validateChangeNoteTooLong': 'Описание изменения — до 200 символов.',
 }

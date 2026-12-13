@@ -44,10 +44,4 @@ export {
   segmentLabel,
 } from './lib/buildTree'
 export type { DocTree, DocTreeGroup, DocTreeNode } from './lib/buildTree'
-export {
-  DocStatusTag,
-  GENERATED_TAG_TOOLTIP,
-  GeneratedTag,
-  LeadOnlyTag,
-  RepoTag,
-} from './ui/DocTags'
+export { DocStatusTag, GeneratedTag, LeadOnlyTag, RepoTag } from './ui/DocTags'
