@@ -93,7 +93,5 @@
   "resolve_model_ids": "omit",
   "mode": "yolo",
   "granularity": "coarse",
-  "model_overrides": {
-    "gsd-executor": "opencode/deepseek-v4.1-flash-free"
-  }
+  "model_overrides": {}
 }

@@ -884,10 +884,10 @@ Plans:
 **Plans:** 16 plans in 16 waves (each wave touches the shared `en.ts`/`ru.ts` dictionaries, so waves are serialized)
 
 Plans:
-- [ ] 13-01-PLAN.md — Wave 1 (tracer): My Work + notifications + describeEvent
-- [ ] 13-02-PLAN.md — Wave 2: Settings + WIP/time-zone entities
-- [ ] 13-03-PLAN.md — Wave 3: Team
-- [ ] 13-04-PLAN.md — Wave 4: Board + ticket lists + Quick open + list actions
+- [x] 13-01-PLAN.md — Wave 1 (tracer): My Work + notifications + describeEvent
+- [x] 13-02-PLAN.md — Wave 2: Settings + WIP/time-zone entities
+- [x] 13-03-PLAN.md — Wave 3: Team
+- [x] 13-04-PLAN.md — Wave 4: Board + ticket lists + Quick open + list actions
 - [ ] 13-05-PLAN.md — Wave 5: Ticket page + Ticket entity + comments/attachments/activity
 - [ ] 13-06-PLAN.md — Wave 6: Report (my + team)
 - [ ] 13-07-PLAN.md — Wave 7: Roadmap + Phase

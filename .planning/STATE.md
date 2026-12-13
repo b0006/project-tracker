@@ -1,19 +1,19 @@
 ---
 gsd_state_version: "1.0"
-current_phase: 12
-current_phase_name: PR Digest
+current_phase: 13
+current_phase_name: UI Localization (RU/EN)
 status: executing
-stopped_at: Completed 12-07-PLAN.md (autonomous part; the real dev-bot DM check pending the lead's yes)
-last_updated: "2026-12-12T18:37:58.033Z"
-state_head: 89a16ad963dae2371e12cec144f407b30ce9a599
+stopped_at: Completed 13-04-PLAN.md (Phase 13, wave 4 of 16)
+last_updated: "2026-12-13T14:40:00.000Z"
+state_head: f9a924f6
 progress:
   total_phases: 16
   completed_phases: 14
-  total_plans: 191
-  completed_plans: 190
+  total_plans: 207
+  completed_plans: 194
   percent: 88
 last_activity: 2026-12-13
-last_activity_desc: Quick task 261213-1l3 complete — language switcher (ru/en, Russian default) in the header
+last_activity_desc: Phase 13 executing — plans 13-01..13-04 localized (My Work, Settings, Team, Board/lists)
 ---
 
 # Project State
@@ -26,6 +26,8 @@ See: .planning/PROJECT.md (updated 2026-11-08 after Phase 3)
 **Current focus:** Phase 7 (Meeting Calendar and Time Zones) is live on release 20261110-114314-6c1afadd: per-user time zones, the /meetings calendar with recurrence and RSVP, meeting notices and reminders over the bell and Telegram, the tokenized ICS feed and MCP `upcoming_meetings`. The lead skipped the five hands-on checks (the «Созвоны» doc note, real calendar subscriptions, a Telegram meeting DM, the AI client, the edge log redaction).
 
 ## Current Position
+
+Phase 13 (UI Localization RU/EN) — executing on `main`, plans 4 of 16 executed. Foundation from quick task 261213-1l3 (RU default, header switcher, AntD locale, flat `en.ts`/`ru.ts` + `translate()`, `useLanguageContext`). Two locked patterns: components render `t()`; pure string helpers take a trailing `language: Language = 'en'` and call `translate(language, key, params)`, so an unmigrated caller never breaks. 13-01: My Work + notifications + `describeEvent` (222 tests). 13-02: Settings, WIP and time-zone entities (+ language-context mocks in 11 out-of-scope test files). 13-03: Team entity/page/widgets + `entities/Team/lib/words.ts` (день/дня/дней, тикета/тикетов). 13-04: Board, shared list view + filter bar, Quick open, Create/Take/Copy-branch/Bulk + `shared/lib/i18n/plural.ts` `counted()` (128 tests, tsc, eslint green). Next: 13-05 (Ticket page + comments/attachments/activity).
 
 Phase 12 (PR Digest) — executing on `feat/pr-digest` (stacked on `feat/db-schema-view`), plans 7 of 7 executed (12-07: `12-uat-smoke.sh` + `12-uat-smoke.py`, a no-network smoke on a temp DB with the real migrations, CLI, worker tick and send step on the fake Bot API: one digest to the lead only, nothing the next hour, one more after a second PR, rows checked in SQLite, `uat smoke: ok`; a `--real` mode behind `PR_DIGEST_REAL_YES=yes` that refuses the production bot; `12-uat-runbook.md` with two human checks; **the real dev-bot DM check is pending the lead's yes, batched with Phase 10's 10-07**. 12-05: the delivery rules: the `user_dm` quiet-hours hold (state untouched, one 09:00 digest for the night), one digest in flight (pending/sending before `expires_at` holds; sent or pruned commits; failed, skipped or expired-pending is dropped and its PRs come back), the undeliverable advance (no backlog after relinking), demotion and deactivation turn the subscription off (`off` `not_eligible`) and re-promotion turns it on with a fresh baseline, `_stale_publications` skips a waiting topic row `unsubscribed` at claim, one counts-only `pr digest:` log line; layering locks: one writer each for `github_pull_requests`, `telegram_destinations`, `telegram_subscriptions`, no chat destination or `pub` row, the pure modules and the two services' imports; next 12-06. 12-04: the digest content: own PRs by id then login, bots out (`INCLUDE_BOTS`), `draft` / `merged` / `closed` / `waiting for review` tags, `<1h` / `Nh` / `Nd` ages, 10 rows a section and a plain `…and N more`, the UTF-16 budget, org-only links; next 12-05). 12-01: migration `0024_pr_digest` (`github_pull_requests`, one row per org PR, no body; `telegram_destinations` (user_dm | team_chat | channel, chat id only on a channel) and `telegram_subscriptions` (topic with no CHECK); one `outbound_telegram` batch rebuild: kind gains `pub`, `destination_id` FK SET NULL and `topic`), the models, ORM constraint tests and data-preserving migration tests both ways and against the 0023 release's rows; alembic check clean, one head 0024. Next: 12-02 (the tracer: webhook PR to one digest DM).
 
