@@ -3,6 +3,7 @@ import { CheckCircleFilled } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
 import type { PersonDaily } from '@/shared/api'
 import { getRouteDaily } from '@/shared/const/router'
+import { useLanguageContext } from '@/shared/lib/language'
 import { formatTeamTime, isAfterDueOnWeekday } from '../lib/teamTime'
 
 const { Text } = Typography
@@ -23,20 +24,22 @@ interface Props {
 /**
  * The Team card's daily line (D-13, UI-SPEC U11): `Daily · posted 10:42` with a
  * `CheckCircleFilled` in `colorSuccess` and "posted 10:42" linking to the person's post on the day
- * view, or `Daily · not posted yet`. Not posted is secondary text before the due time and at the
- * weekend, warning text only after the due time on a weekday (D-11). A post after the due time is
+ * view, or `Daily · not posted yet`. The words are UI copy under `ru`/`en` (13-13); the time stays
+ * team-time data. Not posted is secondary text before the due time and at the weekend, warning
+ * text only after the due time on a weekday (D-11). A post after the due time is
  * simply posted, with no lateness label (U11), no count and no streak. 12px, and it wraps.
  */
 export const DailyStatusLine = ({ userId, daily, tz, day, dueAt }: Props) => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   const base = { fontSize: token.fontSizeSM, overflowWrap: 'anywhere' } as const
 
   if (daily.posted && daily.posted_at) {
     return (
       <Text data-daily-line="posted" style={{ ...base, color: token.colorText }}>
-        <CheckCircleFilled aria-hidden style={{ color: token.colorSuccess }} /> Daily ·{' '}
+        <CheckCircleFilled aria-hidden style={{ color: token.colorSuccess }} /> {t('nav.daily')} ·{' '}
         <Link to={`${getRouteDaily()}#daily-${userId}`}>
-          posted {formatTeamTime(daily.posted_at, tz)}
+          {t('daily.postedLink', { time: formatTeamTime(daily.posted_at, tz) })}
         </Link>
       </Text>
     )
@@ -47,7 +50,7 @@ export const DailyStatusLine = ({ userId, daily, tz, day, dueAt }: Props) => {
       data-daily-line="not-posted"
       style={{ ...base, color: warn ? token.colorWarningText : token.colorTextSecondary }}
     >
-      Daily · not posted yet
+      {t('nav.daily')} · {t('daily.notPosted')}
     </Text>
   )
 }

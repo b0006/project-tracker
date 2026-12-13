@@ -2231,6 +2231,19 @@ export const en = {
     "{name}'s meeting times and reminders use this zone. Team deadlines stay on {team}.",
   'users.zoneSaved': 'Time zone saved for {name}.',
   'users.saveZone': 'Save time zone',
+
+  // --- Async daily: the entity, the page, the form and the feed (13-13) --------------------------
+
+  // Section labels, shared by the read-only post body and the post form. The labels are UI copy;
+  // the text people wrote in a section is data and is never translated.
+  'daily.sectionProgress': 'Progress',
+  'daily.sectionBlocker': 'Blocker',
+  'daily.sectionHelp': 'Help',
+
+  // The Team card's daily line (`DailyStatusLine`): `Daily · posted 10:42`, the word linking to
+  // the post, or `Daily · not posted yet`. The "Daily" label is `nav.daily`.
+  'daily.postedLink': 'posted {time}',
+  'daily.notPosted': 'not posted yet',
 } as const
 
 export type TranslationKey = keyof typeof en

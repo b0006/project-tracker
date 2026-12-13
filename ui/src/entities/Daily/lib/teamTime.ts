@@ -1,3 +1,4 @@
+import type { Language } from '@/shared/const/languages'
 import { parseTeamDay } from '@/shared/lib/formatTeamDay'
 
 /**
@@ -52,12 +53,14 @@ export const teamToday = (tz?: string, now: Date = new Date()): string => {
 // entities/TimeZone use it without an entity → entity import; re-exported here unchanged.
 export { teamZoneLabel } from '@/shared/lib/timeZone'
 
-const WEEKDAY_MONTH_DAY = new Intl.DateTimeFormat('en-US', {
-  weekday: 'short',
-  month: 'short',
-  day: 'numeric',
-  timeZone: 'UTC',
-})
+const DAY_FORMAT_PARTS = { weekday: 'short', month: 'short', day: 'numeric' } as const
+
+// The day label's locale per language (13-13): `Wed, Nov 11` under `en`, `ср, 11 нояб.` under
+// `ru` — the same Intl-locale rule as the shared date helpers. The day and year digits stay data.
+const WEEKDAY_MONTH_DAY: Record<Language, Intl.DateTimeFormat> = {
+  en: new Intl.DateTimeFormat('en-US', { ...DAY_FORMAT_PARTS, timeZone: 'UTC' }),
+  ru: new Intl.DateTimeFormat('ru-RU', { ...DAY_FORMAT_PARTS, timeZone: 'UTC' }),
+}
 
 /**
  * The first day the server answers (`daily_service.MIN_DAY`): an earlier `?day=` or picked day is
@@ -78,14 +81,15 @@ export const shiftDay = (day: string, days: number): string => {
 }
 
 /**
- * A server day as `Wed, Nov 11`, plus `, 2025` when `today` (the server's team day) is given and
- * its year differs, as `formatTeamDay` does without the relative words. A malformed day comes back
- * unchanged.
+ * A server day as `Wed, Nov 11` (or `ср, 11 нояб.` under `ru`), plus `, 2025` when `today` (the
+ * server's team day) is given and its year differs, as `formatTeamDay` does without the relative
+ * words. A malformed day comes back unchanged. The weekday and month words are UI copy; the day
+ * and year digits stay data.
  */
-export const formatDayShort = (day: string, today?: string): string => {
+export const formatDayShort = (day: string, today?: string, language: Language = 'en'): string => {
   const date = parseTeamDay(day)
   if (!date) return day
-  const label = WEEKDAY_MONTH_DAY.format(date)
+  const label = WEEKDAY_MONTH_DAY[language].format(date)
   const now = today === undefined ? null : parseTeamDay(today)
   return now && now.getUTCFullYear() !== date.getUTCFullYear()
     ? `${label}, ${date.getUTCFullYear()}`

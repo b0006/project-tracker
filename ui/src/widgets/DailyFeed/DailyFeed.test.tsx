@@ -17,6 +17,19 @@ import { DailyDayView } from './DailyDayView'
 import { DailyHistory } from './DailyHistory'
 import { DayNavigator } from './DayNavigator'
 
+// The feed renders the translated Daily entity copy; pin it to English for the exact assertions.
+vi.mock('@/shared/lib/language', async () => {
+  const { translate } = await import('@/shared/lib/i18n')
+  return {
+    useLanguageContext: () => ({
+      language: 'en' as const,
+      setLanguage: vi.fn(),
+      t: (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
+        translate('en', key, params),
+    }),
+  }
+})
+
 class NoopResizeObserver {
   observe() {}
   unobserve() {}

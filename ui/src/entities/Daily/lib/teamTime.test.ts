@@ -59,24 +59,34 @@ describe('teamZoneLabel', () => {
 
 describe('formatDayShort', () => {
   it('formats a server day as weekday, month and day', () => {
+    expect(formatDayShort('2026-11-11', undefined, 'en')).toBe('Wed, Nov 11')
+    expect(formatDayShort('2026-11-14', undefined, 'en')).toBe('Sat, Nov 14')
+  })
+
+  it('defaults to the English words (no drift for callers that pass no language)', () => {
     expect(formatDayShort('2026-11-11')).toBe('Wed, Nov 11')
-    expect(formatDayShort('2026-11-14')).toBe('Sat, Nov 14')
   })
 
   it('never shifts the day in a browser west of UTC', () => {
     process.env.TZ = 'America/Chicago'
-    expect(formatDayShort('2026-11-11')).toBe('Wed, Nov 11')
+    expect(formatDayShort('2026-11-11', undefined, 'en')).toBe('Wed, Nov 11')
   })
 
   it("adds the year only when today's year differs", () => {
-    expect(formatDayShort('2025-12-29', '2026-01-05')).toBe('Mon, Dec 29, 2025')
-    expect(formatDayShort('2026-01-02', '2026-01-05')).toBe('Fri, Jan 2')
-    expect(formatDayShort('2025-12-29', 'junk')).toBe('Mon, Dec 29')
+    expect(formatDayShort('2025-12-29', '2026-01-05', 'en')).toBe('Mon, Dec 29, 2025')
+    expect(formatDayShort('2026-01-02', '2026-01-05', 'en')).toBe('Fri, Jan 2')
+    expect(formatDayShort('2025-12-29', 'junk', 'en')).toBe('Mon, Dec 29')
+  })
+
+  it('reads Russian weekday and month words under ru, the digits kept', () => {
+    expect(formatDayShort('2026-11-11', undefined, 'ru')).toBe('ср, 11 нояб.')
+    expect(formatDayShort('2025-12-29', '2026-01-05', 'ru')).toBe('пн, 29 дек., 2025')
+    expect(formatDayShort('soon', undefined, 'ru')).toBe('soon')
   })
 
   it('returns a malformed day unchanged', () => {
-    expect(formatDayShort('2026-02-30')).toBe('2026-02-30')
-    expect(formatDayShort('soon')).toBe('soon')
+    expect(formatDayShort('2026-02-30', undefined, 'en')).toBe('2026-02-30')
+    expect(formatDayShort('soon', undefined, 'en')).toBe('soon')
   })
 })
 

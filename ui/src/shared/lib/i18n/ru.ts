@@ -2198,4 +2198,11 @@ export const ru: Record<keyof typeof en, string> = {
     'Встречи и напоминания {name} используют этот пояс. Командские сроки остаются по {team}.',
   'users.zoneSaved': 'Часовой пояс для {name} сохранён.',
   'users.saveZone': 'Сохранить пояс',
+
+  // --- Асинхронные дейли: сущность, страница, форма и лента (13-13) -------------------------------
+  'daily.sectionProgress': 'Прогресс',
+  'daily.sectionBlocker': 'Блокер',
+  'daily.sectionHelp': 'Помощь',
+  'daily.postedLink': 'опубликовано {time}',
+  'daily.notPosted': 'ещё не опубликовано',
 }
