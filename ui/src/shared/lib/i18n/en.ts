@@ -2082,6 +2082,14 @@ export const en = {
   'github.resyncHeld': "GitHub doesn't move BLOCKED, WONTFIX, IDEA or DONE tickets.",
   'github.resyncSchema': 'Resync schema',
   'github.schemaQueued': 'Schema check queued.',
+
+  // --- Users: the User entity's role tag and the login message (13-12) ----------------------------
+  'users.roleLead': 'lead',
+  'users.roleSubLead': 'sub-lead',
+  'users.roleMember': 'member',
+  'users.loginMessageUsername': 'Username: {username}',
+  'users.loginMessageTempPassword': 'Temporary password: {password}',
+  'users.loginMessageForceChange': "You'll be asked to set your own password after you log in.",
 } as const
 
 export type TranslationKey = keyof typeof en

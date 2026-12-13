@@ -2049,4 +2049,12 @@ export const ru: Record<keyof typeof en, string> = {
   'github.resyncHeld': 'GitHub не двигает тикеты в BLOCKED, WONTFIX, IDEA или DONE.',
   'github.resyncSchema': 'Ресинк схемы',
   'github.schemaQueued': 'Проверка схемы поставлена в очередь.',
+
+  // --- Пользователи: тег роли и сообщение для входа (13-12) ---------------------------------------
+  'users.roleLead': 'лид',
+  'users.roleSubLead': 'сублид',
+  'users.roleMember': 'участник',
+  'users.loginMessageUsername': 'Имя пользователя: {username}',
+  'users.loginMessageTempPassword': 'Временный пароль: {password}',
+  'users.loginMessageForceChange': 'После входа система попросит задать собственный пароль.',
 }
