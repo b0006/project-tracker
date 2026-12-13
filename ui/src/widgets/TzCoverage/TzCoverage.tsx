@@ -162,7 +162,6 @@ export const TzCoverageSkeleton = () => {
  */
 export const TzCoverage = ({ data, isLead, emptyActions, items }: Props) => {
   const { token } = theme.useToken()
-  const { t } = useLanguageContext()
   const itemsRef = useRef<HTMLDivElement>(null)
   const itemsHeadingRef = useRef<HTMLDivElement>(null)
   // No ТЗ items at all: the empty state, and the Items card (with its request) never mounts.
