@@ -888,7 +888,7 @@ Plans:
 - [x] 13-02-PLAN.md — Wave 2: Settings + WIP/time-zone entities
 - [x] 13-03-PLAN.md — Wave 3: Team
 - [x] 13-04-PLAN.md — Wave 4: Board + ticket lists + Quick open + list actions
-- [ ] 13-05-PLAN.md — Wave 5: Ticket page + Ticket entity + comments/attachments/activity
+- [x] 13-05-PLAN.md — Wave 5: Ticket page + Ticket entity + comments/attachments/activity
 - [ ] 13-06-PLAN.md — Wave 6: Report (my + team)
 - [ ] 13-07-PLAN.md — Wave 7: Roadmap + Phase
 - [ ] 13-08-PLAN.md — Wave 8: ТЗ coverage
