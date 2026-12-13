@@ -274,7 +274,7 @@ const DocMeta = ({
   const { data: tree } = useListDocTreeQuery()
   const crumbs = breadcrumbLabels(page.path, tree?.pages, language)
   const isAdr = page.kind === 'adr'
-  const when = formatTimestamp(page.updated_at)
+  const when = formatTimestamp(page.updated_at, undefined, undefined, language)
   // A repo page reads as synced, a generated page as generated from the product's schema (Phase
   // 11, D-10); a team page names its version author (null is the repo, D-07). `Repo` is the
   // author's label, not UI copy, so it stays verbatim in every language.

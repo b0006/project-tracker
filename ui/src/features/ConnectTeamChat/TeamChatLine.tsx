@@ -159,9 +159,9 @@ export const TeamChatLine = ({ teamChat }: { teamChat: TeamChatQuery }) => {
             {chat.bound_by
               ? t('teamChat.connectedBy', {
                   name: chat.bound_by,
-                  when: formatTimestamp(chat.bound_at),
+                  when: formatTimestamp(chat.bound_at, undefined, undefined, language),
                 })
-              : t('teamChat.connectedOn', { when: formatTimestamp(chat.bound_at) })}
+              : t('teamChat.connectedOn', { when: formatTimestamp(chat.bound_at, undefined, undefined, language) })}
           </Text>
         )}
       </Flex>

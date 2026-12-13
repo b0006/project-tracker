@@ -28,12 +28,12 @@ const STATUS: Record<
 }
 
 const Row = ({ d, stacked }: { d: DeliveryRow; stacked: boolean }) => {
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const { token } = theme.useToken()
   const small = { fontSize: token.fontSizeSM }
   const time = (
     <Text type="secondary" style={small}>
-      {formatTimestamp(d.received_at)}
+      {formatTimestamp(d.received_at, undefined, undefined, language)}
     </Text>
   )
   // Event names (`pull_request.opened`) and repo slugs are GitHub data: verbatim in every language.

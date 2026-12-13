@@ -102,7 +102,7 @@ export const MoveOccurrenceModal = ({ occurrence: occ, viewerZone, now, onClose 
     // The organizer's wall time from the server: an `Intl` that does not know `occ.tz` would
     // prefill the browser's wall clock, and Move would shift the occurrence (R1 WR-03).
     const local = LOCAL_RE.exec(occ.start_local)
-    const wall = local ? { date: local[1], time: local[2] } : wallParts(Date.parse(occ.start), occ.tz)
+    const wall = local ? { date: local[1], time: local[2] } : wallParts(Date.parse(occ.start), occ.tz, language)
     const preset = MEETING_DURATIONS.includes(occ.duration_min)
     return {
       date: wall.date,
@@ -154,7 +154,7 @@ export const MoveOccurrenceModal = ({ occurrence: occ, viewerZone, now, onClose 
             duration_min: minutesOf(values),
           },
         }).unwrap()
-        const when = `${formatMeetingDate(moved.start, viewerZone, now)} ${formatClock(
+        const when = `${formatMeetingDate(moved.start, viewerZone, now, language)} ${formatClock(
           new Date(moved.start),
           viewerZone,
         )}`
@@ -184,7 +184,7 @@ export const MoveOccurrenceModal = ({ occurrence: occ, viewerZone, now, onClose 
       open
       title={
         <span style={{ overflowWrap: 'anywhere' }}>
-          {t('meetings.moveTitle', { title: occ.title, date: formatMeetingDate(occ.start, viewerZone, now) })}
+          {t('meetings.moveTitle', { title: occ.title, date: formatMeetingDate(occ.start, viewerZone, now, language) })}
         </span>
       }
       onCancel={close}

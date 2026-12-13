@@ -375,12 +375,12 @@ export const previewLine = (
   const first = isDayKey(v.date) && v.tz ? wallToUtc(v.date, v.time, v.tz) : null
   if (first === null || !v.tz) return translate(language, 'meetings.pickDateAndTime')
   const tz = v.tz
-  const year = wallParts(now, tz).year
-  const day = (key: string) => formatDayKey(key, year)
+  const year = wallParts(now, tz, language).year
+  const day = (key: string) => formatDayKey(key, year, language)
   let main: string
   let at = Date.parse(first)
   if (!isRepeat(v.recurrence)) {
-    const w = wallParts(at, tz)
+    const w = wallParts(at, tz, language)
     main = translate(language, 'meetings.previewOnceLine', {
       day: day(w.date),
       time: w.time,
@@ -404,7 +404,7 @@ export const previewLine = (
     }
     const nextAt = next.length > 0 ? wallToUtc(next[0], v.time, tz) : null
     if (nextAt !== null) at = Date.parse(nextAt)
-    const weekday = formatDayKey(v.date).slice(0, 3)
+    const weekday = formatDayKey(v.date, undefined, language).slice(0, 3)
     const where = `${weekday} ${v.time} ${zoneLabel(tz, at)}`
     const parts = [
       v.recurrence === 'weekly'

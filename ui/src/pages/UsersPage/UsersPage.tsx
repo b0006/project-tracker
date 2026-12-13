@@ -43,7 +43,7 @@ const byActiveThenName = (a: User, b: User) =>
  */
 export const UsersPage = () => {
   const me = useSelector(selectUser)
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const { token } = theme.useToken()
   const { message } = App.useApp()
   const screens = Grid.useBreakpoint()
@@ -110,7 +110,7 @@ export const UsersPage = () => {
               type="secondary"
               style={{ display: 'block', fontSize: token.fontSizeSM, marginTop: token.marginXXS }}
             >
-              {t('users.registeredThemselves', { when: formatTimestamp(u.self_registered_at, ALWAYS_WITH_DATE) })}
+              {t('users.registeredThemselves', { when: formatTimestamp(u.self_registered_at, ALWAYS_WITH_DATE, undefined, language) })}
             </Text>
           )}
         </>

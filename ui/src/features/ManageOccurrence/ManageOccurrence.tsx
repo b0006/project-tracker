@@ -164,7 +164,7 @@ export interface ManageOccurrenceProps {
 export const ManageOccurrence = ({ occurrence: occ, viewerZone, now, onEditSeries }: ManageOccurrenceProps) => {
   const { message, modal } = App.useApp()
   const screens = Grid.useBreakpoint()
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const [putException] = usePutMeetingExceptionMutation()
   const [cancelMeeting] = useCancelMeetingMutation()
   const fail = useOccurrenceFailure(occ)
@@ -174,7 +174,7 @@ export const ManageOccurrence = ({ occurrence: occ, viewerZone, now, onEditSerie
   const block = !screens.sm
   const changeable = canChangeOccurrence(occ, now)
   const changed = occ.status === 'skipped' || occ.status === 'moved'
-  const dateLabel = formatMeetingDate(occ.start, viewerZone, now)
+  const dateLabel = formatMeetingDate(occ.start, viewerZone, now, language)
   // A skip of a moved occurrence keeps its moved time (R3 WR-01): Restore brings it back there.
   const skipContent =
     occ.status === 'moved'

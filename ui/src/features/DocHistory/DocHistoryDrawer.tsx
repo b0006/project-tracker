@@ -37,7 +37,7 @@ interface RowProps {
  */
 const VersionRow = ({ row, source, isCurrent, onView }: RowProps) => {
   const { token } = theme.useToken()
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const small: CSSProperties = { fontSize: token.fontSizeSM }
   const authorless = row.author === null
   const generated = source === 'generated'
@@ -89,7 +89,7 @@ const VersionRow = ({ row, source, isCurrent, onView }: RowProps) => {
           </Flex>
         )}
         <Text type="secondary" style={small}>
-          {formatTimestamp(row.created_at)}
+          {formatTimestamp(row.created_at, undefined, undefined, language)}
         </Text>
       </Flex>
       {authorless ? (

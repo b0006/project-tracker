@@ -2510,6 +2510,14 @@ export const ru: Record<keyof typeof en, string> = {
   'common.apiHealth': 'Состояние API',
   'common.apiUnreachable': 'API недоступен',
 
+  'common.aWhileAgo': 'давно',
+  'common.agoSeconds': '{n} с назад',
+  'common.agoMinutes': '{n} мин назад',
+  'common.agoHours': '{n} ч назад',
+  'common.agoDays': '{count} назад',
+  'common.dayToday': 'сегодня',
+  'common.dayYesterday': 'вчера',
+
   'users.leadOnlySubTitle':
     'Пользователями может управлять только лид. Если нужно изменить аккаунт коллеги — обратитесь к лиду.',
   'report.leadOnlySubTitle':

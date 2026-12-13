@@ -56,23 +56,23 @@ export const movePreview = (
   if (iso === null) return translate(language, 'meetings.pickDateAndTime')
   if (!canFormatZone(tz)) {
     return translate(language, 'meetings.moveTyped', {
-      day: formatDayKey(v.date, wallParts(now, viewerZone).year),
+      day: formatDayKey(v.date, wallParts(now, viewerZone, language).year, language),
       time: v.time,
       tz,
     })
   }
   const at = Date.parse(iso)
-  const there = wallParts(at, tz)
+  const there = wallParts(at, tz, language)
   const line = translate(language, 'meetings.moveNewTime', {
-    day: formatDayKey(there.date, wallParts(now, tz).year),
+    day: formatDayKey(there.date, wallParts(now, tz, language).year, language),
     time: there.time,
     label: zoneLabel(tz, at),
   })
-  const mine = wallParts(at, viewerZone)
+  const mine = wallParts(at, viewerZone, language)
   if (mine.date === there.date && mine.time === there.time) return line
   return translate(language, 'meetings.moveYourTime', {
     line,
-    day: formatDayKey(mine.date, wallParts(now, viewerZone).year),
+    day: formatDayKey(mine.date, wallParts(now, viewerZone, language).year, language),
     time: mine.time,
   })
 }

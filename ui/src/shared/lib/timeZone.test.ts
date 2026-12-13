@@ -4,11 +4,15 @@ import {
   canFormatZone,
   formatClock,
   MONTHS,
+  MONTHS_RU,
+  monthName,
   safeZone,
   teamZoneLabel,
   wallParts,
   wallToUtc,
   WEEKDAYS,
+  WEEKDAYS_RU,
+  weekdayName,
   zoneLabel,
   zoneOffsetLabel,
   zoneOffsetMinutes,
@@ -116,6 +120,30 @@ describe('wallParts and formatClock', () => {
   it('the one fixed weekday and month table every meeting surface shares (U6, R1 IN-06)', () => {
     expect(WEEKDAYS).toEqual(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'])
     expect(MONTHS).toEqual(['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'])
+  })
+
+  it('the Russian twin renders dates the team reads them (13-16, ledger #2)', () => {
+    expect(WEEKDAYS_RU).toEqual(['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'])
+    expect(MONTHS_RU).toEqual([
+      'янв.', 'февр.', 'мар.', 'апр.', 'мая', 'июня',
+      'июля', 'авг.', 'сент.', 'окт.', 'нояб.', 'дек.',
+    ])
+    expect(weekdayName(4, 'ru')).toBe('чт')
+    expect(weekdayName(4, 'en')).toBe('Thu')
+    expect(monthName(10, 'ru')).toBe('нояб.')
+    expect(monthName(10, 'en')).toBe('Nov')
+  })
+
+  it('wallParts words the weekday and month in the reader language; the rest stays data', () => {
+    expect(wallParts(AT, 'Asia/Vladivostok', 'en')).toMatchObject({ weekday: 'Fri', month: 'Nov' })
+    expect(wallParts(AT, 'Asia/Vladivostok', 'ru')).toMatchObject({ weekday: 'пт', month: 'нояб.' })
+    // The date, clock, day and year are identical: they are data, never copy.
+    expect(wallParts(AT, 'Asia/Vladivostok', 'ru')).toMatchObject({
+      date: '2026-11-13',
+      time: '03:00',
+      day: 13,
+      year: 2026,
+    })
   })
 
   it('September is Sep on every ICU', () => {

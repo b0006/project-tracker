@@ -225,7 +225,7 @@ export const CodeStep = ({ email, onUseDifferentEmail, onBack, onSignedIn }: Cod
           type="secondary"
           style={{ display: 'block', fontSize: token.fontSizeSM, marginBottom: 8 }}
         >
-          {t('auth.sentAgain', { time: formatTimestamp(resentAt) })}
+          {t('auth.sentAgain', { time: formatTimestamp(resentAt, undefined, undefined, language) })}
         </Text>
       )}
       <Paragraph type="secondary">{t('auth.codeStepHint')}</Paragraph>

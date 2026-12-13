@@ -53,7 +53,7 @@ const TitleRow = ({ report, cycle }: { report?: Report; cycle?: string }) => {
 
 /** An older week (U19): the latest submission as it was sent, or a note that there was none. */
 const ReadOnlyWeek = ({ report }: { report: Report }) => {
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const submission = report.latest_submission
   const key = report.cycle.key
   const sectionTitles: [keyof Pick<ReportSubmission, 'done' | 'planned' | 'problems'>, string][] = [
@@ -80,7 +80,7 @@ const ReadOnlyWeek = ({ report }: { report: Report }) => {
           ))}
           <Text type="secondary">
             {t('report.submittedVersion', {
-              timestamp: formatTimestamp(submission.submitted_at),
+              timestamp: formatTimestamp(submission.submitted_at, undefined, undefined, language),
               version: submission.version,
             })}
           </Text>

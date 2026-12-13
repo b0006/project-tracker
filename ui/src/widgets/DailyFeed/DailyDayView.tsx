@@ -33,8 +33,8 @@ const WRAP = { minWidth: 0, overflowWrap: 'anywhere' } as const
 
 /** `Today`, `Yesterday` or `Tue, Nov 10` (plus the year when it differs), for the day heading. The
  * relative words come from `formatTeamDay` — plan 13-16 localizes that shared helper and its callers. */
-const dayHeading = (day: string, today: string) => {
-  const label = formatTeamDay(day, today)
+const dayHeading = (day: string, today: string, language: Language) => {
+  const label = formatTeamDay(day, today, language)
   return label.charAt(0).toUpperCase() + label.slice(1)
 }
 
@@ -158,7 +158,7 @@ export const DailyDayView = ({ day, skip = false }: Props) => {
   }
 
   const onToday = data.day === data.today
-  const heading = dayHeading(data.day, data.today)
+  const heading = dayHeading(data.day, data.today, language)
   const posts = data.people.flatMap((p) => (p.post ? [p.post] : []))
   const missing = data.people.filter((p) => !p.post).map((p) => p.user)
   const warn = onToday && isAfterDueOnWeekday(data.day, data.due_at)

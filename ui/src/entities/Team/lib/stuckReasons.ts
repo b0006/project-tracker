@@ -1,5 +1,5 @@
 import type { Language } from '@/shared/const/languages'
-import { formatTeamDay } from '@/shared/lib/formatTeamDay'
+import { formatTeamDay, parseTeamDay } from '@/shared/lib/formatTeamDay'
 import { translate } from '@/shared/lib/i18n'
 
 /** The stuck fields a ticket row carries (`TeamTicket` and `StuckTicket`, 05.4-14). */
@@ -21,14 +21,18 @@ export const showsAgeReason = ({ reasons, stuck_days }: StuckFields): boolean =>
 }
 
 /**
- * `today` / `yesterday` when the day is within one team day of `today`, else null: the
- * relation a daily blocker is worded by (`… daily yesterday` against `… daily on Tue, Nov 3`).
- * `formatTeamDay` returns those two words as its own relative markers.
+ * `today` / `yesterday` when the day is within one team day of `today`, else null: the relation a
+ * daily blocker is worded by (`… daily yesterday` against `… daily on Tue, Nov 3`). The sentinels
+ * are machine-facing: the day distance is measured from the two `YYYY-MM-DD` inputs directly, so
+ * no language ever changes what this returns (the caller words the result itself).
  */
 export const relativeDay = (day: string, today: string | undefined): 'today' | 'yesterday' | null => {
   if (!today) return null
-  const label = formatTeamDay(day, today)
-  return label === 'today' || label === 'yesterday' ? label : null
+  const at = parseTeamDay(day)
+  const now = parseTeamDay(today)
+  if (!at || !now) return null
+  const diff = Math.round((now.getTime() - at.getTime()) / 86_400_000)
+  return diff === 0 ? 'today' : diff === 1 ? 'yesterday' : null
 }
 
 /**
@@ -41,5 +45,5 @@ export const blockerDayLabel = (day: string, today: string | undefined, language
   const relative = relativeDay(day, today)
   if (relative === 'today') return translate(language, 'team.today')
   if (relative === 'yesterday') return translate(language, 'team.yesterday')
-  return today ? formatTeamDay(day, today) : day
+  return today ? formatTeamDay(day, today, language) : day
 }

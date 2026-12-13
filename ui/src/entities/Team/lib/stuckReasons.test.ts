@@ -33,7 +33,8 @@ describe('blockerDayLabel', () => {
   it('words today and yesterday in the active language', () => {
     expect(blockerDayLabel('2026-11-12', '2026-11-12', 'ru')).toBe('сегодня')
     expect(blockerDayLabel('2026-11-11', '2026-11-12', 'ru')).toBe('вчера')
-    // A date keeps the server's formatting in either language.
-    expect(blockerDayLabel('2026-11-09', '2026-11-12', 'ru')).toBe('Mon, Nov 9')
+    // Since 13-16 the weekday/month words read in the language too; the digits stay data.
+    expect(blockerDayLabel('2026-11-09', '2026-11-12', 'ru')).toBe('пн, 9 нояб.')
+    expect(blockerDayLabel('2026-11-09', '2026-11-12', 'en')).toBe('Mon, Nov 9')
   })
 })

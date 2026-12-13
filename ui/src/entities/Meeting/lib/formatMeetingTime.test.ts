@@ -137,14 +137,14 @@ describe('formatMeetingTime: the pinned table (D-07, U3, U5)', () => {
   })
 })
 
-// 13-09: the words around the times switch language; the wall clocks, the English weekday/month
-// table and the zone labels (`MSK`) are data and never move (UI-SPEC D-07, core/meeting_time rule).
-describe('formatMeetingTime: the ru wording (13-09)', () => {
-  it('the (your time) hint and the Today / Tomorrow words read Russian', () => {
+// 13-09: the words around the times switch language; 13-16 added the weekday/month names (the
+// fixed tables). The wall clocks and the zone labels (`MSK`) are data and never move (D-07).
+describe('formatMeetingTime: the ru wording (13-09, tables in 13-16)', () => {
+  it('the (your time) hint, the weekday and the Today / Tomorrow words read Russian', () => {
     const yours = meetingTimeText(
       formatMeetingTime(START, { viewerZone: 'Asia/Yekaterinburg', organizerZone: 'Europe/Moscow' }, 'ru'),
     )
-    expect(yours).toBe('Thu 22:00 (ваше время) · 20:00 MSK')
+    expect(yours).toBe('чт 22:00 (ваше время) · 20:00 MSK')
     expect(
       meetingTimeText(
         formatMeetingTime(
@@ -162,7 +162,7 @@ describe('formatMeetingTime: the ru wording (13-09)', () => {
           'ru',
         ),
       ),
-    ).toBe('Завтра 03:00 (ваше время) · Thu 20:00 MSK')
+    ).toBe('Завтра 03:00 (ваше время) · чт 20:00 MSK')
   })
 
   it('the day-crossing marker reads +1 д.', () => {
@@ -177,7 +177,7 @@ describe('formatMeetingTime: the ru wording (13-09)', () => {
       },
       'ru',
     )
-    expect(meetingTimeText(t)).toBe('Thu 23:30–00:30 +1 д. (ваше время) · 21:30 MSK')
+    expect(meetingTimeText(t)).toBe('чт 23:30–00:30 +1 д. (ваше время) · 21:30 MSK')
   })
 })
 
@@ -430,10 +430,10 @@ describe('describeRepeat (the Drawer repeat line, in the organizer’s zone)', (
     ).toBe('Every Thu at 09:30 EST · 1 h')
   })
 
-  it('words the line in Russian under ru, times and labels verbatim (13-09)', () => {
-    expect(describeRepeat(series, NOW, 'ru')).toBe('Кажд. Thu в 20:00 MSK · 1 ч')
+  it('words the line in Russian under ru, times and zone labels verbatim (13-09; 13-16 the weekday too)', () => {
+    expect(describeRepeat(series, NOW, 'ru')).toBe('Кажд. чт в 20:00 MSK · 1 ч')
     expect(describeRepeat({ ...series, until_date: '2026-12-17' }, NOW, 'ru')).toBe(
-      'Кажд. Thu в 20:00 MSK · 1 ч · до Thu 17 Dec',
+      'Кажд. чт в 20:00 MSK · 1 ч · до чт 17 дек.',
     )
     expect(describeRepeat({ ...series, recurrence: 'once', duration_min: 15 }, NOW, 'ru')).toBe(
       'Разово · 15 мин',

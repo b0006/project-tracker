@@ -34,6 +34,7 @@ import {
 } from '@/features/ManageOccurrence'
 import { answerView, MeetingAnswer } from '@/features/RsvpMeeting'
 import { getRouteDoc } from '@/shared/const/router'
+import type { Language } from '@/shared/const/languages'
 import type { TranslationKey } from '@/shared/lib/i18n'
 import { useLanguageContext } from '@/shared/lib/language'
 import { formatClock, wallParts } from '@/shared/lib/timeZone'
@@ -134,9 +135,9 @@ const WhosComing = ({ attendees }: { attendees: OccurrenceAttendee[] }) => {
 }
 
 /** The series fields of the repeat line: a moved occurrence's own start is not the series'. */
-const repeatSource = (occ: MeetingOccurrenceDetail) => {
+const repeatSource = (occ: MeetingOccurrenceDetail, language: Language) => {
   if (!occ.moved_from) return occ
-  const original = wallParts(Date.parse(occ.moved_from), occ.tz)
+  const original = wallParts(Date.parse(occ.moved_from), occ.tz, language)
   return { ...occ, start_local: `${original.date}T${original.time}` }
 }
 
@@ -191,7 +192,7 @@ const OccurrenceBody = ({ occ, isLead, viewerZone, now, onEditSeries }: BodyProp
             now={now}
           />
         </Flex>
-        <Text strong>{formatMeetingDate(occ.start, viewerZone, now)}</Text>
+        <Text strong>{formatMeetingDate(occ.start, viewerZone, now, language)}</Text>
         <span data-time-line="" style={{ fontVariantNumeric: 'tabular-nums', minWidth: 0 }}>
           <span style={NOWRAP}>
             <Text>{time.when}</Text>
@@ -207,7 +208,7 @@ const OccurrenceBody = ({ occ, isLead, viewerZone, now, onEditSeries }: BodyProp
           )}
         </span>
         <Text type="secondary" style={small}>
-          {describeRepeat(repeatSource(occ), now, language)}
+          {describeRepeat(repeatSource(occ, language), now, language)}
         </Text>
         <Text type="secondary" style={{ ...small, ...WRAP }}>
           {t('meetings.organizedBy', { name: occ.organizer.name })}
@@ -215,7 +216,7 @@ const OccurrenceBody = ({ occ, isLead, viewerZone, now, onEditSeries }: BodyProp
         {occ.status === 'moved' && occ.moved_from && (
           <Text type="secondary" style={small}>
             {`${t('meetings.movedFrom', {
-              day: formatMeetingDate(occ.moved_from, viewerZone, now),
+              day: formatMeetingDate(occ.moved_from, viewerZone, now, language),
               clock: formatClock(new Date(occ.moved_from), viewerZone),
             })}.`}
           </Text>
@@ -242,11 +243,11 @@ const OccurrenceBody = ({ occ, isLead, viewerZone, now, onEditSeries }: BodyProp
               occ.cancelled_at
                 ? occ.cancelled_by
                   ? t('meetings.cancelledOnBy', {
-                      day: formatMeetingDate(occ.cancelled_at, viewerZone, now),
+                      day: formatMeetingDate(occ.cancelled_at, viewerZone, now, language),
                       name: occ.cancelled_by.name,
                     })
                   : t('meetings.cancelledOn', {
-                      day: formatMeetingDate(occ.cancelled_at, viewerZone, now),
+                      day: formatMeetingDate(occ.cancelled_at, viewerZone, now, language),
                     })
                 : t('meetings.cancelledPlain')
             }
@@ -260,7 +261,7 @@ const OccurrenceBody = ({ occ, isLead, viewerZone, now, onEditSeries }: BodyProp
             // IN-06). Never on a skipped one, whose Alert already says it is off (R3 WR-06).
             <Text type="secondary" style={small}>
               {t('meetings.cancelledBefore', {
-                day: formatMeetingDate(occ.cancelled_at, viewerZone, now),
+                day: formatMeetingDate(occ.cancelled_at, viewerZone, now, language),
               })}
             </Text>
           )}

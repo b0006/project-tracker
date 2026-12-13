@@ -35,7 +35,7 @@ const newestFirst = (rows: readonly PhaseRow[]) =>
 
 const ClosedRow = ({ row, first, wide }: { row: PhaseRow; first: boolean; wide: boolean }) => {
   const { token } = theme.useToken()
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   return (
     <li
       style={{
@@ -72,7 +72,7 @@ const ClosedRow = ({ row, first, wide }: { row: PhaseRow; first: boolean; wide: 
               paddingInlineStart: wide ? undefined : 64,
             }}
           >
-            {t('roadmap.closedAt', { timestamp: formatTimestamp(row.closed_at) })}
+            {t('roadmap.closedAt', { timestamp: formatTimestamp(row.closed_at, undefined, undefined, language) })}
           </Text>
         ) : null}
       </Flex>

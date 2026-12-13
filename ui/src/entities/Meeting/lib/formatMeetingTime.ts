@@ -1,10 +1,10 @@
 import type { Language } from '@/shared/const/languages'
 import { translate, type TranslationKey } from '@/shared/lib/i18n'
 import {
-  MONTHS,
-  WEEKDAYS,
+  monthName,
   wallParts,
   wallToUtc,
+  weekdayName,
   zoneLabel,
   zoneOffsetMinutes,
   type WallParts,
@@ -92,12 +92,12 @@ export const dayKeyOf = (at: Instant, zone: string | null | undefined): string =
   wallParts(toMs(at), zone).date
 
 /**
- * `Thu 12 Nov` for a day key, plus ` 2027` when its year is not `currentYear` (U6). The weekday
- * and month names are fixed English, never ICU's.
+ * `Thu 12 Nov` for a day key, plus ` 2027` when its year is not `currentYear` (U6); `чт 12 нояб.`
+ * in Russian. The weekday and month names are the fixed tables, never ICU's.
  */
-export const formatDayKey = (key: string, currentYear?: number): string => {
+export const formatDayKey = (key: string, currentYear?: number, language: Language = 'en'): string => {
   const { y, m, d } = keyParts(key)
-  const base = `${WEEKDAYS[weekdayOf(key)]} ${d} ${MONTHS[m - 1]}`
+  const base = `${weekdayName(weekdayOf(key), language)} ${d} ${monthName(m - 1, language)}`
   return currentYear === undefined || y === currentYear ? base : `${base} ${y}`
 }
 
@@ -105,8 +105,12 @@ export const formatDayKey = (key: string, currentYear?: number): string => {
  * The meeting date of an instant in `zone`: `Thu 12 Nov`, plus ` 2027` when the year differs from
  * the viewer's current year (at `now` in the same zone).
  */
-export const formatMeetingDate = (at: Instant, zone: string | null | undefined, now: Instant): string =>
-  formatDayKey(dayKeyOf(at, zone), wallParts(toMs(now), zone).year)
+export const formatMeetingDate = (
+  at: Instant,
+  zone: string | null | undefined,
+  now: Instant,
+  language: Language = 'en',
+): string => formatDayKey(dayKeyOf(at, zone), wallParts(toMs(now), zone).year, language)
 
 /** The lengths the meeting form and the Move modal offer (UI-SPEC "Meeting form"); the rest is Custom. */
 export const MEETING_DURATIONS: readonly number[] = [15, 30, 45, 60, 90]
@@ -165,9 +169,9 @@ export interface MeetingTime {
  * end on the viewer side only, with ` +1 day` when it falls on the viewer's next day. Join
  * `viewer` and `hint` with ` · `.
  *
- * `language` switches only the WORDS around the times (`Today`, ` +1 day`, `(your time)`): the
- * wall clocks, the fixed English weekday/month table and the zone labels (`MSK`, `EST`, cities)
- * are data and stay verbatim (13-09; 13-16 localises the tables themselves).
+ * `language` switches the WORDS around the times (`Today`, ` +1 day`, `(your time)`) and the
+ * weekday/month names (the fixed tables since 13-16, never ICU's); the wall clocks and the zone
+ * labels (`MSK`, `EST`, cities) are data and stay verbatim.
  */
 export const formatMeetingTime = (
   startIso: string,
@@ -175,8 +179,8 @@ export const formatMeetingTime = (
   language: Language = 'en',
 ): MeetingTime => {
   const start = toMs(startIso)
-  const v = wallParts(start, opts.viewerZone)
-  const o = wallParts(start, opts.organizerZone)
+  const v = wallParts(start, opts.viewerZone, language)
+  const o = wallParts(start, opts.organizerZone, language)
   const sameDate = v.date === o.date
   const sameClock = sameDate && v.time === o.time
 
@@ -184,7 +188,7 @@ export const formatMeetingTime = (
   let time = v.time
   if (opts.range && opts.endIso) {
     const end = toMs(opts.endIso)
-    time = `${v.time}–${wallParts(end, opts.viewerZone).time}`
+    time = `${v.time}–${wallParts(end, opts.viewerZone, language).time}`
     // Ends on the viewer's next day (an end at 00:00 sharp does not count): ` +1 day` (R1 IN-02),
     // unless the row is listed under the end's day with its start's weekday (R2 WR-03).
     const endDate = wallParts(end - 60_000, opts.viewerZone).date
@@ -276,16 +280,16 @@ export const agendaRange = (now: Instant, zone: string | null | undefined): IsoR
  * The week label (UI-SPEC "Week tab"): `9–15 Nov`, `30 Nov – 6 Dec`, and the year on both ends
  * when the week spans years or is not in `currentYear` (`28 Dec 2026 – 3 Jan 2027`).
  */
-export const formatWeekLabel = (monday: string, currentYear: number): string => {
+export const formatWeekLabel = (monday: string, currentYear: number, language: Language = 'en'): string => {
   const sunday = shiftDayKey(monday, 6)
   const a = keyParts(monday)
   const b = keyParts(sunday)
   const withYear = a.y !== b.y || a.y !== currentYear
   if (a.m === b.m && a.y === b.y) {
-    return `${a.d}–${b.d} ${MONTHS[b.m - 1]}${withYear ? ` ${b.y}` : ''}`
+    return `${a.d}–${b.d} ${monthName(b.m - 1, language)}${withYear ? ` ${b.y}` : ''}`
   }
   const end = (p: { y: number; m: number; d: number }) =>
-    `${p.d} ${MONTHS[p.m - 1]}${withYear ? ` ${p.y}` : ''}`
+    `${p.d} ${monthName(p.m - 1, language)}${withYear ? ` ${p.y}` : ''}`
   return `${end(a)} – ${end(b)}`
 }
 
@@ -318,7 +322,7 @@ export const describeRepeat = (
   }
   const day = series.start_local.slice(0, 10)
   const time = series.start_local.slice(11, 16)
-  const weekday = isDayKey(day) ? WEEKDAYS[weekdayOf(day)] : ''
+  const weekday = isDayKey(day) ? weekdayName(weekdayOf(day), language) : ''
   // The start's instant, near enough for the label (EST vs EDT): the wall time read as UTC, moved
   // by the zone's offset there.
   const wall = Date.parse(`${series.start_local}:00Z`)
@@ -329,6 +333,6 @@ export const describeRepeat = (
       ? translate(language, 'meetings.repeatWeekly', { weekday, where, duration })
       : translate(language, 'meetings.repeatBiweekly', { weekday, where, duration })
   if (!series.until_date || !isDayKey(series.until_date)) return line
-  const until = formatDayKey(series.until_date, wallParts(toMs(now), series.tz).year)
+  const until = formatDayKey(series.until_date, wallParts(toMs(now), series.tz).year, language)
   return `${line}${translate(language, 'meetings.repeatUntil', { day: until })}`
 }

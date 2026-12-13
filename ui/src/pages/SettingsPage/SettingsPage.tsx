@@ -430,7 +430,7 @@ export const SettingsPage = () => {
           <Alert
             type="info"
             style={{ marginBottom: 16, maxWidth: 480 }}
-            title={t('settings.signedInWithEmailLink', { until: formatTimestamp(link.until.toISOString()) })}
+            title={t('settings.signedInWithEmailLink', { until: formatTimestamp(link.until.toISOString(), undefined, undefined, language) })}
           />
         )}
         {me && (

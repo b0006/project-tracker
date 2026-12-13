@@ -148,8 +148,8 @@ interface Posted {
 /** The line under the Team chat line after a post (UI-SPEC "Posted"). The title is React text. */
 const PostedLine = ({ posted }: { posted: Posted }) => {
   const { token } = theme.useToken()
-  const { t } = useLanguageContext()
-  const suffix = t('report.postedAtSuffix', { timestamp: formatTimestamp(posted.at) })
+  const { language, t } = useLanguageContext()
+  const suffix = t('report.postedAtSuffix', { timestamp: formatTimestamp(posted.at, undefined, undefined, language) })
   return (
     <Space size={8} align="start">
       <CheckCircleOutlined aria-hidden style={{ color: token.colorSuccess }} />

@@ -109,7 +109,7 @@ const MetaLine = ({ parts }: { parts: ReactNode[] }) => {
 }
 
 const PrRowView = ({ pr, ticketKey }: { pr: PullRequestRow; ticketKey: string }) => {
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const title = pr.title || `PR #${pr.number}`
   const mergedElsewhere =
     pr.state === 'merged' && !pr.merged_into_default && pr.base_ref ? pr.base_ref : null
@@ -119,7 +119,7 @@ const PrRowView = ({ pr, ticketKey }: { pr: PullRequestRow; ticketKey: string })
     <Text code key="ref">{`${pr.repo_name}#${pr.number}`}</Text>,
     <Text code key="refs">{refs}</Text>,
     ...(pr.author.login || pr.author.name ? [author] : []),
-    t('ticket.prUpdated', { when: formatTimestamp(pr.updated_at) }),
+    t('ticket.prUpdated', { when: formatTimestamp(pr.updated_at, undefined, undefined, language) }),
   ]
   const hasTags =
     pr.review_state !== 'none' || pr.ci_state !== 'none' || !pr.drives || pr.is_revert
@@ -158,7 +158,7 @@ const PrRowView = ({ pr, ticketKey }: { pr: PullRequestRow; ticketKey: string })
 
 const BranchRowView = ({ branch, ticketKey }: { branch: BranchRow; ticketKey: string }) => {
   const { token } = theme.useToken()
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const small = { fontSize: token.fontSizeSM }
   return (
     <Flex align="center" wrap gap={8} data-testid="branch-row" style={{ minWidth: 0 }}>
@@ -178,7 +178,7 @@ const BranchRowView = ({ branch, ticketKey }: { branch: BranchRow; ticketKey: st
       {!branch.drives && <LinkedOnlyTag ticketKey={ticketKey} kind="branch" />}
       {!branch.exists && <Tag variant="outlined">{t('ticket.branchDeleted')}</Tag>}
       <Text type="secondary" style={small}>
-        {t('ticket.branchUpdated', { when: formatTimestamp(branch.updated_at) })}
+        {t('ticket.branchUpdated', { when: formatTimestamp(branch.updated_at, undefined, undefined, language) })}
       </Text>
     </Flex>
   )

@@ -6,6 +6,20 @@ import { clearAccessToken, setAccessToken } from '@/shared/api'
 import { isFootnoteAnchor } from './footnoteIds'
 import { Markdown } from './Markdown'
 
+// Attachment links/images (AttachmentFile) read the language context for their error and
+// loading copy; the mock pins English, as every other English-asserting suite here.
+vi.mock('@/shared/lib/language', async () => {
+  const { translate } = await import('@/shared/lib/i18n')
+  return {
+    useLanguageContext: () => ({
+      language: 'en' as const,
+      setLanguage: vi.fn(),
+      t: (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
+        translate('en', key, params),
+    }),
+  }
+})
+
 const renderMd = (md: string) =>
   render(
     <MemoryRouter>

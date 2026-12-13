@@ -2570,6 +2570,15 @@ export const en = {
   'common.apiHealth': 'API health',
   'common.apiUnreachable': 'API unreachable',
 
+  // Age and day words (shared/lib/formatAge, formatTeamDay). Numbers and dates are data.
+  'common.aWhileAgo': 'a while ago',
+  'common.agoSeconds': '{n} s ago',
+  'common.agoMinutes': '{n} min ago',
+  'common.agoHours': '{n} h ago',
+  'common.agoDays': '{count} ago',
+  'common.dayToday': 'today',
+  'common.dayYesterday': 'yesterday',
+
   // Lead-only route guards (app/providers/router/RequireLead and its AppRouter copy).
   'users.leadOnlySubTitle':
     "Only a team lead can manage users. Ask your lead if a teammate's account needs changing.",

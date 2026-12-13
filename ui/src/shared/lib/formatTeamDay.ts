@@ -1,18 +1,29 @@
 /**
  * A day label for the team views (UI-SPEC "Day labels", U17): `today`, `yesterday`, otherwise
- * `Tue, Nov 3`, plus `, 2025` only when the year differs from `today`'s.
+ * `Tue, Nov 3` (`вт, 3 нояб.` in Russian), plus `, 2025` only when the year differs from `today`'s.
  *
  * Both inputs are the server's local `YYYY-MM-DD` strings in TEAM_TZ (`last_active_on`, `today`).
  * They are split by hand and formatted in UTC, so the browser's time zone never shifts a day.
  * A malformed `date` comes back unchanged.
  */
 
-const WEEKDAY_MONTH_DAY = new Intl.DateTimeFormat('en-US', {
-  weekday: 'short',
-  month: 'short',
-  day: 'numeric',
-  timeZone: 'UTC',
-})
+import type { Language } from '@/shared/const/languages'
+import { translate } from '@/shared/lib/i18n'
+
+const dayFormatters = {
+  en: new Intl.DateTimeFormat('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  }),
+  ru: new Intl.DateTimeFormat('ru-RU', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  }),
+}
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -34,16 +45,16 @@ export const parseTeamDay = (value: string): Date | null => {
   return date
 }
 
-export const formatTeamDay = (date: string, today: string): string => {
+export const formatTeamDay = (date: string, today: string, language: Language = 'en'): string => {
   const day = parseTeamDay(date)
   if (!day) return date
   const now = parseTeamDay(today)
   if (now) {
     const diff = Math.round((now.getTime() - day.getTime()) / DAY_MS)
-    if (diff === 0) return 'today'
-    if (diff === 1) return 'yesterday'
+    if (diff === 0) return translate(language, 'common.dayToday')
+    if (diff === 1) return translate(language, 'common.dayYesterday')
   }
-  const label = WEEKDAY_MONTH_DAY.format(day)
+  const label = (language === 'ru' ? dayFormatters.ru : dayFormatters.en).format(day)
   return now && now.getUTCFullYear() === day.getUTCFullYear()
     ? label
     : `${label}, ${day.getUTCFullYear()}`

@@ -38,7 +38,7 @@ interface StatusProps {
  * for a plain scheduled occurrence.
  */
 export const MeetingStatusTag = ({ status, inProgress, movedFrom, viewerZone, now }: StatusProps) => {
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   if (status === 'cancelled') {
     return (
       <Tag icon={<StopOutlined aria-hidden />} style={TAG}>
@@ -57,7 +57,7 @@ export const MeetingStatusTag = ({ status, inProgress, movedFrom, viewerZone, no
   if (status === 'moved') {
     const from = movedFrom
       ? t('meetings.movedFrom', {
-          day: formatMeetingDate(movedFrom, viewerZone, now),
+          day: formatMeetingDate(movedFrom, viewerZone, now, language),
           clock: formatClock(new Date(movedFrom), viewerZone),
         })
       : undefined

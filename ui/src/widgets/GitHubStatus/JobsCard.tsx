@@ -24,7 +24,7 @@ const OFF_KEYS: Record<NonNullable<JobState['off_reason']>, TranslationKey> = {
 }
 
 const LastRun = ({ state }: { state: JobState }) => {
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const { token } = theme.useToken()
   const small = { fontSize: token.fontSizeSM }
   const run = state.last_run
@@ -43,10 +43,10 @@ const LastRun = ({ state }: { state: JobState }) => {
         {t('github.jobDone')}
       </Tag>
     )
-    line = `${run.period_key} · ${formatTimestamp(run.finished_at ?? run.started_at)}`
+    line = `${run.period_key} · ${formatTimestamp(run.finished_at ?? run.started_at, undefined, undefined, language)}`
   } else if (run.status === 'running') {
     tag = <Tag icon={<ClockCircleOutlined />}>{t('github.jobRunning')}</Tag>
-    line = t('github.jobStarted', { time: formatTimestamp(run.started_at) })
+    line = t('github.jobStarted', { time: formatTimestamp(run.started_at, undefined, undefined, language) })
   } else {
     tag = (
       <Tag color="error" icon={<CloseCircleOutlined />}>
@@ -54,7 +54,7 @@ const LastRun = ({ state }: { state: JobState }) => {
       </Tag>
     )
     line = t('github.jobAttempt', {
-      time: formatTimestamp(run.finished_at ?? run.started_at),
+      time: formatTimestamp(run.finished_at ?? run.started_at, undefined, undefined, language),
       attempts: run.attempts,
       max: MAX_ATTEMPTS,
     })

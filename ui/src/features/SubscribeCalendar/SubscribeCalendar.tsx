@@ -269,9 +269,9 @@ export const SubscribeCalendar = () => {
       </Flex>
     )
   } else {
-    const since = feed.created_at ? formatTimestamp(feed.created_at) : '—'
+    const since = feed.created_at ? formatTimestamp(feed.created_at, undefined, undefined, language) : '—'
     const fetched = feed.last_fetched_at
-      ? t('calendar.lastFetched', { when: formatTimestamp(feed.last_fetched_at) })
+      ? t('calendar.lastFetched', { when: formatTimestamp(feed.last_fetched_at, undefined, undefined, language) })
       : t('calendar.notFetchedYet')
     body = (
       <Flex vertical gap={8}>

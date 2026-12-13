@@ -2,9 +2,10 @@ import type { CSSProperties, ReactNode } from 'react'
 import { Card, Flex, Tag, Typography, theme } from 'antd'
 import { DailyStatusLine } from '@/entities/Daily'
 import { CiTag, PrRow, PrStateTag, ReviewTag } from '@/entities/GitHub'
-import { StuckReasonTags, type TeamDaily, type TeamPerson, type TeamTicket } from '@/entities/Team'
+import { StuckReasonTags, relativeDay, type TeamDaily, type TeamPerson, type TeamTicket } from '@/entities/Team'
 import { TicketKeyLinks } from '@/entities/Ticket'
 import { LimitOverrideTag, OverWipTag } from '@/entities/Wip'
+import type { Language } from '@/shared/const/languages'
 import { formatTeamDay } from '@/shared/lib/formatTeamDay'
 import { useLanguageContext } from '@/shared/lib/language'
 import { UserAvatar } from '@/shared/ui/UserAvatar'
@@ -43,12 +44,13 @@ const activityLine = (
   lastActiveOn: string | null,
   today: string,
   t: ReturnType<typeof useLanguageContext>['t'],
+  language: Language,
 ) => {
   if (!lastActiveOn) return t('team.noActivity')
-  const day = formatTeamDay(lastActiveOn, today)
-  if (day === 'today') return t('team.activeToday')
-  if (day === 'yesterday') return t('team.activeYesterday')
-  return t('team.lastActive', { day })
+  const relative = relativeDay(lastActiveOn, today)
+  if (relative === 'today') return t('team.activeToday')
+  if (relative === 'yesterday') return t('team.activeYesterday')
+  return t('team.lastActive', { day: formatTeamDay(lastActiveOn, today, language) })
 }
 
 const GROUPS = [
@@ -86,7 +88,7 @@ export const PersonCard = ({
   teamDaily,
 }: Props) => {
   const { token } = theme.useToken()
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const label: CSSProperties = { fontSize: token.fontSizeSM }
   const openPrs = person.open_prs ?? []
 
@@ -122,7 +124,7 @@ export const PersonCard = ({
               </Flex>
             </Flex>
             <Text type="secondary" style={label}>
-              {activityLine(person.last_active_on, today, t)}
+              {activityLine(person.last_active_on, today, t, language)}
             </Text>
           </Flex>
           {teamDaily && person.daily && (

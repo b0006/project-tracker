@@ -7,6 +7,7 @@ import {
 } from '@/entities/GitHub'
 import { DismissAccountButton, MapToButtons, MapToSelect } from '@/features/MapGitHubAccount'
 import { formatTeamDay } from '@/shared/lib/formatTeamDay'
+import type { Language } from '@/shared/const/languages'
 import { useLanguageContext } from '@/shared/lib/language'
 import { UserAvatar } from '@/shared/ui/UserAvatar'
 
@@ -20,10 +21,10 @@ const LOCAL_DAY = new Intl.DateTimeFormat('en-CA', {
 })
 
 /** `today`, `yesterday` or `Tue, Nov 3` for a server timestamp, by the browser's local day. */
-const seenDay = (iso: string): string => {
+const seenDay = (iso: string, language: Language): string => {
   const at = new Date(iso)
   if (Number.isNaN(at.getTime())) return iso
-  return formatTeamDay(LOCAL_DAY.format(at), LOCAL_DAY.format(new Date()))
+  return formatTeamDay(LOCAL_DAY.format(at), LOCAL_DAY.format(new Date()), language)
 }
 
 interface RowProps {
@@ -38,7 +39,7 @@ interface RowProps {
  * Below `md` the actions stack under the login line.
  */
 const UnmappedRow = ({ account, first }: RowProps) => {
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const { token } = theme.useToken()
   const phone = Grid.useBreakpoint().md === false
   const [busy, setBusy] = useState(false)
@@ -46,7 +47,7 @@ const UnmappedRow = ({ account, first }: RowProps) => {
   const href = githubProfileUrl(account.login)
   // The day label itself comes from the shared team-day helper (13-16); the ref is GitHub data.
   const meta = [
-    t('github.lastSeen', { day: seenDay(account.last_seen) }),
+    t('github.lastSeen', { day: seenDay(account.last_seen, language) }),
     account.sample_ref,
   ]
     .filter(Boolean)

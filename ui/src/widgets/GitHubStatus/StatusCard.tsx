@@ -222,7 +222,7 @@ const schemaSource = (s: DbSchemaStatus, language: Language): string => {
     ? translate(language, 'github.schemaSource', {
         path,
         sha,
-        when: formatTimestamp(s.commit_at),
+        when: formatTimestamp(s.commit_at, undefined, undefined, language),
       })
     : translate(language, 'github.schemaSourceNoTime', { path, sha })
 }
@@ -259,7 +259,7 @@ const DbSchemaLine = ({
       <>
         {t('github.schemaUpToDate', {
           source: schemaSource(schema, language),
-          checked: formatTimestamp(schema.checked_at),
+          checked: formatTimestamp(schema.checked_at, undefined, undefined, language),
         })}{' '}
         <Link to={getRouteDoc(schema.page_path)}>{t('github.schemaOpenPage')}</Link>
       </>
@@ -298,19 +298,19 @@ const Lines = ({ status }: { status: GithubStatusResponse }) => {
     // storm, a crashing job, a broken inbox drain). Never a green check then.
     worker = (
       <Line icon={WarningOutlined} color={token.colorWarning}>
-        {t('github.workerLineErrors', { age: formatAge(age) })}
+        {t('github.workerLineErrors', { age: formatAge(age, language) })}
       </Line>
     )
   } else if (state === 'healthy') {
     worker = (
       <Line icon={CheckCircleOutlined} color={token.colorSuccess}>
-        {t('github.workerLineHealthy', { age: formatAge(age) })}
+        {t('github.workerLineHealthy', { age: formatAge(age, language) })}
       </Line>
     )
   } else {
     worker = (
       <Line icon={WarningOutlined} color={token.colorWarning}>
-        {t('github.workerLineStale', { age: formatAge(age) })}
+        {t('github.workerLineStale', { age: formatAge(age, language) })}
       </Line>
     )
   }
@@ -326,7 +326,7 @@ const Lines = ({ status }: { status: GithubStatusResponse }) => {
     webhook = (
       <Line icon={ApiOutlined} color={token.colorSuccess}>
         {t('github.webhookLast', {
-          time: formatTimestamp(status.last_delivery.received_at),
+          time: formatTimestamp(status.last_delivery.received_at, undefined, undefined, language),
           event: status.last_delivery.event,
         })}
       </Line>

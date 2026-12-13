@@ -4,17 +4,9 @@ import { plural } from '@/shared/lib/plural'
 import { useLanguageContext } from '@/shared/lib/language'
 import type { Language } from '@/shared/const/languages'
 
-/** `2 tickets` / `1 ticket` in English, the Russian three forms in `ru`. */
-const ticketsWord = (count: number, language: Language): string => {
-  if (language === 'ru') {
-    const mod10 = count % 10
-    const mod100 = count % 100
-    if (mod10 === 1 && mod100 !== 11) return `${count} тикет`
-    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return `${count} тикета`
-    return `${count} тикетов`
-  }
-  return plural(count, 'ticket')
-}
+/** `2 tickets` / `1 ticket` in English, the Russian three forms in `ru` (the one rule lives in `shared/lib/plural`). */
+const ticketsWord = (count: number, language: Language): string =>
+  plural(count, 'ticket', undefined, { ru: ['тикет', 'тикета', 'тикетов'], language })
 
 interface Props {
   /** The person's tickets in progress or blocked (`TeamPerson.wip.count`, 05.4-05). */

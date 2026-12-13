@@ -100,12 +100,12 @@ interface Props {
 
 const SaveStatusLine = ({ status, savedAt }: { status: SaveStatus; savedAt: string | null }) => {
   const { token } = theme.useToken()
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const text =
     status === 'saving'
       ? t('report.saving')
       : status === 'saved' && savedAt
-        ? t('report.savedAt', { timestamp: formatTimestamp(savedAt) })
+        ? t('report.savedAt', { timestamp: formatTimestamp(savedAt, undefined, undefined, language) })
         : status === 'error'
           ? t('report.saveError')
           : ''
@@ -126,7 +126,7 @@ const SaveStatusLine = ({ status, savedAt }: { status: SaveStatus; savedAt: stri
 const submittedLine = (r: Report, language: Language): string | null => {
   const s = r.latest_submission
   if (!s) return null
-  const at = formatTimestamp(s.submitted_at)
+  const at = formatTimestamp(s.submitted_at, undefined, undefined, language)
   if (r.status === 'edited_after_submit') {
     return translate(language, 'report.submittedEditedNow', { timestamp: at })
   }

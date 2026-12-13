@@ -5,6 +5,8 @@
  * and nothing throws in render.
  */
 
+import type { Language } from '@/shared/const/languages'
+
 /** The browser's resolved IANA zone, `''` when the engine reports none. */
 export const browserZone = (): string => {
   try {
@@ -100,25 +102,45 @@ export const zoneLabel = (tz: string | null | undefined, at: Date | number = new
 /**
  * Fixed English names, so a label never depends on the ICU version (`Sept` in newer en-GB data).
  * The one table for every meeting surface (U6): `entities/Meeting` imports it from here.
+ * Since Phase 13 (L10N-02) there is a fixed Russian twin; read names through `weekdayName` /
+ * `monthName` or `wallParts(..., language)` so a page shows the reader's language.
  */
 export const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const
 export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const
+
+// The Russian short forms a date line needs (months in the genitive: `12 мая`), fixed here for the
+// same ICU-independence reason as the English tables; they match `ru-RU`'s short forms.
+export const WEEKDAYS_RU = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'] as const
+export const MONTHS_RU = ['янв.', 'февр.', 'мар.', 'апр.', 'мая', 'июня', 'июля', 'авг.', 'сент.', 'окт.', 'нояб.', 'дек.'] as const
+
+/** The short weekday name for index `0..6` (0 = Sunday) in the reader's language. */
+export const weekdayName = (index: number, language: Language = 'en'): string =>
+  (language === 'ru' ? WEEKDAYS_RU : WEEKDAYS)[index]
+
+/** The short month name for index `0..11` in the reader's language (Russian: genitive, for dates). */
+export const monthName = (index: number, language: Language = 'en'): string =>
+  (language === 'ru' ? MONTHS_RU : MONTHS)[index]
 
 export interface WallParts {
   /** `YYYY-MM-DD` */
   date: string
   /** `HH:mm`, 24-hour */
   time: string
-  /** `Mon` … `Sun` */
+  /** `Mon` … `Sun` (`пн` … `вс` under `ru`) */
   weekday: string
   day: number
-  /** `Jan` … `Dec` */
+  /** `Jan` … `Dec` (`янв.` … `дек.` under `ru`) */
   month: string
   year: number
 }
 
-/** The wall clock at `at` in `tz`: date, `HH:mm`, weekday, day, month and year. */
-export const wallParts = (at: Date | number, tz: string | null | undefined): WallParts => {
+/** The wall clock at `at` in `tz`: date, `HH:mm`, weekday, day, month and year. The weekday and
+ * month names read in `language`; every other part is data and stays verbatim. */
+export const wallParts = (
+  at: Date | number,
+  tz: string | null | undefined,
+  language: Language = 'en',
+): WallParts => {
   const parts = new Intl.DateTimeFormat('en-GB', {
     timeZone: safeZone(tz),
     year: 'numeric',
@@ -134,13 +156,13 @@ export const wallParts = (at: Date | number, tz: string | null | undefined): Wal
   const day = Number(part('day'))
   // An engine that still says `24` for midnight under h23.
   const hour = part('hour') === '24' ? '00' : part('hour')
-  const weekday = WEEKDAYS[new Date(Date.UTC(year, monthNum - 1, day)).getUTCDay()]
+  const weekday = weekdayName(new Date(Date.UTC(year, monthNum - 1, day)).getUTCDay(), language)
   return {
     date: `${part('year')}-${part('month')}-${part('day')}`,
     time: `${hour}:${part('minute')}`,
     weekday,
     day,
-    month: MONTHS[monthNum - 1],
+    month: monthName(monthNum - 1, language),
     year,
   }
 }

@@ -48,7 +48,7 @@ export const ReportStatusCard = ({ report, isError, onReload }: Props) => {
     const at = status === 'draft' ? report.updated_at : report.submitted_at
     const sentence = copy.sentence({
       cycleKey: report.cycle_key,
-      timestamp: at ? formatTimestamp(at) : undefined,
+      timestamp: at ? formatTimestamp(at, undefined, undefined, language) : undefined,
     })
     body = (
       <Flex vertical gap={8} align="flex-start">

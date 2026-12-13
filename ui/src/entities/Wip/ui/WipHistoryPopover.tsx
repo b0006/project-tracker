@@ -47,7 +47,7 @@ const rowSentence = (c: TeamSettingsChange, t: T): string => {
 
 const Rows = ({ history }: { history: TeamSettingsChange[] }) => {
   const { token } = theme.useToken()
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const small = { fontSize: token.fontSizeSM }
   return (
     <Flex vertical gap={8}>
@@ -55,7 +55,7 @@ const Rows = ({ history }: { history: TeamSettingsChange[] }) => {
         <Flex key={c.id} vertical gap={4} data-testid="wip-history-row">
           <Text>{rowSentence(c, t)}</Text>
           <Text type="secondary" style={small}>
-            {formatTimestamp(c.changed_at)}
+            {formatTimestamp(c.changed_at, undefined, undefined, language)}
           </Text>
         </Flex>
       ))}

@@ -3,6 +3,7 @@ import { Alert, App, Flex, Modal, Typography, theme } from 'antd'
 import { usePostTeamReportTelegramMutation, type TeamTelegramPost } from '@/entities/Report'
 import { errorMessage, getErrorCode } from '@/shared/api'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
+import type { Language } from '@/shared/const/languages'
 import { counted, type TranslationKey } from '@/shared/lib/i18n'
 import { useLanguageContext } from '@/shared/lib/language'
 import { ChannelText } from '@/shared/ui/ChannelText'
@@ -37,8 +38,12 @@ const postedFromError = (error: unknown): PostedBy => {
   }
 }
 
-const postedDescription = ({ posted_at, posted_by }: PostedBy, t: Translate): string => {
-  const at = posted_at ? t('report.postedAt', { timestamp: formatTimestamp(posted_at) }) : ''
+const postedDescription = (
+  { posted_at, posted_by }: PostedBy,
+  t: Translate,
+  language: Language,
+): string => {
+  const at = posted_at ? t('report.postedAt', { timestamp: formatTimestamp(posted_at, undefined, undefined, language) }) : ''
   const by = posted_by ? t('report.postedBy', { name: posted_by }) : ''
   return at || by ? t('report.postedLine', { at, by }) : t('report.nothingChanged')
 }
@@ -240,8 +245,8 @@ export const PostTeamReportModal = ({
             }
             description={
               unsure
-                ? t('report.postFullAgain', { desc: postedDescription(posted, t) })
-                : postedDescription(posted, t)
+                ? t('report.postFullAgain', { desc: postedDescription(posted, t, language) })
+                : postedDescription(posted, t, language)
             }
           />
         )}

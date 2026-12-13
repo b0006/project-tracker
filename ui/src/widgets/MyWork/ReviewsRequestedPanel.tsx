@@ -23,7 +23,7 @@ interface Props {
  */
 export const ReviewsRequestedPanel = ({ items, hasHandle, today }: Props) => {
   const { token } = theme.useToken()
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
 
   let body
   if (!items) {
@@ -51,7 +51,7 @@ export const ReviewsRequestedPanel = ({ items, hasHandle, today }: Props) => {
                   style={{ fontSize: token.fontSizeSM, marginInlineStart: 'auto' }}
                 >
                   {t('myWork.requestedDay', {
-                    day: today ? formatTeamDay(pr.requested_on, today) : pr.requested_on,
+                    day: today ? formatTeamDay(pr.requested_on, today, language) : pr.requested_on,
                   })}
                 </Text>
               )

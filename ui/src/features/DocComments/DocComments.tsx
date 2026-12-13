@@ -142,7 +142,7 @@ export const DocCommentItem = ({ comment }: ItemProps) => {
           <UserAvatar name={name} size={24} />
           <Text strong>{name}</Text>
           <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-            {formatTimestamp(comment.created_at)}
+            {formatTimestamp(comment.created_at, undefined, undefined, language)}
             {comment.edited && t('docs.editedMark')}
           </Text>
         </Flex>

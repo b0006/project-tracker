@@ -35,7 +35,7 @@ export const VersionBanner = ({ page, version }: Props) => {
   const dispatch = useAppDispatch()
   const [savePage] = useSaveDocPageMutation()
   const n = version.version
-  const when = formatTimestamp(version.created_at)
+  const when = formatTimestamp(version.created_at, undefined, undefined, language)
   // An authorless version is a repo sync, or the generator's on a generated page (D-10).
   const savedBy = version.author
     ? t('docs.savedByOn', { name: version.author.name, time: when })

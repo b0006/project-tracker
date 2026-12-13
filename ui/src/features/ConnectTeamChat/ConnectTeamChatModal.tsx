@@ -414,7 +414,7 @@ export const ConnectTeamChatModal = ({
           </Space>
         )}
         <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-          {t('teamChat.worksUntil', { until: formatTimestamp(bind.expiresAt) })}
+          {t('teamChat.worksUntil', { until: formatTimestamp(bind.expiresAt, undefined, undefined, language) })}
         </Text>
       </Flex>
     )

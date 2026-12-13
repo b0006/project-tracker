@@ -318,7 +318,7 @@ export const ConnectTelegram = () => {
               ) : (
                 t('telegram.connected')
               )}
-              {me.linked_at ? ` ${t('telegram.since', { when: formatTimestamp(me.linked_at) })}.` : '.'}
+              {me.linked_at ? ` ${t('telegram.since', { when: formatTimestamp(me.linked_at, undefined, undefined, language) })}.` : '.'}
             </Text>
           </Space>
           {/* D-01, T9: a neutral hint, never a block. The handle is the saved one from `me`, not

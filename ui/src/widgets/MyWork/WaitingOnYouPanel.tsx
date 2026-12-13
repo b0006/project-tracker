@@ -32,7 +32,7 @@ const actorName = (m: MentionRow, t: T) => m.actor?.name || m.actor?.username ||
  */
 export const WaitingOnYouPanel = ({ items, today }: Props) => {
   const { token } = theme.useToken()
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const screens = Grid.useBreakpoint()
   const [markRead] = useMarkReadMutation()
   const { message } = App.useApp()
@@ -102,7 +102,7 @@ export const WaitingOnYouPanel = ({ items, today }: Props) => {
                 <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
                   {t('myWork.mentionedYouBy', {
                     name: actorName(m, t),
-                    day: today ? formatTeamDay(m.day, today) : m.day,
+                    day: today ? formatTeamDay(m.day, today, language) : m.day,
                   })}
                 </Text>
                 {m.excerpt && (

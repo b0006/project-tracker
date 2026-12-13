@@ -49,6 +49,7 @@ import { formatClock, browserZone } from '@/shared/lib/timeZone'
 import { useUsersById } from '@/shared/lib/tickets/useUsersById'
 import { useLanguageContext } from '@/shared/lib/language'
 import type { TranslationKey } from '@/shared/lib/i18n'
+import type { Language } from '@/shared/const/languages'
 import { VisuallyHidden } from '@/shared/ui/VisuallyHidden'
 
 const { Text } = Typography
@@ -197,6 +198,7 @@ const describeMeetingNotice = (
   viewerZone: string,
   now: number,
   t: T,
+  language: Language,
 ): MeetingNotice => {
   const p = n.payload ?? {}
   const reminder = n.reason === 'meeting_reminder'
@@ -209,12 +211,12 @@ const describeMeetingNotice = (
     formatMeetingTime(iso, { viewerZone, organizerZone }).hint
       ? t('notifications.meeting.yourTime')
       : ''
-  const date = (iso: string) => formatMeetingDate(iso, viewerZone, now)
+  const date = (iso: string) => formatMeetingDate(iso, viewerZone, now, language)
   const clock = (iso: string) => `${formatClock(new Date(iso), viewerZone)}${yours(iso)}`
   const weekday = (iso: string) => date(iso).slice(0, 3)
   const start = isInstant(p.start) ? p.start : null
   const year = Number(dayKeyOf(now, viewerZone).slice(0, 4))
-  const originalDay = isDayKey(p.occurrence_date) ? formatDayKey(p.occurrence_date, year) : null
+  const originalDay = isDayKey(p.occurrence_date) ? formatDayKey(p.occurrence_date, year, language) : null
   const dayOf = (iso: string | null) => (iso ? date(iso) : originalDay)
   const line = (content: ReactNode): MeetingNotice => ({ reminder, text: <Text>{content}</Text> })
 
@@ -408,7 +410,7 @@ export const NotificationsPanel = ({ open, onClose }: Props) => {
             const excerpt = isMention ? String(event.payload_json.excerpt ?? '') : ''
             const reasonTag = event ? reasonTagOf(n, t) : undefined
             const meeting = isMeetingReason(n.reason)
-              ? describeMeetingNotice(n, viewerZone, now, t)
+              ? describeMeetingNotice(n, viewerZone, now, t, language)
               : null
             return (
               // The unread tint and the divider live on the wrapper, so the 15-minute reminder's

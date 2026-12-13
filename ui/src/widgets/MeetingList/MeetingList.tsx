@@ -148,7 +148,7 @@ const DayHeading = ({ children, today }: { children: ReactNode; today?: boolean 
  */
 export const WeekList = ({ monday, ...props }: ListProps & { monday: string }) => {
   const { token } = theme.useToken()
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const today = dayKeyOf(props.now, props.viewerZone)
   const inWeek = Array.from({ length: 7 }, (_, i) => shiftDayKey(monday, i))
   const days = groupByDay(props.occurrences, props.viewerZone, props.isLead, props.now, inWeek.includes(today))
@@ -157,12 +157,12 @@ export const WeekList = ({ monday, ...props }: ListProps & { monday: string }) =
       <EmptyState heading={t('meetings.noMeetingsWeek')} body={props.emptyBody} action={props.emptyAction} />
     )
   }
-  const year = wallParts(props.now, props.viewerZone).year
+  const year = wallParts(props.now, props.viewerZone, language).year
   return (
     <Flex vertical gap={24} style={{ minWidth: 0 }}>
       {inWeek.map((key) => {
         const rows = days.get(key) ?? []
-        const label = formatDayKey(key, year)
+        const label = formatDayKey(key, year, language)
         return (
           <section key={key} aria-label={label} style={{ minWidth: 0 }}>
             <Flex vertical gap={8}>
@@ -189,15 +189,15 @@ export const WeekList = ({ monday, ...props }: ListProps & { monday: string }) =
  */
 export const AgendaList = (props: ListProps) => {
   const { token } = theme.useToken()
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const days = groupByDay(props.occurrences, props.viewerZone, props.isLead, props.now, true)
   const today = dayKeyOf(props.now, props.viewerZone)
   const tomorrow = shiftDayKey(today, 1)
-  const year = wallParts(props.now, props.viewerZone).year
+  const year = wallParts(props.now, props.viewerZone, language).year
   // No heading for a day before today: what is left there is over (R1 WR-03).
   const keys = [...days.keys()].filter((key) => key >= today).sort()
   const heading = (key: string) => {
-    const date = formatDayKey(key, year)
+    const date = formatDayKey(key, year, language)
     if (key === today) return `${t('meetings.today')} · ${date}`
     if (key === tomorrow) return `${t('meetings.tomorrow')} · ${date}`
     return date
@@ -250,16 +250,16 @@ interface NavigatorProps {
  */
 export const WeekNavigator = ({ monday, viewerZone, now, onPrev, onNext, onThisWeek }: NavigatorProps) => {
   const { token } = theme.useToken()
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const thisWeek = mondayOf(now, viewerZone)
-  const year = wallParts(now, viewerZone).year
+  const year = wallParts(now, viewerZone, language).year
   return (
     <Flex vertical gap={8}>
       <div
         aria-live="polite"
         style={{ fontSize: token.fontSizeLG, fontWeight: 600, lineHeight: 1.5 }}
       >
-        {formatWeekLabel(monday, year)}
+        {formatWeekLabel(monday, year, language)}
       </div>
       <Flex align="center" gap={8} wrap>
         <Button icon={<LeftOutlined aria-hidden />} onClick={onPrev} disabled={monday <= FIRST_WEEK}>

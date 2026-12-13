@@ -18,21 +18,18 @@ import {
 import { RecentActivityPanel } from '@/widgets/RecentActivityPanel'
 import { getRouteBacklog } from '@/shared/const/router'
 import type { Language } from '@/shared/const/languages'
+import { ruForm } from '@/shared/lib/plural'
 import { useLanguageContext } from '@/shared/lib/language'
 
 const { Title, Text } = Typography
 
-/** `1 ticket` / `2 tickets` in English, the Russian three forms in `ru`. */
-const ticketWord = (count: number, language: Language): string => {
-  if (language === 'ru') {
-    const mod10 = count % 10
-    const mod100 = count % 100
-    if (mod10 === 1 && mod100 !== 11) return 'тикет'
-    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return 'тикета'
-    return 'тикетов'
-  }
-  return count === 1 ? 'ticket' : 'tickets'
-}
+/** The noun for the banner's `{tickets}` slot: `ticket` / `tickets`, the Russian form of `count` in `ru`. */
+const ticketWord = (count: number, language: Language): string =>
+  language === 'ru'
+    ? ruForm(count, ['тикет', 'тикета', 'тикетов'])
+    : count === 1
+      ? 'ticket'
+      : 'tickets'
 
 const TitleRow = ({ work }: { work?: MyWork }) => {
   const navigate = useNavigate()
