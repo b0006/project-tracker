@@ -9,7 +9,7 @@ import {
 import { TicketKey } from '@/entities/Ticket'
 import { errorMessage, getErrorCode } from '@/shared/api'
 import type { Language } from '@/shared/const/languages'
-import { counted, translate, type TranslationKey } from '@/shared/lib/i18n'
+import { counted, type TranslationKey } from '@/shared/lib/i18n'
 import { useLanguageContext } from '@/shared/lib/language'
 
 const { Text } = Typography

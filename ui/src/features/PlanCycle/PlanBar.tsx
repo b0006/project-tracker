@@ -68,7 +68,7 @@ const CHANGE_FORMS = {
   ruMany: 'изменений',
 }
 
-const countText = (a: number, r: number, language: Language, t: Translator) =>
+const countText = (a: number, r: number, t: Translator) =>
   a + r === 0 ? t('cycles.plan.noChanges') : t('cycles.plan.pickedCount', { a, r })
 
 /**
@@ -113,7 +113,7 @@ export const PlanBar = ({
             <Flex align="baseline" gap={8} wrap>
               <Text strong>{t('cycles.plan.title', { key: cycle.key })}</Text>
               <Text type="secondary">{formatCycleRange(cycle.first_day, cycle.last_day, language)}</Text>
-              <Text aria-live="polite">{countText(addCount, removeCount, language, t)}</Text>
+              <Text aria-live="polite">{countText(addCount, removeCount, t)}</Text>
             </Flex>
             <Flex gap={8} wrap>
               <Button onClick={exit}>{t('cycles.plan.exit')}</Button>
