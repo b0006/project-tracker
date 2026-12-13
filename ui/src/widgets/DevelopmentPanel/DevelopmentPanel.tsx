@@ -16,6 +16,7 @@ import {
 import { CopyBranchButton } from '@/features/CopyBranch'
 import { ResyncTicketButton } from '@/features/ResyncGitHub'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
+import { useLanguageContext } from '@/shared/lib/language'
 import { UserAvatar } from '@/shared/ui/UserAvatar'
 
 const { Text } = Typography
@@ -47,6 +48,7 @@ const ExternalText = ({
   title: string
   children: ReactNode
 }) => {
+  const { t } = useLanguageContext()
   const href = safeGithubUrl(url)
   if (!href) {
     return (
@@ -60,7 +62,7 @@ const ExternalText = ({
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      title={`${title} (opens GitHub in a new tab)`}
+      title={`${title}${t('ticket.devOpensGithub')}`}
       style={{ display: 'inline-flex', alignItems: 'center', gap: 4, minWidth: 0 }}
     >
       <span style={ELLIPSIS}>{children}</span>
@@ -71,6 +73,7 @@ const ExternalText = ({
 
 /** Mapped: initials avatar + name (never a GitHub avatar image, U12). Unmapped: `@login`. */
 const Author = ({ author }: { author: GitAuthor }) => {
+  const { t } = useLanguageContext()
   if (author.user_id !== null && author.name) {
     return (
       <Flex component="span" align="center" gap={4} style={{ display: 'inline-flex' }}>
@@ -81,7 +84,7 @@ const Author = ({ author }: { author: GitAuthor }) => {
   }
   if (author.login) {
     return (
-      <Tooltip title="Not mapped to a teammate yet. A lead can map it on the Users page.">
+      <Tooltip title={t('ticket.devUnmappedTip')}>
         <span>{`@${author.login}`}</span>
       </Tooltip>
     )
@@ -106,6 +109,7 @@ const MetaLine = ({ parts }: { parts: ReactNode[] }) => {
 }
 
 const PrRowView = ({ pr, ticketKey }: { pr: PullRequestRow; ticketKey: string }) => {
+  const { t } = useLanguageContext()
   const title = pr.title || `PR #${pr.number}`
   const mergedElsewhere =
     pr.state === 'merged' && !pr.merged_into_default && pr.base_ref ? pr.base_ref : null
@@ -115,7 +119,7 @@ const PrRowView = ({ pr, ticketKey }: { pr: PullRequestRow; ticketKey: string })
     <Text code key="ref">{`${pr.repo_name}#${pr.number}`}</Text>,
     <Text code key="refs">{refs}</Text>,
     ...(pr.author.login || pr.author.name ? [author] : []),
-    `updated ${formatTimestamp(pr.updated_at)}`,
+    t('ticket.prUpdated', { when: formatTimestamp(pr.updated_at) }),
   ]
   const hasTags =
     pr.review_state !== 'none' || pr.ci_state !== 'none' || !pr.drives || pr.is_revert
@@ -154,6 +158,7 @@ const PrRowView = ({ pr, ticketKey }: { pr: PullRequestRow; ticketKey: string })
 
 const BranchRowView = ({ branch, ticketKey }: { branch: BranchRow; ticketKey: string }) => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   const small = { fontSize: token.fontSizeSM }
   return (
     <Flex align="center" wrap gap={8} data-testid="branch-row" style={{ minWidth: 0 }}>
@@ -171,9 +176,9 @@ const BranchRowView = ({ branch, ticketKey }: { branch: BranchRow; ticketKey: st
         {branch.repo_name}
       </Text>
       {!branch.drives && <LinkedOnlyTag ticketKey={ticketKey} kind="branch" />}
-      {!branch.exists && <Tag variant="outlined">Deleted</Tag>}
+      {!branch.exists && <Tag variant="outlined">{t('ticket.branchDeleted')}</Tag>}
       <Text type="secondary" style={small}>
-        {`updated ${formatTimestamp(branch.updated_at)}`}
+        {t('ticket.branchUpdated', { when: formatTimestamp(branch.updated_at) })}
       </Text>
     </Flex>
   )
@@ -209,6 +214,7 @@ const Group = ({ label, children }: { label: string; children: ReactNode[] }) =>
  * grows with its rows; there is no inner scroll.
  */
 export const DevelopmentPanel = ({ ticketRef, ticketKey, branchName }: Props) => {
+  const { t } = useLanguageContext()
   // currentData, not data: data keeps the previous ticket's links while the next one loads.
   const { currentData, isFetching, isError, refetch } = useGetTicketDevelopmentQuery(
     { ticketRef },
@@ -227,9 +233,9 @@ export const DevelopmentPanel = ({ ticketRef, ticketKey, branchName }: Props) =>
       <Alert
         type="error"
         showIcon
-        title="Couldn't load the development status."
-        description="Check your connection and try again."
-        action={<Button onClick={() => void refetch()}>Reload development status</Button>}
+        title={t('ticket.devLoadFailed')}
+        description={t('settings.checkConnection')}
+        action={<Button onClick={() => void refetch()}>{t('ticket.devReload')}</Button>}
       />
     )
   } else if (!currentData && isFetching) {
@@ -240,10 +246,8 @@ export const DevelopmentPanel = ({ ticketRef, ticketKey, branchName }: Props) =>
         image={Empty.PRESENTED_IMAGE_SIMPLE}
         description={
           <Flex vertical gap={4}>
-            <Text strong>No branches or pull requests yet</Text>
-            <Text type="secondary">
-              {`Push a branch with ${ticketKey} in its name, or put ${ticketKey} in a PR title, and this ticket moves on its own.`}
-            </Text>
+            <Text strong>{t('ticket.devEmpty')}</Text>
+            <Text type="secondary">{t('ticket.devEmptyHint', { key: ticketKey })}</Text>
           </Flex>
         }
       >
@@ -254,14 +258,14 @@ export const DevelopmentPanel = ({ ticketRef, ticketKey, branchName }: Props) =>
     body = (
       <Flex vertical gap={16}>
         {prs.length > 0 && (
-          <Group label="Pull requests">
+          <Group label={t('ticket.pullRequests')}>
             {prs.map((pr) => (
               <PrRowView key={pr.id} pr={pr} ticketKey={ticketKey} />
             ))}
           </Group>
         )}
         {branches.length > 0 && (
-          <Group label="Branches">
+          <Group label={t('ticket.branches')}>
             {branches.map((b) => (
               <BranchRowView key={b.id} branch={b} ticketKey={ticketKey} />
             ))}
@@ -272,7 +276,7 @@ export const DevelopmentPanel = ({ ticketRef, ticketKey, branchName }: Props) =>
   }
 
   return (
-    <Card size="small" title="Development" extra={<ResyncTicketButton ticketKey={ticketKey} />}>
+    <Card size="small" title={t('ticket.development')} extra={<ResyncTicketButton ticketKey={ticketKey} />}>
       {body}
     </Card>
   )

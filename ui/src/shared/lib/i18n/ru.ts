@@ -815,4 +815,42 @@ export const ru: Record<keyof typeof en, string> = {
   'ticketTz.reload': 'Перезагрузить пункты ТЗ',
   'ticketTz.cap': 'Тикет может быть связан максимум с 30 пунктами ТЗ.',
   'ticketTz.viewAll': 'Все — на странице ТЗ',
+
+  // --- Comments: the feed, the form and the comment rows ---
+  'comment.empty': 'Комментариев пока нет.',
+  'comment.edited': ' (изменён)',
+  'comment.editTooltip': 'Редактировать комментарий',
+  'comment.editAria': 'Редактировать комментарий от {name}',
+  'comment.deleteTooltip': 'Удалить комментарий',
+  'comment.deleteAria': 'Удалить комментарий от {name}',
+  'comment.deleteTitle': 'Удалить этот комментарий?',
+  'comment.added': 'Комментарий добавлен',
+  'comment.addFailed': 'Не удалось добавить комментарий',
+  'comment.placeholder':
+    'Напишите комментарий… Введите @, чтобы упомянуть человека, или вставьте скриншот, чтобы его загрузить.',
+  'comment.helper': '@name уведомит человека, даже если он не следит за этим тикетом.',
+  'comment.submit': 'Комментировать',
+
+  // --- Attachments panel ---
+  'attachment.title': 'Вложения',
+  'attachment.titleCount': 'Вложения ({count})',
+  'attachment.empty': 'Нет вложений.',
+  'attachment.deleteAria': 'Удалить {name}',
+  'attachment.loading': 'Загрузка…',
+
+  // --- Ticket page activity and development ---
+  'ticket.activityEmpty': 'Активности пока нет.',
+  'ticket.development': 'Разработка',
+  'ticket.devOpensGithub': ' (открывает GitHub в новой вкладке)',
+  'ticket.devUnmappedTip': 'Этот аккаунт ещё не сопоставлен с участником. Лид может сопоставить его на странице «Пользователи».',
+  'ticket.prUpdated': 'обновлён {when}',
+  'ticket.branchUpdated': 'обновлена {when}',
+  'ticket.branchDeleted': 'Удалена',
+  'ticket.devLoadFailed': 'Не удалось загрузить статус разработки.',
+  'ticket.devReload': 'Перезагрузить статус разработки',
+  'ticket.devEmpty': 'Пока нет ни веток, ни пулл-реквестов',
+  'ticket.devEmptyHint':
+    'Запушьте ветку с {key} в имени или добавьте {key} в заголовок PR — и тикет будет меняться сам.',
+  'ticket.pullRequests': 'Пулл-реквесты',
+  'ticket.branches': 'Ветки',
 }

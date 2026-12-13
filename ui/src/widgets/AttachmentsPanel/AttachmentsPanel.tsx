@@ -2,6 +2,7 @@ import { App, Button, Card, Empty, List, Space, Typography } from 'antd'
 import { DeleteOutlined, FileOutlined } from '@ant-design/icons'
 import { useDeleteAttachmentMutation, type Attachment } from '@/entities/Attachment'
 import { API_BASE_URL, errorMessage, getAccessToken, getErrorCode } from '@/shared/api'
+import { useLanguageContext } from '@/shared/lib/language'
 import { useEffect, useState } from 'react'
 
 const { Text } = Typography
@@ -23,6 +24,7 @@ interface Props {
  */
 export const AttachmentsPanel = ({ attachments, onChanged }: Props) => {
   const { message } = App.useApp()
+  const { t } = useLanguageContext()
   const [deleteAttachment] = useDeleteAttachmentMutation()
 
   const remove = async (id: number) => {
@@ -36,14 +38,14 @@ export const AttachmentsPanel = ({ attachments, onChanged }: Props) => {
 
   if (attachments.length === 0) {
     return (
-      <Card size="small" title="Attachments">
-        <Empty description="No attachments." />
+      <Card size="small" title={t('attachment.title')}>
+        <Empty description={t('attachment.empty')} />
       </Card>
     )
   }
 
   return (
-    <Card size="small" title={`Attachments (${attachments.length})`}>
+    <Card size="small" title={t('attachment.titleCount', { count: attachments.length })}>
       <List
         size="small"
         dataSource={attachments}
@@ -55,7 +57,7 @@ export const AttachmentsPanel = ({ attachments, onChanged }: Props) => {
                 danger
                 size="small"
                 icon={<DeleteOutlined />}
-                aria-label={`Delete ${a.filename}`}
+                aria-label={t('attachment.deleteAria', { name: a.filename })}
                 onClick={() => void remove(a.id)}
               />,
             ]}
@@ -85,6 +87,7 @@ function formatBytes(n: number): string {
 }
 
 const AuthedImage = ({ attachment }: { attachment: Attachment }) => {
+  const { t } = useLanguageContext()
   // Keyed by the attachment URL so a changed attachment shows "Loading…" again without a
   // synchronous reset in the effect. `src: null` means the fetch failed.
   const [loaded, setLoaded] = useState<{ key: string; src: string | null } | null>(null)
@@ -116,7 +119,7 @@ const AuthedImage = ({ attachment }: { attachment: Attachment }) => {
     }
   }, [key, attachment.url, attachment.mime_type])
 
-  if (loaded?.key !== key) return <Text type="secondary">Loading…</Text>
+  if (loaded?.key !== key) return <Text type="secondary">{t('attachment.loading')}</Text>
   if (!loaded.src) return <Text type="secondary">{attachment.filename}</Text>
   return <img src={loaded.src} alt={attachment.filename} style={{ maxWidth: 200, borderRadius: 4 }} />
 }

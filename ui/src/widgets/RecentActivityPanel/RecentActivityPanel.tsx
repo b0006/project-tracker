@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { describeEvent, type ActivityEvent } from '@/entities/Notification'
 import { formatTicketKey } from '@/entities/Ticket'
 import { getRouteTicket } from '@/shared/const/router'
+import { useLanguageContext } from '@/shared/lib/language'
 import { useUsersById } from '@/shared/lib/tickets/useUsersById'
 
 const { Text } = Typography
@@ -17,6 +18,7 @@ const keyOf = (e: ActivityEvent) => e.ticket_key || formatTicketKey(e.ticket_id)
 
 export const RecentActivityPanel = ({ title, events, emptyText }: Props) => {
   const { nameOf } = useUsersById()
+  const { language } = useLanguageContext()
   return (
     <Card title={title} size="small">
       {events.length === 0 ? (
@@ -26,7 +28,7 @@ export const RecentActivityPanel = ({ title, events, emptyText }: Props) => {
           size="small"
           dataSource={events}
           renderItem={(e) => {
-            const { actor, summary } = describeEvent(e, nameOf)
+            const { actor, summary } = describeEvent(e, nameOf, language)
             return (
               <List.Item>
                 <Link to={getRouteTicket(keyOf(e))} style={{ flex: 1 }}>

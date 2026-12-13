@@ -1,5 +1,6 @@
 import { Empty, Timeline, Typography, theme } from 'antd'
 import { describeEvent, type ActivityEvent } from '@/entities/Notification'
+import { useLanguageContext } from '@/shared/lib/language'
 import { useUsersById } from '@/shared/lib/tickets/useUsersById'
 
 const { Text } = Typography
@@ -11,15 +12,16 @@ interface Props {
 export const ActivityTimeline = ({ events }: Props) => {
   const { nameOf } = useUsersById()
   const { token } = theme.useToken()
+  const { language, t } = useLanguageContext()
 
   if (events.length === 0) {
-    return <Empty description="No activity yet." />
+    return <Empty description={t('ticket.activityEmpty')} />
   }
 
   return (
     <Timeline
       items={events.map((e) => {
-        const { actor, summary } = describeEvent(e, nameOf)
+        const { actor, summary } = describeEvent(e, nameOf, language)
         return {
           key: e.id,
           content: (

@@ -7,6 +7,18 @@ import type { ActivityEvent } from '@/entities/Notification'
 import { rtkApi } from '@/shared/api'
 import { ActivityTimeline } from './ActivityTimeline'
 
+vi.mock('@/shared/lib/language', async () => {
+  const { translate } = await import('@/shared/lib/i18n')
+  return {
+    useLanguageContext: () => ({
+      language: 'en' as const,
+      setLanguage: vi.fn(),
+      t: (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
+        translate('en', key, params),
+    }),
+  }
+})
+
 const USERS = [
   { id: 1, username: 'lena', name: 'Lena', role: 'lead', is_active: true, must_change_password: false, avatar_color: null },
 ]

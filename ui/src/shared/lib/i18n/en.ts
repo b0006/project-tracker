@@ -839,6 +839,44 @@ export const en = {
   'ticketTz.reload': 'Reload ТЗ items',
   'ticketTz.cap': 'A ticket can link up to 30 ТЗ items.',
   'ticketTz.viewAll': 'View all on the ТЗ page',
+
+  // --- Comments: the feed, the form and the comment rows ------------------------------------------
+  'comment.empty': 'No comments yet.',
+  'comment.edited': ' (edited)',
+  'comment.editTooltip': 'Edit comment',
+  'comment.editAria': 'Edit comment by {name}',
+  'comment.deleteTooltip': 'Delete comment',
+  'comment.deleteAria': 'Delete comment by {name}',
+  'comment.deleteTitle': 'Delete this comment?',
+  'comment.added': 'Comment added',
+  'comment.addFailed': 'Failed to add comment',
+  'comment.placeholder':
+    'Write a comment… Type @ to mention someone, or paste a screenshot to upload it.',
+  'comment.helper': "@name notifies that person, even if they don't watch this ticket.",
+  'comment.submit': 'Comment',
+
+  // --- Attachments panel ---------------------------------------------------------------------------
+  'attachment.title': 'Attachments',
+  'attachment.titleCount': 'Attachments ({count})',
+  'attachment.empty': 'No attachments.',
+  'attachment.deleteAria': 'Delete {name}',
+  'attachment.loading': 'Loading…',
+
+  // --- Ticket page activity and development ---------------------------------------------------------
+  'ticket.activityEmpty': 'No activity yet.',
+  'ticket.development': 'Development',
+  'ticket.devOpensGithub': ' (opens GitHub in a new tab)',
+  'ticket.devUnmappedTip': 'Not mapped to a teammate yet. A lead can map it on the Users page.',
+  'ticket.prUpdated': 'updated {when}',
+  'ticket.branchUpdated': 'updated {when}',
+  'ticket.branchDeleted': 'Deleted',
+  'ticket.devLoadFailed': "Couldn't load the development status.",
+  'ticket.devReload': 'Reload development status',
+  'ticket.devEmpty': 'No branches or pull requests yet',
+  'ticket.devEmptyHint':
+    'Push a branch with {key} in its name, or put {key} in a PR title, and this ticket moves on its own.',
+  'ticket.pullRequests': 'Pull requests',
+  'ticket.branches': 'Branches',
 } as const
 
 export type TranslationKey = keyof typeof en

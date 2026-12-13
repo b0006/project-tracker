@@ -9,6 +9,7 @@ import {
   type Comment,
 } from '@/entities/Comment'
 import { selectUser } from '@/entities/User'
+import { useLanguageContext } from '@/shared/lib/language'
 import { Markdown } from '@/shared/ui/Markdown'
 import { MarkdownEditor } from '@/features/MarkdownEditor'
 import { useUsersById } from '@/shared/lib/tickets/useUsersById'
@@ -29,11 +30,12 @@ function wasEdited(c: Comment): boolean {
 }
 
 export const CommentsFeed = ({ ticketId }: Props) => {
+  const { t } = useLanguageContext()
   const { data: comments = [] } = useListCommentsQuery(ticketId)
   const { nameOf, colorOf } = useUsersById()
 
   if (comments.length === 0) {
-    return <Text type="secondary">No comments yet.</Text>
+    return <Text type="secondary">{t('comment.empty')}</Text>
   }
 
   return (
@@ -54,6 +56,7 @@ export const CommentsFeed = ({ ticketId }: Props) => {
 const CommentItem = ({ ticketId, comment, authorName, authorColor }: { ticketId: number; comment: Comment; authorName: string; authorColor?: string }) => {
   const { message, modal } = App.useApp()
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   const me = useSelector(selectUser)
   const [edit, { isLoading: editing }] = useEditCommentMutation()
   const [del] = useDeleteCommentMutation()
@@ -67,14 +70,14 @@ const CommentItem = ({ ticketId, comment, authorName, authorColor }: { ticketId:
       await edit({ id: comment.id, ticketId, body_md: body }).unwrap()
       setEditOpen(false)
     } catch {
-      message.error('Save failed')
+      message.error(t('ticket.saveFailed'))
     }
   }
 
   const confirmDelete = () => {
     modal.confirm({
-      title: 'Delete this comment?',
-      okText: 'Delete',
+      title: t('comment.deleteTitle'),
+      okText: t('ticketAction.delete'),
       okButtonProps: { danger: true },
       onOk: async () => {
         await del({ id: comment.id, ticketId }).unwrap()
@@ -97,28 +100,28 @@ const CommentItem = ({ ticketId, comment, authorName, authorColor }: { ticketId:
           <Text strong>{authorName}</Text>
           <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
             {new Date(comment.created_at).toLocaleString()}
-            {wasEdited(comment) && ' (edited)'}
+            {wasEdited(comment) && t('comment.edited')}
           </Text>
         </Space>
         <Space>
           {canEdit && !editOpen && (
-            <Tooltip title="Edit comment">
+            <Tooltip title={t('comment.editTooltip')}>
               <Button
                 type="text"
                 size="small"
                 icon={<EditOutlined />}
-                aria-label={`Edit comment by ${authorName}`}
+                aria-label={t('comment.editAria', { name: authorName })}
                 onClick={() => setEditOpen(true)}
               />
             </Tooltip>
           )}
-          <Tooltip title="Delete comment">
+          <Tooltip title={t('comment.deleteTooltip')}>
             <Button
               type="text"
               danger
               size="small"
               icon={<DeleteOutlined />}
-              aria-label={`Delete comment by ${authorName}`}
+              aria-label={t('comment.deleteAria', { name: authorName })}
               onClick={confirmDelete}
             />
           </Tooltip>
@@ -128,8 +131,8 @@ const CommentItem = ({ ticketId, comment, authorName, authorColor }: { ticketId:
         <>
           <MarkdownEditor value={body} onChange={setBody} ticketId={ticketId} rows={4} mentions />
           <Space style={{ marginTop: 8 }}>
-            <Button type="primary" loading={editing} onClick={save}>Save</Button>
-            <Button onClick={() => { setEditOpen(false); setBody(comment.body_md) }}>Cancel</Button>
+            <Button type="primary" loading={editing} onClick={save}>{t('settings.save')}</Button>
+            <Button onClick={() => { setEditOpen(false); setBody(comment.body_md) }}>{t('apiToken.cancel')}</Button>
           </Space>
         </>
       ) : (
