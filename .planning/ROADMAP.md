@@ -894,7 +894,7 @@ Plans:
 - [x] 13-08-PLAN.md — Wave 8: ТЗ coverage
 - [x] 13-09-PLAN.md — Wave 9: Meetings
 - [x] 13-10-PLAN.md — Wave 10: Docs
-- [ ] 13-11-PLAN.md — Wave 11: GitHub
+- [x] 13-11-PLAN.md — Wave 11: GitHub
 - [ ] 13-12-PLAN.md — Wave 12: Users
 - [ ] 13-13-PLAN.md — Wave 13: Daily
 - [ ] 13-14-PLAN.md — Wave 14: Auth + change password
