@@ -20,6 +20,8 @@ import {
   PullRequestOutlined,
   RollbackOutlined,
 } from '@ant-design/icons'
+import type { TranslationKey } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 import { VisuallyHidden } from '@/shared/ui/VisuallyHidden'
 import type { CiState, PrState, ReviewState } from '../model/types'
 
@@ -110,6 +112,34 @@ interface PrStateTagProps {
   compact?: boolean
 }
 
+// The visible word and the screen-reader sentence per state; the branch names are interpolated
+// verbatim into `mergedInto*`, so they never translate.
+const STATE_KEYS: Record<
+  Exclude<PrState, 'merged'> | 'draft',
+  { visible: TranslationKey; visibleCompact: TranslationKey; aria: TranslationKey }
+> = {
+  draft: {
+    visible: 'github.prStateDraft',
+    visibleCompact: 'github.prStateDraftShort',
+    aria: 'github.prWordDraft',
+  },
+  open: {
+    visible: 'github.prStateOpen',
+    visibleCompact: 'github.prStateOpenShort',
+    aria: 'github.prWordOpen',
+  },
+  closed: {
+    visible: 'github.prStateClosed',
+    visibleCompact: 'github.prStateClosedShort',
+    aria: 'github.prWordClosed',
+  },
+  unknown: {
+    visible: 'github.prStateUnknownShort',
+    visibleCompact: 'github.prStateUnknownShort',
+    aria: 'github.prWordUnknown',
+  },
+}
+
 export const PrStateTag = ({
   state,
   draft = false,
@@ -117,41 +147,58 @@ export const PrStateTag = ({
   defaultBranch,
   compact,
 }: PrStateTagProps) => {
+  const { t } = useLanguageContext()
   if (state === 'draft' || (state === 'open' && draft)) {
+    const k = STATE_KEYS.draft
     return (
-      <GhTag icon={<EditOutlined />} label="Pull request: draft" compact={compact}>
-        {compact ? 'Draft' : 'Draft PR'}
+      <GhTag
+        icon={<EditOutlined />}
+        label={`${t('github.prWord')}: ${t(k.aria)}`}
+        compact={compact}
+      >
+        {t(compact ? k.visibleCompact : k.visible)}
       </GhTag>
     )
   }
   if (state === 'open') {
+    const k = STATE_KEYS.open
     return (
-      <GhTag color="green" icon={<PullRequestOutlined />} label="Pull request: open" compact={compact}>
-        {compact ? 'Open' : 'PR open'}
+      <GhTag
+        color="green"
+        icon={<PullRequestOutlined />}
+        label={`${t('github.prWord')}: ${t(k.aria)}`}
+        compact={compact}
+      >
+        {t(compact ? k.visibleCompact : k.visible)}
       </GhTag>
     )
   }
   if (state === 'merged') {
     if (mergedInto) {
-      const target = defaultBranch || 'the default branch'
-      const why = `Merged into ${mergedInto}, not ${target}, so the ticket stays in review.`
+      const target = defaultBranch || t('github.mergedIntoDefault')
+      const why = t('github.mergedIntoWhy', { branch: mergedInto, target })
       return (
         <Explained title={why}>
           <GhTag
             color="purple"
             icon={<MergeOutlined />}
-            label={`Pull request: merged into ${mergedInto}, not ${target}, so the ticket stays in review.`}
+            label={t('github.mergedIntoAria', { branch: mergedInto, target })}
             compact={compact}
             truncate
           >
-            {`Merged into ${mergedInto}`}
+            {t('github.mergedInto', { branch: mergedInto })}
           </GhTag>
         </Explained>
       )
     }
     return (
-      <GhTag color="purple" icon={<MergeOutlined />} label="Pull request: merged" compact={compact}>
-        Merged
+      <GhTag
+        color="purple"
+        icon={<MergeOutlined />}
+        label={`${t('github.prWord')}: ${t('github.prWordMerged')}`}
+        compact={compact}
+      >
+        {t('github.prStateMerged')}
       </GhTag>
     )
   }
@@ -160,60 +207,75 @@ export const PrStateTag = ({
       <GhTag
         color="red"
         icon={<CloseCircleOutlined />}
-        label="Pull request: closed without merging"
+        label={`${t('github.prWord')}: ${t(STATE_KEYS.closed.aria)}`}
         compact={compact}
       >
-        Closed
+        {t('github.prStateClosedShort')}
       </GhTag>
     )
   }
   // `unknown`: GitHub never told the tracker the state (a manual link before its first fetch).
+  const k = STATE_KEYS.unknown
   return (
-    <GhTag icon={<PullRequestOutlined />} label="Pull request: state not known yet" compact={compact}>
-      PR
+    <GhTag icon={<PullRequestOutlined />} label={`${t('github.prWord')}: ${t(k.aria)}`} compact={compact}>
+      {t(k.visible)}
     </GhTag>
   )
 }
 
-const REVIEW: Record<Exclude<ReviewState, 'none'>, { color?: string; icon: ReactNode; text: string }> = {
-  review_required: { icon: <EyeOutlined />, text: 'Review needed' },
-  approved: { color: 'success', icon: <CheckOutlined />, text: 'Approved' },
+const REVIEW: Record<Exclude<ReviewState, 'none'>, { color?: string; icon: ReactNode; tagKey: TranslationKey }> = {
+  review_required: { icon: <EyeOutlined />, tagKey: 'github.reviewTagNeeded' },
+  approved: { color: 'success', icon: <CheckOutlined />, tagKey: 'github.reviewTagApproved' },
   changes_requested: {
     color: 'warning',
     icon: <ExclamationCircleOutlined />,
-    text: 'Changes requested',
+    tagKey: 'github.reviewTagChanges',
   },
+}
+
+// The lowercase review word, for the tag's screen-reader sentence.
+const REVIEW_WORD: Record<Exclude<ReviewState, 'none'>, TranslationKey> = {
+  review_required: 'github.reviewWordNeeded',
+  approved: 'github.reviewWordApproved',
+  changes_requested: 'github.reviewWordChanges',
 }
 
 /** `none` renders nothing, and so does a state this build doesn't know (a newer server). */
 export const ReviewTag = ({ state, compact }: { state: ReviewState; compact?: boolean }) => {
+  const { t } = useLanguageContext()
   if (state === 'none') return null
   const r = REVIEW[state] as (typeof REVIEW)[keyof typeof REVIEW] | undefined
   if (!r) return null
+  const lower = t(REVIEW_WORD[state as Exclude<ReviewState, 'none'>])
   return (
-    <GhTag color={r.color} icon={r.icon} label={`Review: ${r.text.toLowerCase()}`} compact={compact}>
-      {r.text}
+    <GhTag color={r.color} icon={r.icon} label={t('github.reviewAria', { word: lower })} compact={compact}>
+      {t(r.tagKey)}
     </GhTag>
   )
 }
 
-const CI: Record<
-  Exclude<CiState, 'none'>,
-  { color?: string; icon: ReactNode; text: string; word: string }
-> = {
-  pending: { icon: <ClockCircleOutlined />, text: 'CI running', word: 'running' },
-  success: { color: 'success', icon: <CheckCircleOutlined />, text: 'CI passed', word: 'passed' },
-  failure: { color: 'error', icon: <CloseCircleOutlined />, text: 'CI failing', word: 'failing' },
+const CI: Record<Exclude<CiState, 'none'>, { color?: string; icon: ReactNode; tagKey: TranslationKey }> = {
+  pending: { icon: <ClockCircleOutlined />, tagKey: 'github.ciTagRunning' },
+  success: { color: 'success', icon: <CheckCircleOutlined />, tagKey: 'github.ciTagPassed' },
+  failure: { color: 'error', icon: <CloseCircleOutlined />, tagKey: 'github.ciTagFailing' },
+}
+
+const CI_WORD: Record<Exclude<CiState, 'none'>, TranslationKey> = {
+  pending: 'github.ciWordRunning',
+  success: 'github.ciWordPassed',
+  failure: 'github.ciWordFailing',
 }
 
 /** `none` renders nothing, and so does a state this build doesn't know (a newer server). */
 export const CiTag = ({ state, compact }: { state: CiState; compact?: boolean }) => {
+  const { t } = useLanguageContext()
   if (state === 'none') return null
   const c = CI[state] as (typeof CI)[keyof typeof CI] | undefined
   if (!c) return null
+  const word = t(CI_WORD[state as Exclude<CiState, 'none'>])
   return (
-    <GhTag color={c.color} icon={c.icon} label={`CI checks: ${c.word}`} compact={compact}>
-      {c.text}
+    <GhTag color={c.color} icon={c.icon} label={t('github.ciAria', { word })} compact={compact}>
+      {t(c.tagKey)}
     </GhTag>
   )
 }
@@ -225,26 +287,28 @@ interface LinkedOnlyTagProps {
 }
 
 export const LinkedOnlyTag = ({ ticketKey, kind = 'pr' }: LinkedOnlyTagProps) => {
+  const { t } = useLanguageContext()
   const title =
     kind === 'pr'
-      ? `${ticketKey} is only mentioned in this PR's description or commits, so it doesn't move the ticket. Put ${ticketKey} in the branch name or the PR title to let it move the ticket.`
-      : `${ticketKey} is only mentioned in this branch's commits, so it doesn't move the ticket. Put ${ticketKey} in the branch name to let it move the ticket.`
+      ? t('github.linkedOnlyPrWhy', { key: ticketKey })
+      : t('github.linkedOnlyBranchWhy', { key: ticketKey })
   return (
     <Explained title={title}>
-      <GhTag icon={<LinkOutlined />} label={`Linked only. ${title}`}>
-        Linked only
+      <GhTag icon={<LinkOutlined />} label={t('github.linkedOnlyAria', { why: title })}>
+        {t('github.linkedOnly')}
       </GhTag>
     </Explained>
   )
 }
 
-const REVERT_WHY =
-  "This PR reverts earlier work. It's linked and flagged here, but it never moves the ticket."
-
-export const RevertTag = () => (
-  <Explained title={REVERT_WHY}>
-    <GhTag color="orange" icon={<RollbackOutlined />} label={`Revert. ${REVERT_WHY}`}>
-      Revert
-    </GhTag>
-  </Explained>
-)
+export const RevertTag = () => {
+  const { t } = useLanguageContext()
+  const why = t('github.revertWhy')
+  return (
+    <Explained title={why}>
+      <GhTag color="orange" icon={<RollbackOutlined />} label={t('github.revertAria', { why })}>
+        {t('github.revert')}
+      </GhTag>
+    </Explained>
+  )
+}

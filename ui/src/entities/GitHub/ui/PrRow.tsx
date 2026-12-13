@@ -2,6 +2,7 @@ import type { CSSProperties, ReactNode } from 'react'
 import { Flex, Tooltip, Typography, theme } from 'antd'
 import { ExportOutlined } from '@ant-design/icons'
 import { safeGithubUrl } from '@/shared/lib/safeGithubUrl'
+import { useLanguageContext } from '@/shared/lib/language'
 import { UserAvatar } from '@/shared/ui/UserAvatar'
 import type { GitAuthor, TeamPr } from '../model/types'
 
@@ -34,6 +35,7 @@ const TITLE: CSSProperties = { flex: '1 1 120px', minWidth: 0 }
 
 /** Mapped: initials avatar + name (never a GitHub avatar image). Unmapped: `@login`. */
 const PrAuthor = ({ author, fontSize }: { author: GitAuthor; fontSize: number }) => {
+  const { t } = useLanguageContext()
   if (author.user_id !== null && author.name) {
     return (
       <Flex component="span" align="center" gap={4} style={{ display: 'inline-flex', fontSize }}>
@@ -46,7 +48,7 @@ const PrAuthor = ({ author, fontSize }: { author: GitAuthor; fontSize: number })
   }
   if (author.login) {
     return (
-      <Tooltip title="Not mapped to a teammate yet. A lead can map it on the Users page.">
+      <Tooltip title={t('ticket.devUnmappedTip')}>
         <Text type="secondary" style={{ fontSize }}>{`@${author.login}`}</Text>
       </Tooltip>
     )
@@ -63,6 +65,7 @@ const PrAuthor = ({ author, fontSize }: { author: GitAuthor; fontSize: number })
  * A row is a piece of work, never a number on a person.
  */
 export const PrRow = ({ pr, leading, keySlot, trailing, first }: Props) => {
+  const { t } = useLanguageContext()
   const { token } = theme.useToken()
   const small = token.fontSizeSM
   const title = pr.title || `PR #${pr.number}`
@@ -85,7 +88,7 @@ export const PrRow = ({ pr, leading, keySlot, trailing, first }: Props) => {
           href={href}
           target="_blank"
           rel="noopener noreferrer"
-          title={`${title} (opens GitHub in a new tab)`}
+          title={`${title}${t('ticket.devOpensGithub')}`}
           style={{ ...TITLE, display: 'inline-flex', alignItems: 'center', gap: 4 }}
         >
           <span style={ELLIPSIS}>{title}</span>

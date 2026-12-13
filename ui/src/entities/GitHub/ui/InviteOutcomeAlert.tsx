@@ -2,6 +2,9 @@ import type { CSSProperties } from 'react'
 import { Alert } from 'antd'
 import type { AlertProps } from 'antd'
 import type { InviteResult } from '@/shared/api'
+import type { Language } from '@/shared/const/languages'
+import { translate } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 
 interface Props {
   invite: InviteResult
@@ -12,29 +15,43 @@ interface Props {
 }
 
 // Static copy per server `reason` (UI-SPEC "Invite failure reasons"); the server's detail never
-// reaches the UI. Anything unknown (`other`, `no_token`) gets the generic line.
-const failureReason = (reason: string | null | undefined, login: string): string => {
+// reaches the UI. Anything unknown (`other`, `no_token`) gets the generic line. The `@login` and
+// the org name are the typed handle and the configured org: they stay verbatim inside the words.
+const failureReason = (reason: string | null | undefined, login: string, language: Language): string => {
   switch (reason) {
     case 'user_not_found':
-      return `GitHub has no user @${login}`
+      return translate(language, 'github.inviteNoUser', { login })
     case 'forbidden':
-      return "the server's GitHub token isn't allowed to send org invites"
+      return translate(language, 'github.inviteTokenForbidden')
     case 'rate_limited':
-      return 'GitHub is rate-limiting the tracker, try again later'
+      return translate(language, 'github.inviteRateLimited')
     default:
-      return "GitHub didn't accept the invite"
+      return translate(language, 'github.inviteRejected')
   }
 }
 
-const outcome = ({ status, reason }: InviteResult, login: string, org: string) => {
+const outcome = (
+  { status, reason }: InviteResult,
+  login: string,
+  org: string,
+  language: Language,
+) => {
   const result: { type: AlertProps['type']; title: string } =
     status === 'invited'
-      ? { type: 'success', title: `Handle saved. An invite to ${org} is on its way to @${login}.` }
+      ? {
+          type: 'success',
+          title: translate(language, 'github.inviteSent', { org, login }),
+        }
       : status === 'already_member'
-        ? { type: 'info', title: `Handle saved. @${login} is already in ${org}.` }
+        ? {
+            type: 'info',
+            title: translate(language, 'github.inviteAlreadyMember', { org, login }),
+          }
         : {
             type: 'warning',
-            title: `Handle saved, but the invite didn't go through: ${failureReason(reason, login)}. You can invite them on GitHub instead.`,
+            title: translate(language, 'github.inviteFailed', {
+              reason: failureReason(reason, login, language),
+            }),
           }
   return result
 }
@@ -44,6 +61,7 @@ const outcome = ({ status, reason }: InviteResult, login: string, org: string) =
  * shown inline (the edit modal, or the top of the create reveal step), never as a blocking error.
  */
 export const InviteOutcomeAlert = ({ invite, login, org, style }: Props) => {
-  const { type, title } = outcome(invite, login, org)
+  const { language } = useLanguageContext()
+  const { type, title } = outcome(invite, login, org, language)
   return <Alert type={type} showIcon title={title} style={style} />
 }
