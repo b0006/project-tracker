@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { Button, Flex, Grid, Input } from 'antd'
 import { LeftOutlined, RightOutlined } from '@ant-design/icons'
 import { MIN_DAY, isDay, shiftDay } from '@/entities/Daily'
+import { useLanguageContext } from '@/shared/lib/language'
 import { VisuallyHidden } from '@/shared/ui/VisuallyHidden'
 
 interface Props {
@@ -33,6 +34,7 @@ interface Props {
  */
 export const DayNavigator = ({ day, today, onChange }: Props) => {
   const screens = Grid.useBreakpoint()
+  const { t } = useLanguageContext()
   const inputId = useId()
   const onToday = day >= today
   const [draft, setDraft] = useState(day)
@@ -73,7 +75,7 @@ export const DayNavigator = ({ day, today, onChange }: Props) => {
       disabled={day <= MIN_DAY}
       onClick={() => go(shiftDay(current(), -1))}
     >
-      Previous day
+      {t('daily.previousDay')}
     </Button>
   )
   const next = (
@@ -83,18 +85,18 @@ export const DayNavigator = ({ day, today, onChange }: Props) => {
       disabled={onToday}
       onClick={() => go(shiftDay(current(), 1))}
     >
-      Next day
+      {t('daily.nextDay')}
     </Button>
   )
   const back = !onToday && (
     <Button type="link" onClick={() => go(today)}>
-      Back to today
+      {t('daily.backToToday')}
     </Button>
   )
   const picker = (
     <div style={{ width: screens.md ? 160 : '100%' }}>
       <label htmlFor={inputId}>
-        <VisuallyHidden>Day</VisuallyHidden>
+        <VisuallyHidden>{t('daily.dayLabel')}</VisuallyHidden>
       </label>
       <Input
         id={inputId}

@@ -13,7 +13,10 @@ import {
 } from '@/entities/Daily'
 import { selectUser } from '@/entities/User'
 import { errorMessage, getErrorCode } from '@/shared/api'
+import type { Language } from '@/shared/const/languages'
 import { getRouteDaily } from '@/shared/const/router'
+import { translate } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 import { formatTeamDay } from '@/shared/lib/formatTeamDay'
 import { UserAvatar } from '@/shared/ui/UserAvatar'
 
@@ -28,19 +31,23 @@ interface Props {
 
 const WRAP = { minWidth: 0, overflowWrap: 'anywhere' } as const
 
-/** `Today`, `Yesterday` or `Tue, Nov 10` (plus the year when it differs), for the day heading. */
+/** `Today`, `Yesterday` or `Tue, Nov 10` (plus the year when it differs), for the day heading. The
+ * relative words come from `formatTeamDay` — plan 13-16 localizes that shared helper and its callers. */
 const dayHeading = (day: string, today: string) => {
   const label = formatTeamDay(day, today)
   return label.charAt(0).toUpperCase() + label.slice(1)
 }
 
 /** `Posted 10:42, edited 11:05` when the post was edited (instants compared, not strings). */
-const editedTitle = (post: DailyPost, tz: string) => {
+const editedTitle = (post: DailyPost, tz: string, language: Language) => {
   const posted = new Date(post.posted_at).getTime()
   const updated = new Date(post.updated_at).getTime()
   if (Number.isNaN(posted) || Number.isNaN(updated) || posted === updated) return undefined
   const at = (iso: string) => formatTeamTime(iso, tz)
-  return `Posted ${at(post.posted_at)}, edited ${at(post.updated_at)}`
+  return translate(language, 'daily.postedEdited', {
+    posted: at(post.posted_at),
+    updated: at(post.updated_at),
+  })
 }
 
 const PersonLink = ({ user, style }: { user: DailyUser; style?: CSSProperties }) => (
@@ -62,6 +69,7 @@ const Loading = () => (
 
 const PostCard = ({ post, tz, isMe }: { post: DailyPost; tz: string; isMe: boolean }) => {
   const { token } = theme.useToken()
+  const { language, t } = useLanguageContext()
   const nameId = useId()
   return (
     <article
@@ -81,11 +89,11 @@ const PostCard = ({ post, tz, isMe }: { post: DailyPost; tz: string; isMe: boole
               >
                 <PersonLink user={post.user} />
               </h3>
-              {isMe && <Tag style={{ marginInlineEnd: 0 }}>You</Tag>}
+              {isMe && <Tag style={{ marginInlineEnd: 0 }}>{t('team.you')}</Tag>}
             </Flex>
             <Text
               type="secondary"
-              title={editedTitle(post, tz)}
+              title={editedTitle(post, tz, language)}
               style={{ fontSize: token.fontSizeSM, flex: 'none' }}
             >
               {formatTeamTime(post.posted_at, tz)}
@@ -109,6 +117,7 @@ const PostCard = ({ post, tz, isMe }: { post: DailyPost; tz: string; isMe: boole
  */
 export const DailyDayView = ({ day, skip = false }: Props) => {
   const { token } = theme.useToken()
+  const { language, t } = useLanguageContext()
   const me = useSelector(selectUser)
   const { hash } = useLocation()
   // Teammates post over MCP too, so the day refetches on focus, reconnect and every visit.
@@ -133,7 +142,7 @@ export const DailyDayView = ({ day, skip = false }: Props) => {
 
   const reload = (
     <Button loading={isFetching} onClick={() => void refetch()}>
-      Reload dailies
+      {t('daily.reloadDailies')}
     </Button>
   )
 
@@ -144,7 +153,7 @@ export const DailyDayView = ({ day, skip = false }: Props) => {
     return code === 'invalid_day' ? (
       <Alert type="error" showIcon title={errorMessage('invalid_day')} />
     ) : (
-      <Alert type="error" showIcon title="Couldn't load the dailies." action={reload} />
+      <Alert type="error" showIcon title={t('daily.loadError')} action={reload} />
     )
   }
 
@@ -162,14 +171,18 @@ export const DailyDayView = ({ day, skip = false }: Props) => {
           {heading}
         </Title>
         <Text type="secondary">
-          {data.posted} of {data.expected} posted
+          {t('daily.postedCount', { posted: data.posted, expected: data.expected })}
         </Text>
       </Flex>
       {isError && (
-        <Alert type="warning" showIcon title="Couldn't refresh the dailies." action={reload} />
+        <Alert type="warning" showIcon title={t('daily.refreshError')} action={reload} />
       )}
       {posts.length > 0 ? (
-        <Row gutter={[16, 16]} role="list" aria-label={`Dailies for ${heading}`}>
+        <Row
+          gutter={[16, 16]}
+          role="list"
+          aria-label={t('daily.listAria', { day: heading })}
+        >
           {posts.map((post) => (
             <Col key={post.id} xs={24} lg={12} xxl={8} role="listitem" style={{ minWidth: 0 }}>
               <PostCard post={post} tz={data.tz} isMe={post.user.id === me?.id} />
@@ -178,16 +191,16 @@ export const DailyDayView = ({ day, skip = false }: Props) => {
         </Row>
       ) : onToday ? (
         <Flex vertical gap={4}>
-          <Text strong>No dailies yet today</Text>
-          <Text type="secondary">
-            Post yours above. Teammates&apos; posts show up here as they come in.
-          </Text>
+          <Text strong>{t('daily.noneToday')}</Text>
+          <Text type="secondary">{t('daily.noneTodayHint')}</Text>
         </Flex>
       ) : (
-        <Text strong>No dailies on {formatDayShort(data.day, data.today)}.</Text>
+        <Text strong>
+          {t('daily.noneOnDay', { day: formatDayShort(data.day, data.today, language) })}
+        </Text>
       )}
       {missing.length > 0 ? (
-        <Card size="small" title={onToday ? 'Not posted yet' : 'No post that day'}>
+        <Card size="small" title={onToday ? t('daily.notPostedCard') : t('daily.noPostThatDay')}>
           <Flex wrap gap={8} style={{ minWidth: 0 }}>
             {missing.map((user) => (
               <Flex key={user.id} align="center" gap={8} style={{ minWidth: 0 }}>
@@ -196,7 +209,7 @@ export const DailyDayView = ({ day, skip = false }: Props) => {
                 <Text type={warn ? 'warning' : 'secondary'} style={WRAP}>
                   <PersonLink user={user} style={{ color: 'inherit' }} />
                 </Text>
-                {user.id === me?.id && <Tag style={{ marginInlineEnd: 0 }}>You</Tag>}
+                {user.id === me?.id && <Tag style={{ marginInlineEnd: 0 }}>{t('team.you')}</Tag>}
               </Flex>
             ))}
           </Flex>
@@ -204,7 +217,7 @@ export const DailyDayView = ({ day, skip = false }: Props) => {
       ) : (
         posts.length > 0 && (
           <Text type="secondary" style={label}>
-            Everyone has posted.
+            {t('daily.everyonePosted')}
           </Text>
         )
       )}

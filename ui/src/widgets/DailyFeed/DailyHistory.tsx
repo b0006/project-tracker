@@ -14,6 +14,7 @@ import {
 } from '@/entities/Daily'
 import { getErrorCode } from '@/shared/api'
 import { getRouteDaily } from '@/shared/const/router'
+import { useLanguageContext } from '@/shared/lib/language'
 
 const { Title, Text } = Typography
 
@@ -72,14 +73,15 @@ const Loading = () => (
 /** History 404 (UI-SPEC copy): an unknown or malformed person, with the way back to today. */
 export const HistoryNotFound = () => {
   const navigate = useNavigate()
+  const { t } = useLanguageContext()
   return (
     <Result
       status="404"
-      title="We couldn't find that person."
+      title={t('daily.personNotFound')}
       style={{ paddingTop: 48 }}
       extra={
         <Button type="primary" onClick={() => navigate(getRouteDaily())}>
-          Back to today
+          {t('daily.backToToday')}
         </Button>
       }
     />
@@ -92,6 +94,7 @@ export const HistoryNotFound = () => {
  * list); until it arrives, and when there is no such person, the plain "Daily" title stays.
  */
 export const DailyHistoryHeading = ({ user, skip = false }: { user: string; skip?: boolean }) => {
+  const { t } = useLanguageContext()
   const { name } = useGetDailyHistoryQuery(historyArgs(user), {
     skip,
     selectFromResult: (r) => ({ name: r.currentData?.user?.name }),
@@ -100,30 +103,36 @@ export const DailyHistoryHeading = ({ user, skip = false }: { user: string; skip
     <Flex vertical gap={4} style={{ minWidth: 0 }}>
       <Breadcrumb
         items={[
-          { title: <Link to={getRouteDaily()}>Daily</Link> },
+          { title: <Link to={getRouteDaily()}>{t('nav.daily')}</Link> },
           ...(name ? [{ title: <span style={WRAP}>{name}</span> }] : []),
         ]}
       />
       <Title level={3} style={{ margin: 0, ...WRAP }}>
-        {name ? `${name}'s dailies` : 'Daily'}
+        {name ? t('daily.dailiesOf', { name }) : t('nav.daily')}
       </Title>
     </Flex>
   )
 }
 
-const PostRow = ({ post, tz, today }: { post: DailyPost; tz?: string; today?: string }) => (
-  <Card
-    size="small"
-    title={
-      <span style={WRAP}>
-        {formatDayShort(post.day, today)} · posted {formatTeamTime(post.posted_at, tz)}
-      </span>
-    }
-    styles={{ header: { whiteSpace: 'normal' } }}
-  >
-    <DailyPostBody post={post} />
-  </Card>
-)
+const PostRow = ({ post, tz, today }: { post: DailyPost; tz?: string; today?: string }) => {
+  const { language, t } = useLanguageContext()
+  return (
+    <Card
+      size="small"
+      title={
+        <span style={WRAP}>
+          {t('daily.rowPosted', {
+            day: formatDayShort(post.day, today, language),
+            time: formatTeamTime(post.posted_at, tz),
+          })}
+        </span>
+      }
+      styles={{ header: { whiteSpace: 'normal' } }}
+    >
+      <DailyPostBody post={post} />
+    </Card>
+  )
+}
 
 interface WindowProps {
   data: DailyHistoryResponse
@@ -138,6 +147,7 @@ interface WindowProps {
 /** One loaded window: its rows, then (on the last one) Show older dailies or the end line. */
 const HistoryWindow = ({ data, first, last, tz, today, onOlder }: WindowProps) => {
   const { token } = theme.useToken()
+  const { language, t } = useLanguageContext()
   return (
     <>
       {windowRows(data, first).map((row) =>
@@ -148,7 +158,7 @@ const HistoryWindow = ({ data, first, last, tz, today, onOlder }: WindowProps) =
         ) : (
           <div key={row.day} style={{ minWidth: 0 }}>
             <Text type="secondary" style={{ fontSize: token.fontSizeSM, ...WRAP }}>
-              {formatDayShort(row.day, today)} — no daily
+              {t('daily.rowNoDaily', { day: formatDayShort(row.day, today, language) })}
             </Text>
           </div>
         ),
@@ -156,11 +166,11 @@ const HistoryWindow = ({ data, first, last, tz, today, onOlder }: WindowProps) =
       {last &&
         (data.older ? (
           <div>
-            <Button onClick={() => onOlder(data.from_day)}>Show older dailies</Button>
+            <Button onClick={() => onOlder(data.from_day)}>{t('daily.showOlder')}</Button>
           </div>
         ) : (
           <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-            No older dailies.
+            {t('daily.noOlder')}
           </Text>
         ))}
     </>
@@ -173,6 +183,7 @@ const OlderWindow = ({
   before,
   ...rest
 }: Omit<WindowProps, 'data' | 'first'> & { user: string; before: string }) => {
+  const { t } = useLanguageContext()
   const { currentData, isError, isFetching, refetch } = useGetDailyHistoryQuery(
     historyArgs(user, before),
   )
@@ -182,10 +193,10 @@ const OlderWindow = ({
       <Alert
         type="error"
         showIcon
-        title="Couldn't load this history."
+        title={t('daily.historyLoadError')}
         action={
           <Button loading={isFetching} onClick={() => void refetch()}>
-            Reload history
+            {t('daily.reloadHistory')}
           </Button>
         }
       />
@@ -207,6 +218,7 @@ const OlderWindow = ({
  */
 export const DailyHistory = ({ user }: { user: string }) => {
   const [befores, setBefores] = useState<string[]>([])
+  const { t } = useLanguageContext()
   // The team zone for post times, from the `/daily/me` the page already reads (no history tz).
   const { data: mine } = useGetMyDailyQuery()
   const { currentData, error, isError, isFetching, refetch } = useGetDailyHistoryQuery(
@@ -226,19 +238,19 @@ export const DailyHistory = ({ user }: { user: string }) => {
       <Alert
         type="error"
         showIcon
-        title="Couldn't load this history."
+        title={t('daily.historyLoadError')}
         action={
           <Button loading={isFetching} onClick={() => void refetch()}>
-            Reload history
+            {t('daily.reloadHistory')}
           </Button>
         }
       />
     )
   }
 
-  const name = currentData.user?.name ?? 'This person'
+  const name = currentData.user?.name ?? t('daily.thisPerson')
   if (currentData.posts.length === 0 && !currentData.older) {
-    return <Text strong style={WRAP}>{`${name} hasn't posted a daily yet.`}</Text>
+    return <Text strong style={WRAP}>{t('daily.noPostsYet', { name })}</Text>
   }
 
   const older = (before: string) =>

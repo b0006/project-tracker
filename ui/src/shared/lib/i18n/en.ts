@@ -2288,6 +2288,37 @@ export const en = {
   'daily.progressPlaceholder': 'Прогресс: UL-41 — PR #23 на ревью…',
   'daily.blockerPlaceholder': 'Блокер: …',
   'daily.helpPlaceholder': 'Помощь: …',
+
+  // The day view: the team count, the list's accessible name, the empty lines, the card titles
+  // and the load-error lines. The only count is the team's (no per-person numbers).
+  'daily.postedCount': '{posted} of {expected} posted',
+  'daily.listAria': 'Dailies for {day}',
+  'daily.postedEdited': 'Posted {posted}, edited {updated}',
+  'daily.noneToday': 'No dailies yet today',
+  'daily.noneTodayHint': "Post yours above. Teammates' posts show up here as they come in.",
+  'daily.noneOnDay': 'No dailies on {day}.',
+  'daily.notPostedCard': 'Not posted yet',
+  'daily.noPostThatDay': 'No post that day',
+  'daily.everyonePosted': 'Everyone has posted.',
+  'daily.loadError': "Couldn't load the dailies.",
+  'daily.reloadDailies': 'Reload dailies',
+  'daily.refreshError': "Couldn't refresh the dailies.",
+
+  // The history view and the day navigator.
+  'daily.personNotFound': "We couldn't find that person.",
+  'daily.backToToday': 'Back to today',
+  'daily.dailiesOf': "{name}'s dailies",
+  'daily.rowPosted': '{day} · posted {time}',
+  'daily.rowNoDaily': '{day} — no daily',
+  'daily.showOlder': 'Show older dailies',
+  'daily.noOlder': 'No older dailies.',
+  'daily.historyLoadError': "Couldn't load this history.",
+  'daily.reloadHistory': 'Reload history',
+  'daily.thisPerson': 'This person',
+  'daily.noPostsYet': "{name} hasn't posted a daily yet.",
+  'daily.previousDay': 'Previous day',
+  'daily.nextDay': 'Next day',
+  'daily.dayLabel': 'Day',
 } as const
 
 export type TranslationKey = keyof typeof en
