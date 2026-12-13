@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ASSIGNEES_FORBIDDEN, SELF_ASSIGN_STALE_BULK, type Ticket } from '@/entities/Ticket'
+import { assigneesForbidden, selfAssignStaleBulk, type Ticket } from '@/entities/Ticket'
 import { authReducer, setUser, type User } from '@/entities/User'
 import { GENERIC_ERROR, rtkApi } from '@/shared/api'
 import { BulkActions } from './BulkActions'
@@ -211,9 +211,9 @@ describe('BulkActions: a plain member assigns or unassigns only themselves (SUBL
     bulkPatch.mockReturnValue(fail(403, 'forbidden'))
     renderBar([A, B, C])
     fireEvent.click(assignMe())
-    expect(await screen.findByText(SELF_ASSIGN_STALE_BULK)).toBeInTheDocument()
+    expect(await screen.findByText(selfAssignStaleBulk('en'))).toBeInTheDocument()
     // Not the role line: the member's request only ever changes the member.
-    expect(screen.queryByText(ASSIGNEES_FORBIDDEN)).toBeNull()
+    expect(screen.queryByText(assigneesForbidden('en'))).toBeNull()
     expect(screen.queryByText('Only a lead can do that.')).toBeNull()
     expect(fetchMe).not.toHaveBeenCalled()
     const invalidated = dispatched.mock.calls
@@ -278,8 +278,8 @@ describe('BulkActions: leads and sub-leads keep Set assignees…', () => {
       return found as HTMLElement
     })
     fireEvent.click(option)
-    expect(await screen.findByText(ASSIGNEES_FORBIDDEN)).toBeInTheDocument()
-    expect(screen.queryByText(SELF_ASSIGN_STALE_BULK)).toBeNull()
+    expect(await screen.findByText(assigneesForbidden('en'))).toBeInTheDocument()
+    expect(screen.queryByText(selfAssignStaleBulk('en'))).toBeNull()
     expect(fetchMe).toHaveBeenCalledTimes(1)
     expect(readFresh).not.toHaveBeenCalled()
     expect(onDone).not.toHaveBeenCalled()

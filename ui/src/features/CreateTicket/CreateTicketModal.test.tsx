@@ -4,7 +4,7 @@ import { App } from 'antd'
 import { Provider } from 'react-redux'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ASSIGNEES_FORBIDDEN } from '@/entities/Ticket'
+import { assigneesForbidden } from '@/entities/Ticket'
 import { authReducer, setUser, type User } from '@/entities/User'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { CreateTicketModal } from './CreateTicketModal'
@@ -183,7 +183,7 @@ describe('CreateTicketModal: who may assign (SUBLEAD-05, UI-SPEC §4)', () => {
     createReply = { status: 403, body: { detail: 'no', code: 'forbidden' } }
     setup({ open: true }, { role: 'member', can_assign: true })
     await create('Keep me')
-    expect(await screen.findByText(ASSIGNEES_FORBIDDEN)).toBeInTheDocument()
+    expect(await screen.findByText(assigneesForbidden('en'))).toBeInTheDocument()
     expect(screen.queryByText('Only a lead can do that.')).toBeNull()
     await waitFor(() => expect(meGets).toHaveLength(1))
     expect(titleInput()).toHaveValue('Keep me')

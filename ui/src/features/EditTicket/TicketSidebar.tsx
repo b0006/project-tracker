@@ -7,9 +7,9 @@ import { useCycleLabels, weekJoinNote } from '@/entities/Cycle'
 import { isBacklogNum, sortByNum, useListPhasesQuery, type PhaseRow } from '@/entities/Phase'
 import {
   AREAS,
-  ASSIGNEES_FORBIDDEN,
+  assigneesForbidden,
   PRIORITIES,
-  SELF_ASSIGN_STALE,
+  selfAssignStale,
   STATUSES,
   TYPES,
   useListWatchersQuery,
@@ -29,6 +29,7 @@ import { selectCanAssignOthers, selectUser, useLazyMeQuery } from '@/entities/Us
 import { toastWithWipWarnings, wipWarningLines } from '@/entities/Wip'
 import { GENERIC_ERROR, errorMessage, getErrorCode, rtkApi } from '@/shared/api'
 import { getRoutePhase } from '@/shared/const/router'
+import { useLanguageContext } from '@/shared/lib/language'
 import { useUsersById } from '@/shared/lib/tickets/useUsersById'
 
 const { Text } = Typography
@@ -205,6 +206,7 @@ interface Props {
 export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
   const { message } = App.useApp()
   const { token } = theme.useToken()
+  const { language } = useLanguageContext()
   const dispatch = useDispatch()
   const me = useSelector(selectUser)
   // A lead or a sub-lead gets the full picker; a plain member only adds or removes themselves
@@ -256,7 +258,7 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
         // The member's request held only their own change, so someone else's assignment moved
         // after the list was read; the role is not the reason and /auth/me cannot help (a plain
         // member's flag never goes from on to off). Reload the ticket and say to try again.
-        message.error(SELF_ASSIGN_STALE)
+        message.error(selfAssignStale(language))
         dispatch(
           rtkApi.util.invalidateTags([
             { type: 'Ticket', id: ticket.id },
@@ -269,7 +271,7 @@ export const TicketSidebar = ({ ticket, cycleSlot, takeSlot }: Props) => {
         // Only someone else's assignment is refused, so the ticket changed meanwhile or the
         // sub-lead flag was removed: load the current assignees and the current flag, so the
         // controls match what the server allows (UI-SPEC §1, §5).
-        message.error(ASSIGNEES_FORBIDDEN)
+        message.error(assigneesForbidden(language))
         dispatch(rtkApi.util.invalidateTags([{ type: 'Ticket', id: ticket.id }]))
         void fetchMe()
         return false

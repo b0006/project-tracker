@@ -3,6 +3,7 @@ import { Flex, Tag, theme, Tooltip } from 'antd'
 import { CheckOutlined, HourglassOutlined, NodeIndexOutlined } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
 import { getRouteTicket } from '@/shared/const/router'
+import { useLanguageContext } from '@/shared/lib/language'
 import type { TicketReadiness } from '../../model/types'
 import { isReadinessEmpty, readinessView } from '../../lib/readiness'
 
@@ -40,10 +41,11 @@ const KeyLink = ({ ticketKey, title }: { ticketKey: string; title?: string }) =>
  * so nothing is hover-only (UI-SPEC Contract 8).
  */
 const MoreKeys = ({ keys }: { keys: string[] }) => {
+  const { t } = useLanguageContext()
   const list = keys.join(', ')
   return (
     <Tooltip title={list} trigger={['hover', 'focus']}>
-      <span tabIndex={0} aria-label={`${keys.length} more: ${list}`} style={KEY_STYLE}>
+      <span tabIndex={0} aria-label={t('ticket.moreKeys', { count: keys.length, list })} style={KEY_STYLE}>
         +{keys.length}
       </span>
     </Tooltip>
@@ -58,6 +60,7 @@ const MoreKeys = ({ keys }: { keys: string[] }) => {
  */
 export const ReadinessTag = ({ status, readiness, full = false, titles }: Props) => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   const view = readinessView(status, readiness)
   if (isReadinessEmpty(view)) return null
   const shown = full ? view.blockedBy : view.blockedBy.slice(0, SHOWN_KEYS)
@@ -66,7 +69,7 @@ export const ReadinessTag = ({ status, readiness, full = false, titles }: Props)
     <Flex wrap gap={4} align="center">
       {view.ready && (
         <Tag variant="outlined" color="success" icon={<CheckOutlined aria-hidden />} style={TAG_STYLE}>
-          Ready
+          {t('ticket.ready')}
         </Tag>
       )}
       {view.blockedBy.length > 0 && (
@@ -75,7 +78,7 @@ export const ReadinessTag = ({ status, readiness, full = false, titles }: Props)
           icon={<HourglassOutlined aria-hidden style={{ color: token.colorWarning }} />}
           style={TAG_STYLE}
         >
-          Blocked by{' '}
+          {t('ticket.blockedBy')}{' '}
           {shown.map((key, i) => (
             <Fragment key={key}>
               {i > 0 && ', '}
@@ -96,7 +99,7 @@ export const ReadinessTag = ({ status, readiness, full = false, titles }: Props)
           icon={<NodeIndexOutlined aria-hidden style={{ color: token.colorTextSecondary }} />}
           style={TAG_STYLE}
         >
-          Blocks {view.blocksCount}
+          {t('ticket.blocksCount', { count: view.blocksCount })}
         </Tag>
       )}
     </Flex>

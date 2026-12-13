@@ -3,9 +3,9 @@ import { App, Button, Select, Space, Tooltip } from 'antd'
 import { DeleteOutlined, UserAddOutlined, UserDeleteOutlined } from '@ant-design/icons'
 import { useSelector } from 'react-redux'
 import {
-  ASSIGNEES_FORBIDDEN,
+  assigneesForbidden,
   PRIORITIES,
-  SELF_ASSIGN_STALE_BULK,
+  selfAssignStaleBulk,
   STATUSES,
   useBulkPatchTicketsMutation,
   useDeleteTicketMutation,
@@ -90,7 +90,7 @@ export const BulkActions = ({ tickets, onClear, onDone }: Props) => {
     } catch (e: unknown) {
       const code = getErrorCode(e)
       if (code === 'forbidden' && selfOnly) {
-        message.error(SELF_ASSIGN_STALE_BULK)
+        message.error(selfAssignStaleBulk(language))
         dispatch(
           rtkApi.util.invalidateTags([
             ...items.map((item) => ({ type: 'Ticket' as const, id: item.id })),
@@ -98,7 +98,7 @@ export const BulkActions = ({ tickets, onClear, onDone }: Props) => {
           ]),
         )
       } else if (code === 'forbidden') {
-        message.error(ASSIGNEES_FORBIDDEN)
+        message.error(assigneesForbidden(language))
         void fetchMe()
       } else {
         message.error(errorMessage(code))

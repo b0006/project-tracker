@@ -1,5 +1,7 @@
 import { Space, Tag, Tooltip } from 'antd'
 import { PlusCircleOutlined, RetweetOutlined } from '@ant-design/icons'
+import { counted } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 
 interface Props {
   /** The ticket's badge fields; both the hand-written `Ticket` and the generated response fit. */
@@ -10,6 +12,9 @@ interface Props {
   }
 }
 
+/** `time`/`times` in the carried-over aria line; the Russian 1 / 2-4 / 5+ forms. */
+const TIME_FORMS = { one: 'time', ruOne: 'раз', ruFew: 'раза', ruMany: 'раз' }
+
 /**
  * The Mid-cycle and Carried ×N badges (CYC-04, CYC-06; UI-SPEC "Badges", D-16, D-27). Outlined
  * cyan / magenta presets that no status, priority or type uses, each with an icon, text and an
@@ -17,6 +22,7 @@ interface Props {
  * card without badges keeps its height.
  */
 export const TicketBadges = ({ ticket }: Props) => {
+  const { language, t } = useLanguageContext()
   const mid = ticket.added_mid_cycle === true
   const carried = ticket.carry_count ?? 0
   if (!mid && carried < 1) return null
@@ -24,15 +30,21 @@ export const TicketBadges = ({ ticket }: Props) => {
   return (
     <Space size={4} wrap>
       {mid && (
-        <Tooltip title={`Added to ${ticket.cycle_key ?? 'this cycle'} after the cycle started.`}>
+        <Tooltip
+          title={
+            ticket.cycle_key
+              ? t('ticket.midCycleTip', { cycle: ticket.cycle_key })
+              : t('ticket.midCycleTipThis')
+          }
+        >
           <Tag
             color="cyan"
             variant="outlined"
             icon={<PlusCircleOutlined />}
-            aria-label="Added mid-cycle"
+            aria-label={t('ticket.midCycleAria')}
             style={{ marginInlineEnd: 0 }}
           >
-            Mid-cycle
+            {t('ticket.midCycle')}
           </Tag>
         </Tooltip>
       )}
@@ -40,18 +52,20 @@ export const TicketBadges = ({ ticket }: Props) => {
         <Tooltip
           title={
             carried === 1
-              ? 'Carried over from the previous cycle.'
-              : `Carried over from ${carried} earlier cycles.`
+              ? t('ticket.carriedTipOne')
+              : t('ticket.carriedTipMany', { count: carried })
           }
         >
           <Tag
             color="magenta"
             variant="outlined"
             icon={<RetweetOutlined />}
-            aria-label={`Carried over ${carried} ${carried === 1 ? 'time' : 'times'}`}
+            aria-label={t('ticket.carriedAria', {
+              times: counted(carried, language, TIME_FORMS),
+            })}
             style={{ marginInlineEnd: 0 }}
           >
-            {`Carried ×${carried}`}
+            {t('ticket.carried', { count: carried })}
           </Tag>
         </Tooltip>
       )}

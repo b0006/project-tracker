@@ -703,4 +703,44 @@ export const ru: Record<keyof typeof en, string> = {
   'ticketAction.assignedYouTo': 'Вы назначены на {n}.',
   'ticketAction.unassignedYouFrom': 'Вы больше не назначены: {n}.',
   'ticketAction.clearSelection': 'Сбросить выбор',
+
+  // --- Ticket entity: readiness tags, badges, dependency marks and tree ---
+  'ticket.ready': 'Готов',
+  'ticket.blockedBy': 'Ждёт',
+  'ticket.blocksCount': 'Блокирует {count}',
+  'ticket.moreKeys': 'ещё {count}: {list}',
+  'ticket.closedMark': 'Закрыт',
+  'ticket.wontFixMark': 'Закрыт, не будем делать',
+  'ticket.openMark': 'Открыт',
+  'ticket.wontFixTag': 'не будем делать',
+  'ticket.midCycle': 'Внеплановый',
+  'ticket.midCycleAria': 'Добавлен в середине цикла',
+  'ticket.midCycleTip': 'Добавлен в {cycle} после начала цикла.',
+  'ticket.midCycleTipThis': 'Добавлен в этот цикл после начала цикла.',
+  'ticket.carried': 'Перенесён ×{count}',
+  'ticket.carriedAria': 'Перенесён {times}',
+  'ticket.carriedTipOne': 'Перенесён из предыдущего цикла.',
+  'ticket.carriedTipMany': 'Перенесён из {count} предыдущих циклов.',
+  'ticket.treeEmptyNeeds': 'Этому тикету ничего не нужно.',
+  'ticket.treeEmptyBlocks': 'Ни один тикет не ждёт этот — ни напрямую, ни через другие.',
+  'ticket.repeatMark': '(показан в другом месте)',
+  'ticket.treeRegionAria': 'Дерево зависимостей',
+  'ticket.repeatNote':
+    'Тикеты с пометкой (показан в другом месте) целиком показаны где-то ещё в этом дереве, со своими ссылками.',
+  'ticket.truncatedNote':
+    'Показаны первые {nodes} тикетов на глубину до {depth} уровней. Откройте тикет в дереве, чтобы увидеть остальное оттуда.',
+
+  // Assignee surfaces' forbidden / stale lines (the ticket sidebar, the bulk bar, the create modal).
+  'ticket.assigneesForbidden':
+    'Назначать других людей может только лид или сублид. Себя вы можете назначать и снимать сами.',
+  'ticket.selfAssignStale':
+    'Этот тикет изменился, пока вы его смотрели. Он перезагружен; попробуйте снова.',
+  'ticket.selfAssignStaleBulk':
+    'Некоторые тикеты изменились, пока вы их смотрели. Они перезагружены; попробуйте снова.',
+
+  // --- Dependencies card: error copy and the Needs cap ---
+  'ticketDeps.forbidden': 'Менять зависимости может только лид или сублид.',
+  'ticketDeps.unknown': 'Некоторых из этих тикетов больше нет. Перезагрузите страницу и попробуйте снова.',
+  'ticketDeps.generic': 'Не удалось обновить зависимости. Перезагрузите страницу и попробуйте снова.',
+  'ticketDeps.cap': 'Тикет может зависеть максимум от 30 других тикетов.',
 }

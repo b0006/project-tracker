@@ -4,7 +4,7 @@ import { useSelector } from 'react-redux'
 import { useNavigate } from 'react-router-dom'
 import {
   AREAS,
-  ASSIGNEES_FORBIDDEN,
+  assigneesForbidden,
   PRIORITIES,
   STATUSES,
   TYPES,
@@ -50,7 +50,7 @@ export const CreateTicketModal = ({
   defaultTitle,
 }: Props) => {
   const { message } = App.useApp()
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
   const [form] = Form.useForm<FormValues>()
   const navigate = useNavigate()
   const [createTicket, { isLoading }] = useCreateTicketMutation()
@@ -107,7 +107,7 @@ export const CreateTicketModal = ({
       if (code === 'forbidden') {
         // Only an assignment is refused here; the flag may have been removed meanwhile, so the
         // session's user is read again and the form follows it. The values stay.
-        message.error(ASSIGNEES_FORBIDDEN)
+        message.error(assigneesForbidden(language))
         void fetchMe()
         return
       }

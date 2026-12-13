@@ -727,6 +727,46 @@ export const en = {
   'ticketAction.assignedYouTo': 'Assigned you to {n}.',
   'ticketAction.unassignedYouFrom': 'Unassigned you from {n}.',
   'ticketAction.clearSelection': 'Clear selection',
+
+  // --- Ticket entity: readiness tags, badges, dependency marks and tree --------------------------
+  'ticket.ready': 'Ready',
+  'ticket.blockedBy': 'Blocked by',
+  'ticket.blocksCount': 'Blocks {count}',
+  'ticket.moreKeys': '{count} more: {list}',
+  'ticket.closedMark': 'Closed',
+  'ticket.wontFixMark': "Closed, won't fix",
+  'ticket.openMark': 'Open',
+  'ticket.wontFixTag': "won't fix",
+  'ticket.midCycle': 'Mid-cycle',
+  'ticket.midCycleAria': 'Added mid-cycle',
+  'ticket.midCycleTip': 'Added to {cycle} after the cycle started.',
+  'ticket.midCycleTipThis': 'Added to this cycle after the cycle started.',
+  'ticket.carried': 'Carried ×{count}',
+  'ticket.carriedAria': 'Carried over {times}',
+  'ticket.carriedTipOne': 'Carried over from the previous cycle.',
+  'ticket.carriedTipMany': 'Carried over from {count} earlier cycles.',
+  'ticket.treeEmptyNeeds': 'This ticket needs nothing.',
+  'ticket.treeEmptyBlocks': 'No ticket needs this one, directly or through others.',
+  'ticket.repeatMark': '(shown elsewhere)',
+  'ticket.treeRegionAria': 'Dependency tree',
+  'ticket.repeatNote':
+    'Tickets marked (shown elsewhere) are shown in full elsewhere in this tree, with their own links.',
+  'ticket.truncatedNote':
+    'Showing the first {nodes} tickets, up to {depth} levels deep. Open a ticket in the tree to see the rest from there.',
+
+  // Assignee surfaces' forbidden / stale lines (the ticket sidebar, the bulk bar, the create modal).
+  'ticket.assigneesForbidden':
+    'Only a lead or a sub-lead can assign other people. You can still assign or unassign yourself.',
+  'ticket.selfAssignStale':
+    'This ticket changed while you were looking. It has been reloaded; try again.',
+  'ticket.selfAssignStaleBulk':
+    'Some tickets changed while you were looking. They have been reloaded; try again.',
+
+  // --- Dependencies card: error copy and the Needs cap -------------------------------------------
+  'ticketDeps.forbidden': 'Only a lead or a sub-lead can change dependencies.',
+  'ticketDeps.unknown': "Some of these tickets don't exist anymore. Reload the page and try again.",
+  'ticketDeps.generic': "Couldn't update dependencies. Reload the page and try again.",
+  'ticketDeps.cap': 'A ticket can need up to 30 other tickets.',
 } as const
 
 export type TranslationKey = keyof typeof en

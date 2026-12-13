@@ -6,7 +6,7 @@ import { Link } from 'react-router-dom'
 import {
   DependencyTree,
   MAX_NEEDS,
-  NEEDS_CAP_LINE,
+  needsCapLine,
   NeedStateIcon,
   ReadinessTag,
   TicketKey,
@@ -26,6 +26,7 @@ import {
 import { selectCanAssignOthers, useLazyMeQuery } from '@/entities/User'
 import { getErrorCode } from '@/shared/api'
 import { getRouteTicket } from '@/shared/const/router'
+import { useLanguageContext } from '@/shared/lib/language'
 import { STATUS_COLOR } from '@/shared/lib/tickets/display'
 import { DependencyPicker } from './DependencyPicker'
 
@@ -209,6 +210,7 @@ interface Props {
 export const EditTicketDependencies = ({ ticket }: Props) => {
   const { message } = App.useApp()
   const { token } = theme.useToken()
+  const { language } = useLanguageContext()
   const screens = Grid.useBreakpoint()
   const canEdit = useSelector(selectCanAssignOthers)
   const [fetchMe] = useLazyMeQuery()
@@ -254,7 +256,7 @@ export const EditTicketDependencies = ({ ticket }: Props) => {
     } catch (e) {
       // The mutation's invalidations run on a failure too, so the ticket and every tree refetch
       // and the card shows the server's state.
-      const { line, detail } = dependencyErrorParts(e)
+      const { line, detail } = dependencyErrorParts(e, language)
       message.error(
         <>
           {line}
@@ -362,7 +364,7 @@ export const EditTicketDependencies = ({ ticket }: Props) => {
               {isNeeds && atCap && (
                 <div>
                   <Text type="secondary" style={small}>
-                    {NEEDS_CAP_LINE}
+                    {needsCapLine(language)}
                   </Text>
                 </div>
               )}

@@ -7,14 +7,26 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PhaseRow } from '@/entities/Phase'
 import {
-  ASSIGNEES_FORBIDDEN,
-  SELF_ASSIGN_STALE,
+  assigneesForbidden,
+  selfAssignStale,
   useGetTicketQuery,
   type Ticket,
 } from '@/entities/Ticket'
 import { authReducer, setUser, type User } from '@/entities/User'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { TicketSidebar } from './TicketSidebar'
+
+vi.mock('@/shared/lib/language', async () => {
+  const { translate } = await import('@/shared/lib/i18n')
+  return {
+    useLanguageContext: () => ({
+      language: 'en' as const,
+      setLanguage: vi.fn(),
+      t: (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
+        translate('en', key, params),
+    }),
+  }
+})
 
 // AntD's Select measures itself; jsdom has no ResizeObserver.
 class NoopResizeObserver {
@@ -750,8 +762,8 @@ describe('TicketSidebar: a plain member assigns or unassigns only themselves (SU
   it('a forbidden answer says the ticket changed, never the role, and leaves /auth/me alone', async () => {
     renderSidebar({ users: [BOB], ticket: { ...TICKET, assignees: [5] }, patch: FORBIDDEN })
     fireEvent.click(await screen.findByRole('button', { name: 'Assign me to UL-42' }))
-    expect(await screen.findByText(SELF_ASSIGN_STALE)).toBeInTheDocument()
-    expect(screen.queryByText(ASSIGNEES_FORBIDDEN)).toBeNull()
+    expect(await screen.findByText(selfAssignStale('en'))).toBeInTheDocument()
+    expect(screen.queryByText(assigneesForbidden('en'))).toBeNull()
     expect(screen.queryByText('Only a lead can do that.')).toBeNull()
     await new Promise((r) => setTimeout(r, 50))
     expect(meGets).toHaveLength(0)
@@ -769,7 +781,7 @@ describe('TicketSidebar: a plain member assigns or unassigns only themselves (SU
       return found as HTMLElement
     })
     fireEvent.click(bob)
-    expect(await screen.findByText(ASSIGNEES_FORBIDDEN)).toBeInTheDocument()
+    expect(await screen.findByText(assigneesForbidden('en'))).toBeInTheDocument()
     await waitFor(() => expect(screen.queryByRole('combobox', { name: 'Assignees' })).toBeNull())
     expect(screen.getByRole('button', { name: 'Assign me to UL-42' })).toBeInTheDocument()
     expect(meGets).toHaveLength(1)
@@ -829,7 +841,7 @@ describe('TicketSidebar: a plain member assigns or unassigns only themselves (SU
     await waitFor(() => expect(listNames()).toEqual(['Bob']))
     const before = gets
     fireEvent.click(screen.getByRole('button', { name: 'Assign me to UL-42' }))
-    expect(await screen.findByText(SELF_ASSIGN_STALE)).toBeInTheDocument()
+    expect(await screen.findByText(selfAssignStale('en'))).toBeInTheDocument()
     // The fresh read before the PATCH, then the reload after the refusal.
     await waitFor(() => expect(gets).toBeGreaterThan(before + 1))
     await waitFor(() => expect(listNames()).toEqual(['Bob', 'Alice']))

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
-  DEPENDENCIES_FORBIDDEN,
-  DEPENDENCIES_GENERIC,
-  DEPENDENCIES_UNKNOWN,
+  dependenciesForbidden,
+  dependenciesGeneric,
+  dependenciesUnknown,
   MAX_NEEDS,
-  NEEDS_CAP_LINE,
+  needsCapLine,
   dependencyErrorParts,
 } from '@/entities/Ticket'
 
@@ -13,9 +13,9 @@ const err = (status: number, data: Record<string, unknown>) => ({ status, data }
 describe('dependencyErrorParts (UI-SPEC "Error code → copy")', () => {
   it('forbidden reads the card-local line, not the global lead-only one', () => {
     expect(dependencyErrorParts(err(403, { detail: 'x', code: 'forbidden' }))).toEqual({
-      line: DEPENDENCIES_FORBIDDEN,
+      line: dependenciesForbidden(),
     })
-    expect(DEPENDENCIES_FORBIDDEN).toBe('Only a lead or a sub-lead can change dependencies.')
+    expect(dependenciesForbidden('en')).toBe('Only a lead or a sub-lead can change dependencies.')
   })
 
   it('dependency_cycle reads the loop line plus the path joined with arrows', () => {
@@ -37,8 +37,8 @@ describe('dependencyErrorParts (UI-SPEC "Error code → copy")', () => {
 
   it('unknown_ticket_keys reads the card-local line plus the keys', () => {
     const e = err(422, { detail: 'x', code: 'unknown_ticket_keys', keys: ['UL-99'] })
-    expect(dependencyErrorParts(e)).toEqual({ line: DEPENDENCIES_UNKNOWN, detail: 'UL-99' })
-    expect(DEPENDENCIES_UNKNOWN).toBe(
+    expect(dependencyErrorParts(e)).toEqual({ line: dependenciesUnknown(), detail: 'UL-99' })
+    expect(dependenciesUnknown('en')).toBe(
       "Some of these tickets don't exist anymore. Reload the page and try again.",
     )
   })
@@ -62,11 +62,19 @@ describe('dependencyErrorParts (UI-SPEC "Error code → copy")', () => {
     expect(dependencyErrorParts(err(500, { code: 'something_new' }))).toEqual({
       line: "Couldn't update dependencies. Reload the page and try again.",
     })
-    expect(dependencyErrorParts(new Error('boom'))).toEqual({ line: DEPENDENCIES_GENERIC })
+    expect(dependencyErrorParts(new Error('boom'))).toEqual({ line: dependenciesGeneric() })
+  })
+
+  it('the card lines are language-aware and keep their English under en', () => {
+    expect(dependencyErrorParts(err(403, { code: 'forbidden' }), 'ru').line).toBe(
+      'Менять зависимости может только лид или сублид.',
+    )
+    expect(needsCapLine('ru')).toBe('Тикет может зависеть максимум от 30 других тикетов.')
+    expect(needsCapLine('en')).toBe('A ticket can need up to 30 other tickets.')
   })
 
   it('the cap is 30 and its line', () => {
     expect(MAX_NEEDS).toBe(30)
-    expect(NEEDS_CAP_LINE).toBe('A ticket can need up to 30 other tickets.')
+    expect(needsCapLine()).toBe('A ticket can need up to 30 other tickets.')
   })
 })

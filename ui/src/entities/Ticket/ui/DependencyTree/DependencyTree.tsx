@@ -3,6 +3,7 @@ import { Flex, Tree, Typography, theme } from 'antd'
 import { InfoCircleOutlined } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
 import { getRouteTicket } from '@/shared/const/router'
+import { useLanguageContext } from '@/shared/lib/language'
 import type { DependencyTree as TreeAnswer, DependencyTreeNode } from '../../model/types'
 import { NeedStateIcon, WontFixTag } from '../DependencyMarks'
 import { TicketKey } from '../TicketKey'
@@ -39,13 +40,10 @@ interface Props {
  */
 export const DependencyTree = ({ tree, direction, expandedKeys, onExpand }: Props) => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   const small = { fontSize: token.fontSizeSM }
   if (tree.nodes.length === 0) {
-    return (
-      <Text type="secondary">
-        {direction === 'needs' ? 'This ticket needs nothing.' : 'No ticket needs this one, directly or through others.'}
-      </Text>
-    )
+    return <Text type="secondary">{t(direction === 'needs' ? 'ticket.treeEmptyNeeds' : 'ticket.treeEmptyBlocks')}</Text>
   }
   const treeData = toTreeData(tree.nodes)
   const hasRepeat = (nodes: readonly DependencyTreeNode[]): boolean =>
@@ -61,7 +59,7 @@ export const DependencyTree = ({ tree, direction, expandedKeys, onExpand }: Prop
       {node.status === 'WONTFIX' && <WontFixTag />}
       {node.repeat && (
         <Text type="secondary" style={{ ...small, whiteSpace: 'nowrap' }}>
-          (shown elsewhere)
+          {t('ticket.repeatMark')}
         </Text>
       )}
     </Flex>
@@ -71,7 +69,7 @@ export const DependencyTree = ({ tree, direction, expandedKeys, onExpand }: Prop
     <Flex vertical gap={8}>
       <div
         role="region"
-        aria-label="Dependency tree"
+        aria-label={t('ticket.treeRegionAria')}
         tabIndex={0}
         className="dependency-tree"
         style={{ overflowX: 'auto' }}
@@ -88,15 +86,13 @@ export const DependencyTree = ({ tree, direction, expandedKeys, onExpand }: Prop
       </div>
       {hasRepeat(tree.nodes) && (
         <Text type="secondary" style={small}>
-          Tickets marked (shown elsewhere) are shown in full elsewhere in this tree, with their own
-          links.
+          {t('ticket.repeatNote')}
         </Text>
       )}
       {tree.truncated && (
         <Text type="secondary" style={small}>
           <InfoCircleOutlined aria-hidden />{' '}
-          Showing the first {tree.max_nodes} tickets, up to {tree.max_depth} levels deep. Open a ticket
-          in the tree to see the rest from there.
+          {t('ticket.truncatedNote', { nodes: tree.max_nodes, depth: tree.max_depth })}
         </Text>
       )}
     </Flex>
