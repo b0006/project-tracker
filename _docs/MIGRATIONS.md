@@ -1,270 +1,270 @@
-# SkuTickr — Operations & Migrations
+# SkuTickr — Операции и миграции
 
-This document covers:
+Этот документ описывает:
 
-1. How database migrations work
-2. How to add a migration (and keep user data)
-3. Backup + restore
-4. Routine maintenance
-5. Troubleshooting
+1. Как работают миграции базы данных
+2. Как добавить миграцию (и сохранить данные пользователей)
+3. Бэкап и восстановление
+4. Регулярное обслуживание
+5. Решение проблем
 
 ---
 
-## 1. How migrations work
+## 1. Как работают миграции
 
-SkuTickr uses **Alembic** (the SQLAlchemy migration tool) against a single-file SQLite database. Every schema change is a numbered Python file under [`api/alembic/versions/`](../api/alembic/versions/).
+SkuTickr использует **Alembic** (инструмент миграции SQLAlchemy) с однофайловой SQLite-базой. Каждое изменение схемы — это пронумерованный Python-файл в [`api/alembic/versions/`](../api/alembic/versions/).
 
-Twenty-five migrations exist today (`0001`..`0025`); the next one is `0026_<slug>.py`:
+Сегодня существует двадцать пять миграций (`0001`..`0025`); следующая будет `0026_<slug>.py`:
 
-| ID | What it does |
+| ID | Что делает |
 |---|---|
-| `0001_initial_users_and_api_tokens` | Creates `users` + `api_tokens`. |
-| `0002_tickets_and_friends` | Creates `tickets`, `comments`, `attachments`, `watchers`, `activity_events`, `notifications`, plus FTS5 virtual tables + sync triggers. |
-| `0003_username_multi_assignee` | Renames `users.email` → `users.username`, drops `users.avatar_url`, creates the `ticket_assignees` M2M (backfilling from the old single `tickets.assignee_id`), drops `tickets.assignee_id`. |
-| `0004_collapse_backlog_to_todo` | Folds the old BACKLOG status into TODO. |
-| `0005_user_avatar_color` | Adds `users.avatar_color`. |
-| `0006_roles_and_account_security` | Roles, forced password change, `token_version`, case-insensitive usernames, and the repair of the tickets FTS triggers lost in 0003. |
-| `0007_revoked_refresh_tokens` | The refresh-JWT denylist (ADR 0012). |
+| `0001_initial_users_and_api_tokens` | Создаёт `users` + `api_tokens`. |
+| `0002_tickets_and_friends` | Создаёт `tickets`, `comments`, `attachments`, `watchers`, `activity_events`, `notifications`, а также виртуальные таблицы FTS5 + sync-триггеры. |
+| `0003_username_multi_assignee` | Переименовывает `users.email` → `users.username`, удаляет `users.avatar_url`, создаёт M2M `ticket_assignees` (backfill из старого единичного `tickets.assignee_id`), удаляет `tickets.assignee_id`. |
+| `0004_collapse_backlog_to_todo` | Сводит старый статус BACKLOG в TODO. |
+| `0005_user_avatar_color` | Добавляет `users.avatar_color`. |
+| `0006_roles_and_account_security` | Роли, принудительная смена пароля, `token_version`, регистронезависимые username и починка FTS-триггеров тикетов, потерянных в 0003. |
+| `0007_revoked_refresh_tokens` | Denylist refresh-JWT (ADR 0012). |
 | `0008_refresh_successor_jti` | `revoked_refresh_tokens.successor_jti`. |
-| `0009_weekly_cycles` | `cycles`, `cycle_tickets`, `tickets.cycle_id` (raw `ALTER TABLE … ADD COLUMN … REFERENCES`, no rebuild). |
-| `0010_ticket_key_watermark` | The one-row `ticket_key_watermark`, so ticket ids are never reused. |
-| `0011_reports_and_mentions` | `weekly_reports`, `weekly_report_submissions` (append-only triggers), `notifications.reason`. |
-| `0012_github_and_worker` | The whole Phase 4 schema: `scheduled_runs`, `github_deliveries`, `ticket_git_links`, `github_unmapped_accounts`, the `users` GitHub columns and `is_system`, the `github` system user, and a batch-mode rebuild of `notifications` (nullable `event_id`, `link`, CHECK `ck_notifications_event_or_reminder`). |
-| `0013_docs` | The Docs schema: `doc_pages` (visibility CHECK), `doc_page_versions` (append-only triggers), `doc_sections` + the external-content FTS5 index `doc_sections_fts` and its triggers, `doc_comments` (with `lead_only`, added in place while 0013 was unreleased). New tables only. |
-| `0014_docs_search_dual_index` | Rebuilds `doc_sections_fts` with `tokenize='unicode61 remove_diacritics 2'` (no porter, so prefix search matches partly typed words) and adds a second external-content index `doc_sections_stem_fts` with `tokenize='porter unicode61 remove_diacritics 2'` (whole inflected words) and its own triggers (`doc_sections_stem_ai`/`_ad`/`_au`); both are refilled from `doc_sections`. The downgrade drops the stem index and restores porter on `doc_sections_fts`. `tickets_fts` / `comments_fts` untouched. |
-| `0015_signin` | The whole Phase 5.1 schema: `users.email`, `email_verified_at`, `telegram_handle` and `self_registered_at` (plain `add_column`, unique `lower()` indexes `uq_users_email_lower` and `uq_users_telegram_lower`), the new tables `auth_links` and `outbound_emails` with their CHECKs, and a second batch-mode rebuild of `notifications` (`subject_user_id`, FK SET NULL, and the CHECK `ck_notifications_event_or_reminder` widened to `member_joined`). The downgrade deletes the `member_joined` rows first. |
-| `0016_roadmap` | The Phase 5.2 roadmap schema: `phases` (CHECK `ck_phases_status`, unique `uq_phases_num`), `phase_links` (both FKs CASCADE, CHECK `ck_phase_links_not_self`), `phase_imports` (`phase_id` SET NULL, unique `uq_phase_imports_source_key`), `ticket_imports` (`ticket_id` SET NULL, unique `uq_ticket_imports_source_key`) and `tickets.phase_id` (raw `ALTER TABLE … ADD COLUMN … REFERENCES` with no ON DELETE, plus `ix_tickets_phase_id`; no rebuild, so the FTS triggers survive). The downgrade drops the column in place and the tables in reverse. |
-| `0017_telegram` | The whole Phase 6 schema (ADR 0023): `users.telegram_chat_id` (BigInteger, unique where set, `uq_users_telegram_chat_id`), `telegram_username`, `telegram_linked_at` and `telegram_notify` (NOT NULL, server default true), all plain `add_column`; the new tables `telegram_link_tokens` (hashed single-use link tokens), `telegram_state` (one row, CHECK `id = 1`; `team_binding_gen` INTEGER NOT NULL DEFAULT 0, the team-chat binding generation) and `outbound_telegram` (the Telegram outbox, unique `dedupe_key`, index on `(status, not_before)`; `binding_gen` INTEGER NULL and `chat_title` VARCHAR(255) NULL record which binding and chat a team-report part was confirmed for); a third batch-mode rebuild of `notifications` with SQLite `AUTOINCREMENT` (the 0015 CHECK, the indexes and the cascades unchanged), so a deleted top id is never reused; and the seeded state row with `notify_watermark = COALESCE(MAX(notifications.id), 0)`, so turning Telegram on never replays history. The downgrade drops the tables and columns and rebuilds `notifications` without AUTOINCREMENT, keeping every row and id. Amended in place during the Phase 6 code review (the three binding columns), before any release ran it. |
-| `0018_tz_coverage` | The Phase 5.3 ТЗ schema, three created tables only: `tz_items` (CHECK `ck_tz_items_status`, unique `uq_tz_items_code`, AUTOINCREMENT so an id is never reused under a provenance row), `ticket_tz_links` (PK `(ticket_id, tz_item_id)`, both FKs CASCADE, index `ix_ticket_tz_links_tz_item_id`) and `tz_link_imports` (PK `(ticket_import_id, tz_item_id)`, both FKs CASCADE). No change to `tickets` and no batch mode, so the FTS triggers are untouched. The downgrade drops the three tables in reverse. |
-| `0019_daily` | The Phase 5.4 schema, new tables only (no rebuild of `tickets` or `comments`): `team_settings` (one row, CHECKs for the WIP ranges), `team_settings_overrides`, `team_settings_changes` (append-only triggers `team_settings_changes_no_update` / `_no_delete`), `daily_posts` (unique per user and day) and `daily_post_tickets` (both FKs CASCADE); and a third batch-mode rebuild of `notifications`, that table only, so the CHECK `ck_notifications_event_or_reminder` also allows `daily_reminder`. The downgrade deletes the `daily_reminder` notices first, then narrows the CHECK back. |
-| `0020_calendar` | The Phase 7 schema: `users.timezone` (VARCHAR(64) NULL, NULL = the team default) and the reminder switches `meeting_remind_24h`, `meeting_remind_15m` and `meeting_15m_quiet_bypass` (BOOLEAN NOT NULL, server default true), all plain `add_column`; the new tables `meetings` (AUTOINCREMENT, CHECKs for the title, kind, recurrence, audience and duration), `meeting_attendees`, `meeting_exceptions`, `meeting_rsvps`, `meeting_occurrence_notes` (unique `doc_path`), `meeting_changes` (AUTOINCREMENT, append-only triggers `meeting_changes_no_update` / `_no_delete`), `meeting_notify_cursors`, `meeting_notices` (the notices' dedupe ledger, unique `(user_id, meeting_id, occurrence_date, kind, variant)`) and `calendar_feeds` (unique `token_sha256`); `outbound_telegram.expires_at` (NULL) and `outbound_telegram.quiet_bypass` (BOOLEAN NOT NULL, server default false), plain `add_column` with no rebuild; and one more batch-mode rebuild of `notifications`, that table only: the CHECK `ck_notifications_event_or_reminder` gains the five meeting reasons, plus nullable `meeting_id` (FK ON DELETE SET NULL) and `payload_json`, keeping `AUTOINCREMENT` and its `sqlite_sequence` mark. No change to `tickets` or `comments`. Deploy-safe with the 0019 release's code (new tables, nullable or defaulted columns, a wider CHECK). The downgrade deletes the five meeting reasons' notices first, then restores 0019's CHECK text exactly and drops the rest in reverse. |
-| `0021_sub_lead` | The Phase 8 column (ADR 0026): `users.can_assign` (BOOLEAN NOT NULL, server default false), a plain `add_column`; no change to `tickets` or `comments`. Deploy-safe with the 0020 release's code because of the default (that code never reads the column). The downgrade drops the column. |
-| `0022_ticket_links` | The Phase 9 dependency links (ADR 0027), create-table only: `ticket_links` (PK `(ticket_id, depends_on_id)`, "`ticket_id` needs `depends_on_id`"; both FKs to `tickets` ON DELETE CASCADE, so a deleted ticket drops its links both ways; `created_by` FK to `users`, NULL for the system actor; CHECK `ck_ticket_links_not_self`; index `ix_ticket_links_depends_on_id`). No change to `tickets` and no batch mode, so its FTS5 triggers are untouched. Deploy-safe with the 0021 release's code, which never reads the table. The downgrade drops the index and the table. |
-| `0023_db_schema` | The Phase 11 schema ([ADR 0029](../docs/adr/0029-db-schema-view.md)): `doc_pages` rebuilt in batch mode (`recreate="always"`) so `ck_doc_pages_source` reads `source IN ('repo', 'team', 'generated')` and `source` widens from VARCHAR(8) to VARCHAR(16) (`ck_doc_pages_repo_visibility` keeps its text, so a generated page is always team-visible); a `repo` page under `generated/` (parked by an earlier downgrade) becomes `generated` again; and the one-row `db_schema_state` (CHECK `ck_db_schema_state_one_row`, CHECK `ck_db_schema_state_outcome`), the refresh job's counters and last check, codes only. Deploy-safe with the 0022 release's code: it never writes `generated` and never reads `db_schema_state`, and the wider CHECK and column accept everything it writes; the rebuild of about a hundred rows holds the write lock for a moment while the old release serves. Downgrade keeps every row: a generated page becomes an archived `repo` page (the 0022 code treats it as read-only and keeps it out of the tree; its versions are append-only and untouched), the CHECK and the column narrow back, and `db_schema_state` is dropped (the next check rebuilds it). No change to `tickets` or `comments`. |
-| `0024_pr_digest` | The Phase 12 schema ([ADR 0030](../docs/adr/0030-pr-digest-publications.md)): three new AUTOINCREMENT tables, `github_pull_requests` (one row per org PR whether or not it names a ticket, unique `uq_github_pull_requests_repo_number`, CHECKs on `state`, `review_state` and `source`, index `ix_github_pull_requests_state`, no body column), `telegram_destinations` (`kind` `user_dm`/`team_chat`/`channel`, a `user_dm` row needs `user_id` (FK CASCADE), `chat_id` set exactly on a `channel` row, partial uniques: one `user_dm` per user, one `channel` per chat id) and `telegram_subscriptions` (destination × topic, unique, FK CASCADE, `topic` with no CHECK on purpose, `state_json`), plus one batch rebuild of `outbound_telegram` (`recreate="always"`): `ck_outbound_telegram_kind` widens to `kind IN ('dm', 'team_report', 'pub')` and the table gains `destination_id` (FK `fk_outbound_telegram_destination_id_telegram_destinations`, ON DELETE SET NULL) and `topic` (VARCHAR(32)); every row and id, the status CHECK, the unique dedupe key, the drain index and both users FKs survive. No change to `tickets`, `comments`, `notifications` or `ticket_git_links`. Deploy-safe with the 0023 release: the new columns are nullable and the CHECK is wider, the 0023 code inserts and selects named columns only and never reads the new tables, and the rebuild holds the write lock for a moment while the old worker keeps sending. A code rollback with 0024 applied lets the 0023 sender merge a waiting digest into a bell digest (harmless). The downgrade deletes only `pub` rows and the `pending`/`sending` rows with a topic (a sent or failed one stays as plain `dm` history), narrows the CHECK back to 0017's exact text, drops the FK and the two columns, then the three tables. |
-| `0025_phase_dates` | Phase dates ([ADR 0031](../docs/adr/0031-phase-dates-on-track.md)): `phases.start_date` and `phases.due_date`, DATE, nullable, by plain `add_column` (no rebuild; `phases` has no FTS and no trigger, `tickets` and `comments` are untouched). Existing rows stay NULL. Both-or-neither and start ≤ due are the service's rule (`core/phase_track.check_window`), not a CHECK. Deploy-safe with the 0024 code, which never names the columns. The downgrade drops the two columns. |
+| `0009_weekly_cycles` | `cycles`, `cycle_tickets`, `tickets.cycle_id` (сырой `ALTER TABLE … ADD COLUMN … REFERENCES`, без пересборки). |
+| `0010_ticket_key_watermark` | Однострочная `ticket_key_watermark`, чтобы id тикетов никогда не переиспользовались. |
+| `0011_reports_and_mentions` | `weekly_reports`, `weekly_report_submissions` (триггеры append-only), `notifications.reason`. |
+| `0012_github_and_worker` | Вся схема фазы 4: `scheduled_runs`, `github_deliveries`, `ticket_git_links`, `github_unmapped_accounts`, колонки GitHub в `users` и `is_system`, системный пользователь `github`, и пересборка `notifications` в batch-режиме (nullable `event_id`, `link`, CHECK `ck_notifications_event_or_reminder`). |
+| `0013_docs` | Схема Docs: `doc_pages` (CHECK видимости), `doc_page_versions` (триггеры append-only), `doc_sections` + внешняя FTS5-индекс `doc_sections_fts` и её триггеры, `doc_comments` (с `lead_only`, добавлено на месте, пока 0013 ещё не был релизнут). Только новые таблицы. |
+| `0014_docs_search_dual_index` | Пересобирает `doc_sections_fts` с `tokenize='unicode61 remove_diacritics 2'` (без porter, чтобы поиск по префиксу совпадал с частично введёнными словами) и добавляет второй внешний индекс `doc_sections_stem_fts` с `tokenize='porter unicode61 remove_diacritics 2'` (цельные словоформы) и собственные триггеры (`doc_sections_stem_ai`/`_ad`/`_au`); оба перезаполняются из `doc_sections`. Downgrade удаляет stem-индекс и восстанавливает porter на `doc_sections_fts`. `tickets_fts` / `comments_fts` не трогаются. |
+| `0015_signin` | Вся схема фазы 5.1: `users.email`, `email_verified_at`, `telegram_handle` и `self_registered_at` (plain `add_column`, уникальные `lower()`-индексы `uq_users_email_lower` и `uq_users_telegram_lower`), новые таблицы `auth_links` и `outbound_emails` с их CHECK, и вторая пересборка `notifications` в batch-режиме (`subject_user_id`, FK SET NULL, и CHECK `ck_notifications_event_or_reminder` расширен до `member_joined`). Downgrade сначала удаляет строки `member_joined`. |
+| `0016_roadmap` | Схема роадмапа фазы 5.2: `phases` (CHECK `ck_phases_status`, unique `uq_phases_num`), `phase_links` (оба FK CASCADE, CHECK `ck_phase_links_not_self`), `phase_imports` (`phase_id` SET NULL, unique `uq_phase_imports_source_key`), `ticket_imports` (`ticket_id` SET NULL, unique `uq_ticket_imports_source_key`) и `tickets.phase_id` (сырой `ALTER TABLE … ADD COLUMN … REFERENCES` без ON DELETE, плюс `ix_tickets_phase_id`; без пересборки, поэтому FTS-триггеры сохраняются). Downgrade удаляет колонку на месте и таблицы в обратном порядке. |
+| `0017_telegram` | Вся схема фазы 6 (ADR 0023): `users.telegram_chat_id` (BigInteger, unique где задан, `uq_users_telegram_chat_id`), `telegram_username`, `telegram_linked_at` и `telegram_notify` (NOT NULL, server default true), все plain `add_column`; новые таблицы `telegram_link_tokens` (хешированные одноразовые токены ссылок), `telegram_state` (одна строка, CHECK `id = 1`; `team_binding_gen` INTEGER NOT NULL DEFAULT 0, поколение привязки team-chat) и `outbound_telegram` (Telegram-исходящие, unique `dedupe_key`, индекс по `(status, not_before)`; `binding_gen` INTEGER NULL и `chat_title` VARCHAR(255) NULL фиксируют, к какой привязке и чату относится подтверждённая часть team-report); третья пересборка `notifications` в batch-режиме с SQLite `AUTOINCREMENT` (CHECK 0015, индексы и каскады без изменений), чтобы удалённый top id никогда не переиспользовался; и seed-строка состояния с `notify_watermark = COALESCE(MAX(notifications.id), 0)`, чтобы включение Telegram никогда не переигрывало историю. Downgrade удаляет таблицы и колонки и пересобирает `notifications` без AUTOINCREMENT, сохраняя каждую строку и id. Поправлено на месте во время code review фазы 6 (три колонки привязки), до того как любой релиз его запустил. |
+| `0018_tz_coverage` | Схема ТЗ фазы 5.3, только три созданные таблицы: `tz_items` (CHECK `ck_tz_items_status`, unique `uq_tz_items_code`, AUTOINCREMENT, чтобы id никогда не переиспользовался под provenance-строкой), `ticket_tz_links` (PK `(ticket_id, tz_item_id)`, оба FK CASCADE, индекс `ix_ticket_tz_links_tz_item_id`) и `tz_link_imports` (PK `(ticket_import_id, tz_item_id)`, оба FK CASCADE). Без изменений в `tickets` и без batch-режима, поэтому FTS-триггеры не трогаются. Downgrade удаляет три таблицы в обратном порядке. |
+| `0019_daily` | Схема фазы 5.4, только новые таблицы (без пересборки `tickets` или `comments`): `team_settings` (одна строка, CHECK для диапазонов WIP), `team_settings_overrides`, `team_settings_changes` (триггеры append-only `team_settings_changes_no_update` / `_no_delete`), `daily_posts` (unique на пользователя и день) и `daily_post_tickets` (оба FK CASCADE); и третья пересборка `notifications` в batch-режиме, только этой таблицы, чтобы CHECK `ck_notifications_event_or_reminder` также разрешал `daily_reminder`. Downgrade сначала удаляет уведомления `daily_reminder`, затем сужает CHECK обратно. |
+| `0020_calendar` | Схема фазы 7: `users.timezone` (VARCHAR(64) NULL, NULL = team default) и переключатели напоминаний `meeting_remind_24h`, `meeting_remind_15m` и `meeting_15m_quiet_bypass` (BOOLEAN NOT NULL, server default true), все plain `add_column`; новые таблицы `meetings` (AUTOINCREMENT, CHECK для title, kind, recurrence, audience и duration), `meeting_attendees`, `meeting_exceptions`, `meeting_rsvps`, `meeting_occurrence_notes` (unique `doc_path`), `meeting_changes` (AUTOINCREMENT, триггеры append-only `meeting_changes_no_update` / `_no_delete`), `meeting_notify_cursors`, `meeting_notices` (dedupe-ledger уведомлений, unique `(user_id, meeting_id, occurrence_date, kind, variant)`) и `calendar_feeds` (unique `token_sha256`); `outbound_telegram.expires_at` (NULL) и `outbound_telegram.quiet_bypass` (BOOLEAN NOT NULL, server default false), plain `add_column` без пересборки; и ещё одна пересборка `notifications` в batch-режиме, только этой таблицы: CHECK `ck_notifications_event_or_reminder` получает пять meeting-причин, плюс nullable `meeting_id` (FK ON DELETE SET NULL) и `payload_json`, сохраняя `AUTOINCREMENT` и его отметку `sqlite_sequence`. Без изменений в `tickets` или `comments`. Безопасно для деплоя с кодом релиза 0019 (новые таблицы, nullable или defaulted колонки, более широкий CHECK). Downgrade сначала удаляет уведомления с пятью meeting-причинами, затем точно восстанавливает текст CHECK 0019 и удаляет остальное в обратном порядке. |
+| `0021_sub_lead` | Колонка фазы 8 (ADR 0026): `users.can_assign` (BOOLEAN NOT NULL, server default false), plain `add_column`; без изменений в `tickets` или `comments`. Безопасно для деплоя с кодом релиза 0020 благодаря default (этот код никогда не читает колонку). Downgrade удаляет колонку. |
+| `0022_ticket_links` | Ссылки зависимостей фазы 9 (ADR 0027), только create-table: `ticket_links` (PK `(ticket_id, depends_on_id)`, «`ticket_id` needs `depends_on_id`»; оба FK к `tickets` ON DELETE CASCADE, так что удаление тикета удаляет его ссылки в обе стороны; `created_by` FK к `users`, NULL для системного актора; CHECK `ck_ticket_links_not_self`; индекс `ix_ticket_links_depends_on_id`). Без изменений в `tickets` и без batch-режима, поэтому FTS5-триггеры не трогаются. Безопасно для деплоя с кодом релиза 0021, который никогда не читает таблицу. Downgrade удаляет индекс и таблицу. |
+| `0023_db_schema` | Схема фазы 11 ([ADR 0029](../docs/adr/0029-db-schema-view.md)): `doc_pages` пересобрана в batch-режиме (`recreate="always"`), так что `ck_doc_pages_source` читается как `source IN ('repo', 'team', 'generated')`, а `source` расширяется с VARCHAR(8) до VARCHAR(16) (`ck_doc_pages_repo_visibility` сохраняет свой текст, поэтому generated-страница всегда team-visible); `repo`-страница под `generated/` (припаркованная более ранним downgrade) снова становится `generated`; и однострочная `db_schema_state` (CHECK `ck_db_schema_state_one_row`, CHECK `ck_db_schema_state_outcome`), счётчики и время последней проверки job'а обновления, только коды. Безопасно для деплоя с кодом релиза 0022: он никогда не пишет `generated` и никогда не читает `db_schema_state`, а более широкий CHECK и колонка принимают всё, что он пишет; пересборка примерно сотни строк держит write lock на мгновение, пока старый релиз обслуживает. Downgrade сохраняет каждую строку: generated-страница становится архивной `repo`-страницей (код 0022 трактует её как read-only и не показывает в дереве; её версии append-only и не тронуты), CHECK и колонка сужаются обратно, а `db_schema_state` удаляется (следующая проверка пересоздаст её). Без изменений в `tickets` или `comments`. |
+| `0024_pr_digest` | Схема фазы 12 ([ADR 0030](../docs/adr/0030-pr-digest-publications.md)): три новые AUTOINCREMENT-таблицы, `github_pull_requests` (одна строка на org PR, независимо от того, ссылается ли он на тикет, unique `uq_github_pull_requests_repo_number`, CHECK на `state`, `review_state` и `source`, индекс `ix_github_pull_requests_state`, нет колонки body), `telegram_destinations` (`kind` `user_dm`/`team_chat`/`channel`, строка `user_dm` требует `user_id` (FK CASCADE), `chat_id` задаётся только для строки `channel`, partial uniques: один `user_dm` на пользователя, один `channel` на chat id) и `telegram_subscriptions` (destination × topic, unique, FK CASCADE, `topic` без CHECK намеренно, `state_json`), плюс одна batch-пересборка `outbound_telegram` (`recreate="always"`): `ck_outbound_telegram_kind` расширяется до `kind IN ('dm', 'team_report', 'pub')`, а таблица получает `destination_id` (FK `fk_outbound_telegram_destination_id_telegram_destinations`, ON DELETE SET NULL) и `topic` (VARCHAR(32)); каждая строка и id, status CHECK, unique dedupe key, drain-индекс и оба FK к users сохраняются. Без изменений в `tickets`, `comments`, `notifications` или `ticket_git_links`. Безопасно для деплоя с релизом 0023: новые колонки nullable, CHECK шире, код 0023 вставляет и выбирает только именованные колонки и никогда не читает новые таблицы, а пересборка держит write lock на мгновение, пока старый worker продолжает отправку. Откат кода при применённой 0024 позволяет отправителю 0023 слить ожидающий digest в bell digest (безопасно). Downgrade удаляет только строки `pub` и `pending`/`sending` строки с topic (отправленные или failed остаются как обычная `dm`-история), сужает CHECK обратно к точному тексту 0017, удаляет FK и две колонки, затем три таблицы. |
+| `0025_phase_dates` | Даты фаз ([ADR 0031](../docs/adr/0031-phase-dates-on-track.md)): `phases.start_date` и `phases.due_date`, DATE, nullable, через plain `add_column` (без пересборки; у `phases` нет FTS и триггеров, `tickets` и `comments` не трогаются). Существующие строки остаются NULL. Правило «обе или ни одной» и start ≤ due — правило сервиса (`core/phase_track.check_window`), а не CHECK. Безопасно для деплоя с кодом 0024, который никогда не называет эти колонки. Downgrade удаляет обе колонки. |
 
-### Where Alembic tracks state
+### Где Alembic отслеживает состояние
 
-Alembic writes a single row to the `alembic_version` table recording the **currently-applied** revision. On every `alembic upgrade head` it compares that row to the list of migration files and applies only what's missing. Data in other tables is untouched.
+Alembic пишет одну строку в таблицу `alembic_version`, фиксируя **применённую на данный момент** ревизию. При каждом `alembic upgrade head` он сравнивает эту строку со списком файлов миграций и применяет только то, чего не хватает. Данные в других таблицах не трогаются.
 
-### Where migrations run (since Phase 4)
+### Где запускаются миграции (начиная с фазы 4)
 
-Migrations run in the **one-shot `migrate` service**, not in the api ([ADR 0016](../docs/adr/0016-worker-container-and-migrate-one-shot.md), superseding ADR 0006). In [`deploy/compose.yml`](../deploy/compose.yml):
+Миграции запускаются в **one-shot сервисе `migrate`**, а не в api ([ADR 0016](../docs/adr/0016-worker-container-and-migrate-one-shot.md), заменяет ADR 0006). В [`deploy/compose.yml`](../deploy/compose.yml):
 
-1. `migrate` (same image as the api, `restart: "no"`) runs `alembic upgrade head` and exits.
-2. `api` (uvicorn, `--workers 1`) and `worker` (`python -m src.worker`) start only after `migrate` exited 0 (`depends_on: migrate: condition: service_completed_successfully`). A failed migration keeps both from starting.
+1. `migrate` (тот же образ, что и api, `restart: "no"`) запускает `alembic upgrade head` и завершается.
+2. `api` (uvicorn, `--workers 1`) и `worker` (`python -m src.worker`) стартуют только после того, как `migrate` завершился с кодом 0 (`depends_on: migrate: condition: service_completed_successfully`). Упавшая миграция не даёт им запуститься.
 
-The production api command is exec-form uvicorn and never runs Alembic. The `CMD` at the end of [`api/Dockerfile`](../api/Dockerfile) still chains `alembic upgrade head && uvicorn …` for running the image on its own, but both compose files override it. The dev compose (`docker-compose.dev.yml`) has the same `migrate` + `worker` pair. Locally without Docker, run `.venv/bin/alembic upgrade head` from `api/` yourself.
+Продакшен-команда api — это uvicorn в exec-форме, и она никогда не запускает Alembic. `CMD` в конце [`api/Dockerfile`](../api/Dockerfile) по-прежнему цепляет `alembic upgrade head && uvicorn …` для самостоятельного запуска образа, но оба compose-файла переопределяют это. Dev compose (`docker-compose.dev.yml`) имеет ту же пару `migrate` + `worker`. Локально без Docker запустите `.venv/bin/alembic upgrade head` из `api/` самостоятельно.
 
-**A normal deploy still ships migrations for you** (`deploy/scripts/deploy.sh`): `remote-install.sh` snapshots the DB, then runs the release's `migrate` service as its own step (`compose run --rm --no-deps migrate`) **while the previous release keeps serving**. If it fails, the deploy stops with the last 60 lines of its output and nothing is replaced. Only after it exits 0 does `compose up` replace the api, worker and ui (Compose stops the old containers first, so that swap is a few seconds without the api; `up`'s own `migrate` re-runs as a no-op and must exit 0 from the new image).
+**Обычный деплой всё равно доставляет миграции за вас** (`deploy/scripts/deploy.sh`): `remote-install.sh` делает снапшот БД, затем запускает `migrate` релиза как отдельный шаг (`compose run --rm --no-deps migrate`) **пока предыдущий релиз продолжает обслуживать**. Если он падает, деплой останавливается с последними 60 строками его вывода, и ничего не заменяется. Только после кода 0 `compose up` заменяет api, worker и ui (Compose сначала останавливает старые контейнеры, так что эта замена занимает несколько секунд без api; собственный `migrate` от `up` перезапускается как no-op и должен завершиться с кодом 0 из нового образа).
 
-**What that means for every migration:**
+**Что это значит для каждой миграции:**
 
-- **It must work with the previous release's code.** The old api and worker keep reading and writing during the migration and until the swap. Add before you use (a new nullable column or one with a server default, a new table, a new index), and drop or rename only in a later release, once no running code reads the old shape. A new `NOT NULL` column without a default would break the old code's inserts in that window.
-- **Keep it short.** It takes the SQLite write lock (`BEGIN IMMEDIATE`, one transaction per revision), so the old release's writes wait on it (`busy_timeout` 5 s) and may fail while a long revision runs.
-- **A release with several revisions can stop halfway.** Each revision commits on its own; a failure leaves the DB at the last one that succeeded, with the previous release still running on it. Fix forward, or restore the pre-deploy snapshot (`deploy/README.md`, "Rollback and removal").
+- **Она должна работать с кодом предыдущего релиза.** Старый api и worker продолжают читать и писать во время миграции и до замены. Добавляйте до использования (новая nullable колонка или колонка с server default, новая таблица, новый индекс), а удаляйте или переименовывайте только в следующем релизе, когда ни один работающий код не читает старую форму. Новая колонка `NOT NULL` без default сломала бы вставки старого кода в это окно.
+- **Держите её короткой.** Она захватывает SQLite write lock (`BEGIN IMMEDIATE`, одна транзакция на ревизию), поэтому записи старого релиза ждут её (`busy_timeout` 5 с) и могут падать, пока выполняется долгая ревизия.
+- **Релиз с несколькими ревизиями может остановиться на полпути.** Каждая ревизия коммитится сама по себе; сбой оставляет БД на последней успешной ревизии, при этом предыдущий релиз всё ещё работает на ней. Исправляйте дальше или восстановите преддеплойный снапшот (`deploy/README.md`, «Rollback and removal»).
 
 ---
 
-## 2. Adding a migration
+## 2. Добавление миграции
 
-The schema is defined by the SQLAlchemy models under [`api/src/models/`](../api/src/models/). When you change a model, you must write a migration or the DB will drift.
+Схема определяется моделями SQLAlchemy в [`api/src/models/`](../api/src/models/). Когда вы меняете модель, нужно написать миграцию, иначе БД уйдёт в drift.
 
-### Option A: autogenerate (recommended for trivial changes)
+### Вариант A: autogenerate (рекомендуется для простых изменений)
 
-1. Edit the model. Example: add `tickets.estimate_hours: int` in [`api/src/models/ticket.py`](../api/src/models/ticket.py).
+1. Отредактируйте модель. Пример: добавьте `tickets.estimate_hours: int` в [`api/src/models/ticket.py`](../api/src/models/ticket.py).
 
-2. Let the running container generate a skeleton migration from the diff:
+2. Пусть запущенный контейнер сгенерирует скелет миграции из diff:
    ```bash
    docker exec -it skutickr-api alembic revision --autogenerate -m "add tickets.estimate_hours"
    ```
-   A new file appears at `api/alembic/versions/0004_add_tickets_estimate_hours.py` on the host (the container volume-mounts `alembic/` in dev; in prod you'd generate this locally or on a dev server and commit it).
+   Новый файл появится в `api/alembic/versions/0004_add_tickets_estimate_hours.py` на хосте (контейнер volume-mounts `alembic/` в dev; в prod вы бы сгенерировали это локально или на dev-сервере и закоммитили).
 
-3. **Read the generated file.** Autogen is not always right — it can miss:
-   - Index renames (treats them as drop+create).
-   - Column renames (treats them as drop+create → data loss).
-   - Check constraints.
+3. **Прочитайте сгенерированный файл.** Autogen не всегда прав — он может пропустить:
+   - Переименования индексов (трактует как drop+create).
+   - Переименования колонок (трактует как drop+create → потеря данных).
+   - CHECK-ограничения.
    - Server-side defaults.
 
-4. Apply locally:
+4. Примените локально:
    ```bash
-   docker compose -f docker-compose.dev.yml up -d migrate   # or, without Docker: cd api && .venv/bin/alembic upgrade head
+   docker compose -f docker-compose.dev.yml up -d migrate   # или без Docker: cd api && .venv/bin/alembic upgrade head
    ```
 
-### Option B: handwritten (required for data-touching migrations)
+### Вариант B: ручная миграция (обязательно для миграций, затрагивающих данные)
 
-When you need to preserve data — renames, backfills, M2M extractions — don't trust autogen. Write the migration yourself. Migration [`0003_username_multi_assignee`](../api/alembic/versions/0003_username_multi_assignee.py) is the canonical example:
+Когда нужно сохранить данные — переименования, backfill, выделение M2M — не доверяйте autogen. Напишите миграцию вручную. Миграция [`0003_username_multi_assignee`](../api/alembic/versions/0003_username_multi_assignee.py) — канонический пример:
 
 ```python
 def upgrade() -> None:
-    # 1. Rename column (SQLite needs batch_alter_table)
+    # 1. Переименовать колонку (SQLite нужен batch_alter_table)
     op.drop_index("ix_users_email", table_name="users")
     with op.batch_alter_table("users") as b:
         b.alter_column("email", new_column_name="username")
     op.create_index("ix_users_username", "users", ["username"], unique=True)
 
-    # 2. Create new M2M table
+    # 2. Создать новую M2M-таблицу
     op.create_table("ticket_assignees", ...)
 
-    # 3. Backfill before dropping the old column
+    # 3. Backfill перед удалением старой колонки
     op.execute(
         "INSERT INTO ticket_assignees (ticket_id, user_id, created_at) "
         "SELECT id, assignee_id, created_at FROM tickets WHERE assignee_id IS NOT NULL"
     )
 
-    # 4. Drop the old column
-    with op.batch_alter_table("tickets") as b:   # DON'T: this is the line that broke search
+    # 4. Удалить старую колонку
+    with op.batch_alter_table("tickets") as b:   # НЕ ДЕЛАЙТЕ: это строка сломала поиск
         b.drop_column("assignee_id")
 ```
 
-> **Never use `batch_alter_table` on `tickets` or `comments`.** Batch mode rebuilds the table, and the rebuild drops the FTS5 sync triggers. Step 4 above is exactly what silently broke ticket search in 0003; 0006 had to recreate the triggers and reindex. For these two tables, use plain `op.add_column(...)` / `op.drop_column(...)` / `op.create_index(...)` (SQLite runs them in place). Anything else (rename, type or constraint change) needs a hand-written migration that recreates the triggers afterwards, as in 0006. `alembic/env.py` enforces this for autogenerate (`src/core/migration_guard.py`), and `src/tests/test_migration_guard.py` fails on any new revision that batches either table.
+> **Никогда не используйте `batch_alter_table` на `tickets` или `comments`.** Batch-режим пересобирает таблицу, а пересборка удаляет FTS5 sync-триггеры. Шаг 4 выше — именно то, что бесшумно сломало поиск по тикетам в 0003; 0006 пришлось пересоздавать триггеры и переиндексировать. Для этих двух таблиц используйте обычные `op.add_column(...)` / `op.drop_column(...)` / `op.create_index(...)` (SQLite выполняет их на месте). Всё остальное (переименование, изменение типа или ограничения) требует ручной миграции, которая пересоздаёт триггеры после, как в 0006. `alembic/env.py` принуждает это для autogenerate (`src/core/migration_guard.py`), а `src/tests/test_migration_guard.py` падает на любой новой ревизии, которая batch-ит любую из этих таблиц.
 
-> **Batch mode has been used only on `notifications` (0012, again in 0015, 0017, 0019 and 0020), once on `doc_pages` (0023) and once on `outbound_telegram` (0024).** 0012 rebuilt `notifications` with `batch_alter_table(recreate="always")` to make `event_id` nullable and add `link` and a CHECK, which SQLite cannot do in place; 0015 rebuilt it again to add `subject_user_id` and widen that CHECK, and 0017 rebuilt it once more to switch on SQLite `AUTOINCREMENT` (`table_kwargs={"sqlite_autoincrement": True}`, the CHECK text unchanged), all under the same three checks. That was safe because `notifications` has no FTS table, no triggers of its own, and no other table references it. Reflection kept the rows, the three `ix_notifications_*` indexes and both `ON DELETE CASCADE` foreign keys, and `test_migrations.py` asserts that the FTS and append-only triggers on the other tables survive. Before batching any other table, check the same three things; `tickets` and `comments` stay forbidden.
+> **Batch-режим использовался только на `notifications` (0012, снова в 0015, 0017, 0019 и 0020), один раз на `doc_pages` (0023) и один раз на `outbound_telegram` (0024).** 0012 пересобрал `notifications` с `batch_alter_table(recreate="always")`, чтобы сделать `event_id` nullable и добавить `link` и CHECK, что SQLite не может сделать на месте; 0015 пересобрал её снова, чтобы добавить `subject_user_id` и расширить этот CHECK, а 0017 пересобрал ещё раз, чтобы включить SQLite `AUTOINCREMENT` (`table_kwargs={"sqlite_autoincrement": True}`, текст CHECK не менялся), всё под теми же тремя CHECK. Это было безопасно, потому что у `notifications` нет FTS-таблицы, нет собственных триггеров, и никакая другая таблица на неё не ссылается. Reflection сохранил строки, три индекса `ix_notifications_*` и оба FK `ON DELETE CASCADE`, а `test_migrations.py` проверяет, что FTS и append-only триггеры на других таблицах выживают. Перед batch-ем любой другой таблицы проверьте те же три вещи; `tickets` и `comments` остаются запрещены.
 >
-> **`doc_pages` (0023, [ADR 0029](../docs/adr/0029-db-schema-view.md)) passed the three checks differently.** It has no FTS table and no trigger of its own (the append-only triggers live on `doc_page_versions`, the FTS5 triggers on `doc_sections`, and neither is rebuilt). Other tables *do* reference it (`doc_page_versions`, `doc_sections` and `doc_comments` point at `doc_pages.id`), which is why it needed an ADR: the rebuild is safe only because migrations run with foreign keys off (`alembic/env.py`), so dropping the old table neither fails nor cascades, and the children's `REFERENCES doc_pages (id)` clauses name the table, not the copy, so they point at the rebuilt table once it is renamed. `test_migrations.py` proves it both ways: every docs row and id, the child FK clauses, the triggers, both docs FTS indexes and an empty `PRAGMA foreign_key_check`. A later rebuild of any referenced table needs the same proof and its own ADR.
+> **`doc_pages` (0023, [ADR 0029](../docs/adr/0029-db-schema-view.md)) прошла три проверки иначе.** У неё нет FTS-таблицы и нет собственных триггеров (append-only триггеры живут на `doc_page_versions`, FTS5-триггеры на `doc_sections`, и ни один не пересобирается). Другие таблицы *действительно* ссылаются на неё (`doc_page_versions`, `doc_sections` и `doc_comments` указывают на `doc_pages.id`), поэтому ей понадобилась ADR: пересборка безопасна только потому, что миграции выполняются с foreign keys off (`alembic/env.py`), поэтому удаление старой таблицы ни падает, ни каскадирует, а дочерние `REFERENCES doc_pages (id)` клаузулы называют таблицу, а не копию, так что после переименования они указывают на пересобранную таблицу. `test_migrations.py` доказывает это в обе стороны: каждая docs-строка и id, дочерние FK-клаузулы, триггеры, оба docs FTS-индекса и пустой `PRAGMA foreign_key_check`. Поздняя пересборка любой ссылающейся таблицы требует того же доказательства и собственной ADR.
 >
-> **`outbound_telegram` (0024, [ADR 0030](../docs/adr/0030-pr-digest-publications.md)) passed the three checks as `notifications` did.** It has no FTS table and no trigger, and no table references it (`notification_id` is a plain integer with no FK; the new `destination_id` points *from* it to `telegram_destinations`, which does not matter for the rebuild). SQLite cannot alter its kind CHECK in place, so one batch (`recreate="always"`) widens the CHECK and adds the two columns together. It is not AUTOINCREMENT (0017 made it without), so there is no sequence mark to keep. `test_migrations.py` proves both ways that every row, id and value, the status CHECK, the unique dedupe key, the drain index, both users FKs and an empty `PRAGMA foreign_key_check` survive, that rows written with the 0023 release's columns still insert and read back, and that `tickets`, `comments`, `notifications` and `ticket_git_links` keep their DDL.
+> **`outbound_telegram` (0024, [ADR 0030](../docs/adr/0030-pr-digest-publications.md)) прошла три проверки так же, как `notifications`.** У неё нет FTS-таблицы и нет триггеров, и никакая таблица на неё не ссылается (`notification_id` — обычный integer без FK; новый `destination_id` указывает *из* неё на `telegram_destinations`, что не важно для пересборки). SQLite не может изменить её kind CHECK на месте, поэтому один batch (`recreate="always"`) расширяет CHECK и добавляет две колонки вместе. Она не AUTOINCREMENT (0017 сделал без него), поэтому нет sequence mark, которую нужно сохранять. `test_migrations.py` доказывает в обе стороны, что каждая строка, id и значение, status CHECK, unique dedupe key, drain-индекс, оба FK к users и пустой `PRAGMA foreign_key_check` сохраняются, что строки, записанные колонками релиза 0023, всё ещё вставляются и читаются обратно, и что `tickets`, `comments`, `notifications` и `ticket_git_links` сохраняют свой DDL.
 
-**Rules for data migrations:**
-- **Backfill before dropping**. The INSERT above must run before `drop_column`; otherwise the source column is already gone.
-- **Always write a `downgrade()`** — even if imperfect. It's your escape hatch.
-- **SQLite needs `batch_alter_table`** for changes it cannot make in place (type changes, constraints, some renames). Alembic rebuilds the whole table under the hood. **Never on `tickets` or `comments`** (see the warning above). `ADD COLUMN` and `DROP COLUMN` work in place without batch mode.
-- **Test on a copy** of production data:
+**Правила для миграций данных:**
+- **Backfill перед удалением.** INSERT выше должен выполниться до `drop_column`; иначе исходная колонка уже исчезнет.
+- **Всегда пишите `downgrade()`** — даже если несовершенный. Это ваш запасной выход.
+- **SQLite нужен `batch_alter_table`** для изменений, которые он не может сделать на месте (изменение типа, ограничения, некоторые переименования). Alembic под капотом пересобирает всю таблицу. **Никогда на `tickets` или `comments`** (см. предупреждение выше). `ADD COLUMN` и `DROP COLUMN` работают на месте без batch-режима.
+- **Тестируйте на копии** продакшен-данных:
   ```bash
   docker exec skutickr-api cp /data/skutickr.db /data/test.db
   DATABASE_URL=sqlite+aiosqlite:////data/test.db docker exec skutickr-api alembic upgrade head
   ```
 
-### Naming
+### Именование
 
-`NNNN_short_description.py` where `NNNN` is the next 4-digit id (next: `0023`; ADR 0008). The `revision` string inside the file should match (`revision: str = "0004"`), and `down_revision` points at the previous one (`down_revision = "0003"`).
+`NNNN_short_description.py`, где `NNNN` — следующий 4-значный id (следующий: `0023`; ADR 0008). Строка `revision` внутри файла должна совпадать (`revision: str = "0004"`), а `down_revision` указывает на предыдущую (`down_revision = "0003"`).
 
-### Rollback
+### Откат
 
 ```bash
-docker exec -it skutickr-api alembic downgrade -1          # undo last migration
-docker exec -it skutickr-api alembic downgrade 0002        # jump to specific revision
-docker exec -it skutickr-api alembic current               # show applied revision
-docker exec -it skutickr-api alembic history --verbose     # show everything
+docker exec -it skutickr-api alembic downgrade -1          # отменить последнюю миграцию
+docker exec -it skutickr-api alembic downgrade 0002        # перейти к конкретной ревизии
+docker exec -it skutickr-api alembic current               # показать применённую ревизию
+docker exec -it skutickr-api alembic history --verbose     # показать всё
 ```
 
-If a migration fails halfway, Alembic leaves `alembic_version` pointing at the previous revision (everything wrapped in a transaction). You can edit the migration and re-run `alembic upgrade head`.
+Если миграция падает на полпути, Alembic оставляет `alembic_version`, указывающую на предыдущую ревизию (всё обёрнуто в транзакцию). Вы можете отредактировать миграцию и перезапустить `alembic upgrade head`.
 
 ---
 
-## 3. Keeping data across updates (the answer to "can I deploy new code and keep my tickets?")
+## 3. Сохранение данных при обновлениях (ответ на вопрос «могу ли я задеплоить новый код и сохранить свои тикеты?»)
 
-**Yes.** The entire update flow is:
+**Да.** Весь flow обновления:
 
 ```bash
-# 1. Pull new code
+# 1. Pull нового кода
 cd Skuware-WMS && git pull
 
-# 2. Rebuild + restart (alembic upgrade head runs automatically on boot)
+# 2. Rebuild + restart (alembic upgrade head запускается автоматически при старте)
 cd SkuTickr
 docker compose up -d --build
 ```
 
-Because your `skutickr-data` named volume is not touched by `up -d --build`, the SQLite DB and attachments persist. Alembic sees the new revisions in the image and applies only the unapplied ones to your live DB.
+Потому что ваш именованный volume `skutickr-data` не трогается `up -d --build`, SQLite БД и вложения сохраняются. Alembic видит новые ревизии в образе и применяет к живой БД только неприменённые.
 
-The only way you'd lose data with a normal deploy is:
-- You manually `docker volume rm skutickr-data`.
-- You `docker compose down -v` (the `-v` flag nukes volumes).
+Единственный способ потерять данные при обычном деплое:
+- Вы вручную выполните `docker volume rm skutickr-data`.
+- Вы выполните `docker compose down -v` (флаг `-v` уничтожает volumes).
 
-**Neither happens in the deploy recipe.**
+**Ни то, ни другое не происходит в рецепте деплоя.**
 
 ---
 
-## 4. Backup + restore
+## 4. Бэкап + восстановление
 
-### Backup (on the server)
+### Бэкап (на сервере)
 
-SkuTickr state is entirely in two Docker volumes:
+Всё состояние SkuTickr находится в двух Docker volumes:
 
-| Volume | Contents |
+| Volume | Содержимое |
 |---|---|
-| `skutickr-data` | `skutickr.db` (SQLite) — users, tickets, comments, notifications, everything |
-| `skutickr-attachments` | Uploaded files (UUID-named, served via `/api/v1/attachments/{id}`) |
+| `skutickr-data` | `skutickr.db` (SQLite) — пользователи, тикеты, комментарии, уведомления, всё |
+| `skutickr-attachments` | Загруженные файлы (имена по UUID, раздаются через `/api/v1/attachments/{id}`) |
 
-**Ad-hoc before update:**
+**Ad-hoc перед обновлением:**
 
 ```bash
 docker cp skutickr-api:/data/skutickr.db ~/backups/skutickr-$(date +%F).db
 docker cp skutickr-api:/data/attachments ~/backups/attachments-$(date +%F)
 ```
 
-**Daily cron** (on the host, not inside a container):
+**Ежедневный cron** (на хосте, не внутри контейнера):
 
 ```cron
-# db — use sqlite's online-backup so no lock conflicts with the running api
+# db — используем онлайн-бэкап sqlite, чтобы не было lock-конфликтов с работающим api
 0 2 * * * docker exec skutickr-api sqlite3 /data/skutickr.db ".backup /data/backup-$(date +\%F).db"
 
-# attachments — just rsync the host-side volume mount
+# attachments — просто rsync хостового mount-а volume
 5 2 * * * rsync -a /var/lib/docker/volumes/skutickr-attachments/_data/ /backups/skutickr-attachments/
 ```
 
-**Keep N days** (simple housekeeping):
+**Хранить N дней** (простая уборка):
 
 ```bash
 find /backups -name 'backup-*.db' -mtime +30 -delete
 ```
 
-### Restore
+### Восстановление
 
 ```bash
-# Stop the API so nothing writes
+# Остановить API, чтобы ничего не писало
 docker compose stop api
 
-# Replace the DB file inside the volume
+# Заменить файл БД внутри volume
 docker cp ~/backups/skutickr-2026-04-20.db skutickr-api:/data/skutickr.db
 
-# Start — alembic confirms the schema is at head, then serves
+# Запуск — alembic подтверждает, что схема на head, затем обслуживает
 docker compose up -d api
 ```
 
-For attachments: `docker cp -r ~/backups/attachments-2026-04-20/. skutickr-api:/data/attachments/`.
+Для вложений: `docker cp -r ~/backups/attachments-2026-04-20/. skutickr-api:/data/attachments/`.
 
 ---
 
-## 5. Routine maintenance
+## 5. Регулярное обслуживание
 
-### Create a new user on the server
+### Создать нового пользователя на сервере
 
 ```bash
 docker exec -it skutickr-api python -m src.cli create-user \
   --username andrey --name "Andrey" --password 'real-password-here'
 ```
 
-### Reset someone's password
+### Сбросить пароль пользователя
 
 ```bash
 docker exec -it skutickr-api python -m src.cli reset-password \
   --username andrey --password 'new-password'
 ```
 
-### Seed demo data (dev only — never in prod)
+### Seed демо-данных (только dev — никогда в проде)
 
 ```bash
 docker exec -it skutickr-api python -m src.cli seed
 ```
 
-Creates `admin` / `claude` / `qa` users and a handful of demo tickets. **Idempotent** — skips users that already exist and won't re-seed tickets if there are any.
+Создаёт пользователей `admin` / `claude` / `qa` и несколько демо-тикетов. **Идемпотентно** — пропускает уже существующих пользователей и не будет заново сидеть тикеты, если они уже есть.
 
-### Prune old notifications
+### Очистить старые уведомления
 
-The `notifications` table grows forever. If it gets fat (>100k rows) you can wipe old read rows:
+Таблица `notifications` растёт бесконечно. Если она раздулась (>100k строк), можно удалить старые прочитанные строки:
 
 ```bash
 docker exec -it skutickr-api sqlite3 /data/skutickr.db \
   "DELETE FROM notifications WHERE read_at IS NOT NULL AND read_at < datetime('now', '-90 days');"
 ```
 
-Or do this on a cron. Not urgent until you've been running for months.
+Или делайте это по cron. Не срочно, пока вы не работаете месяцами.
 
-### Rebuild FTS5 search index
+### Пересобрать FTS5 поисковый индекс
 
-If search starts returning stale results (shouldn't happen — triggers keep FTS in sync, but just in case):
+Если поиск начинает возвращать устаревшие результаты (не должно случаться — триггеры держат FTS в синхронизации, но на всякий случай):
 
 ```bash
 docker exec -it skutickr-api sqlite3 /data/skutickr.db <<'SQL'
@@ -273,7 +273,7 @@ INSERT INTO comments_fts(comments_fts) VALUES('rebuild');
 SQL
 ```
 
-### Check disk usage
+### Проверить использование диска
 
 ```bash
 docker exec skutickr-api du -sh /data /data/attachments /data/skutickr.db
@@ -281,46 +281,46 @@ docker exec skutickr-api du -sh /data /data/attachments /data/skutickr.db
 
 ---
 
-## 6. Troubleshooting
+## 6. Решение проблем
 
 ### "alembic.util.exc.CommandError: Target database is not up to date"
 
-Something applied a migration outside of Alembic (rare). Force re-sync:
+Что-то применило миграцию в обход Alembic (редко). Принудительная ресинхронизация:
 ```bash
 docker exec -it skutickr-api alembic stamp head
 ```
-This updates `alembic_version` to the current code's head without running migrations. Only use when you know the schema already matches head.
+Это обновляет `alembic_version` до head текущего кода без запуска миграций. Используйте только когда знаете, что схема уже соответствует head.
 
-### API won't start, logs show "no such column: users.username"
+### API не стартует, в логах "no such column: users.username"
 
-Your DB is on migration 0002 but the code expects 0003. Run:
+Ваша БД на миграции 0002, но код ожидает 0003. Запустите:
 ```bash
 docker exec -it skutickr-api alembic upgrade head
 ```
-If that fails, the schema drifted. Restore from backup and try again.
+Если не помогло, схема ушла в drift. Восстановитесь из бэкапа и попробуйте снова.
 
-### Login failing with "Invalid username or password"
+### Вход не удаётся с ошибкой "Invalid username or password"
 
-1. User might have been deactivated: `SELECT username, is_active FROM users;`
-2. Password was changed via Settings: reset via CLI (see above).
-3. Rate limit: default is 5/min per IP — if you've been brute-forcing, wait 60s.
+1. Пользователь мог быть деактивирован: `SELECT username, is_active FROM users;`
+2. Пароль был изменён через Settings: сбросьте через CLI (см. выше).
+3. Rate limit: по умолчанию 5/мин на IP — если вы брутили, подождите 60 с.
 
-### "Cookie rejected" / login succeeds but every page reload logs you out
+### "Cookie rejected" / вход успешен, но каждая перезагрузка страницы выбрасывает
 
-- `COOKIE_SECURE=true` but you're accessing over HTTP (the cookie gets dropped). Use HTTPS or set `COOKIE_SECURE=false` for local testing.
-- Wrong `CORS_ORIGINS` — must match the domain exactly, including scheme, no trailing slash.
-- Clock skew — if the server clock is off by >5 minutes, JWT timestamps fail verification.
+- `COOKIE_SECURE=true`, но вы обращаетесь по HTTP (cookie отбрасывается). Используйте HTTPS или задайте `COOKIE_SECURE=false` для локального тестирования.
+- Неправильный `CORS_ORIGINS` — должен точно совпадать с доменом, включая схему, без trailing slash.
+- Clock skew — если часы сервера отстают/спешат больше чем на 5 минут, JWT timestamp не проходят проверку.
 
-### Attachments returning 410 ("Underlying file missing")
+### Вложения возвращают 410 ("Underlying file missing")
 
-The DB row exists but the file was deleted from disk. Either:
-- Restore the file to `/data/attachments/` by its UUID (match `attachments.stored_path` in the DB).
-- Delete the dangling DB row: `DELETE FROM attachments WHERE id = N;`
+Строка в БД существует, но файл удалён с диска. Либо:
+- Восстановите файл в `/data/attachments/` по его UUID (сопоставьте `attachments.stored_path` в БД).
+- Удалите висячую строку в БД: `DELETE FROM attachments WHERE id = N;`
 
 ---
 
-## See also
+## См. также
 
-- [DEPLOYMENT.md](./DEPLOYMENT.md) — initial deploy + update-with-migrations recipe for aaPanel.
-- [CHANGELOG.md](../CHANGELOG.md) — per-version feature log.
-- [CLAUDE.md](../CLAUDE.md) — architecture overview for the agent.
+- [DEPLOYMENT.md](./DEPLOYMENT.md) — первичный деплой + рецепт обновления с миграциями для aaPanel.
+- [CHANGELOG.md](../CHANGELOG.md) — лог фич по версиям.
+- [CLAUDE.md](../CLAUDE.md) — обзор архитектуры для агента.

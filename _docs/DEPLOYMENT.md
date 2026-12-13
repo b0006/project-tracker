@@ -1,95 +1,95 @@
-# SkuTickr — Deployment Guide (aaPanel)
+# SkuTickr — Руководство по деплою (aaPanel)
 
-**Prereqs:** server with Docker + Docker Compose + aaPanel installed, a domain pointed at the server.
+**Предварительные требования:** сервер с установленными Docker + Docker Compose + aaPanel, домен, указывающий на сервер.
 
-This doc covers:
+Этот документ описывает:
 
-1. **Initial deploy** — ship SkuTickr to a fresh server.
-2. **Update existing deployment** — push new code, migrations run automatically, data preserved.
-3. **Rollback**.
-4. **Common deploy gotchas**.
+1. **Первичный деплой** — развёртывание SkuTickr на чистом сервере.
+2. **Обновление существующего деплоя** — отправка нового кода, миграции запускаются автоматически, данные сохраняются.
+3. **Откат**.
+4. **Типичные подводные камни деплоя**.
 
 ---
 
-## Architecture on the server (read this first)
+## Архитектура на сервере (прочтите сначала)
 
-SkuTickr lives in **two separate places** on the server. They are not the same directory.
+SkuTickr живёт в **двух отдельных местах** на сервере. Это не одна и та же директория.
 
 ```
-1. Code + Docker                       2. aaPanel website
+1. Код + Docker                        2. Сайт в aaPanel
    ─────────────                          ─────────────
    ~/apps/SkuTickr/                       /www/wwwroot/skutickr.yourdomain.com/
-     api/                                   (empty — aaPanel created it but
-     ui/                                     we don't serve files from here)
+     api/                                   (пусто — aaPanel создал его, но
+     ui/                                     файлы отсюда не раздаются)
      docker-compose.yml
-     .env                               aaPanel's job:
-                                          - own the nginx vhost config
-   Docker runs containers here:           - own the SSL cert
+     .env                               Задачи aaPanel:
+                                          - владеть nginx vhost-конфигом
+   Docker запускает контейнеры здесь:    - владеть SSL-сертификатом
      skutickr-api → 127.0.0.1:8100        - reverse-proxy / → 127.0.0.1:5173
      skutickr-ui  → 127.0.0.1:5173                     /api/ → 127.0.0.1:8100
 ```
 
-**Why this split?** aaPanel's "website" model is designed for serving files from a document root (classic PHP). SkuTickr is a Dockerized app that runs its own servers on localhost ports. The nginx vhost aaPanel creates for you is just a reverse proxy in front of those Docker containers — the website's document root stays empty.
+**Почему такое разделение?** Модель «сайта» в aaPanel рассчитана на раздачу файлов из document root (классический PHP). SkuTickr — Dockerized-приложение, которое запускает свои серверы на локальных портах. nginx vhost, который aaPanel создаёт для вас, — это просто reverse proxy перед этими Docker-контейнерами, а document root сайта остаётся пустым.
 
-**Practical implication:** you will **extract the deploy archive to a directory you control** (e.g. `~/apps/SkuTickr` or `~/Skuware-WMS/SkuTickr` if you `git clone`). You will **not** unpack it into `/www/wwwroot/skutickr.yourdomain.com/`. The two locations are independent.
+**Практический вывод:** архив деплоя нужно распаковывать в директорию, которой вы управляете (например, `~/apps/SkuTickr` или `~/Skuware-WMS/SkuTickr` при `git clone`). **Не** распаковывайте его в `/www/wwwroot/skutickr.yourdomain.com/`. Эти две локации независимы.
 
-### Where things actually live on the server
+### Где что на самом деле живёт на сервере
 
-| Path | Contents | Who owns it |
+| Путь | Содержимое | Кто владеет |
 |---|---|---|
-| `~/apps/SkuTickr/` | Your source code, `.env`, `docker-compose.yml` | You / manual |
-| `/www/wwwroot/skutickr.yourdomain.com/` | Empty — aaPanel created it but nothing serves from here | aaPanel created |
-| `/www/server/panel/vhost/nginx/skutickr.yourdomain.com.conf` | nginx vhost — the reverse proxy rules live here | aaPanel manages |
-| Docker volume `skutickr-data` | SQLite DB (`skutickr.db`) | Docker |
-| Docker volume `skutickr-attachments` | Uploaded attachment files (UUID-named) | Docker |
+| `~/apps/SkuTickr/` | Исходный код, `.env`, `docker-compose.yml` | Вы / вручную |
+| `/www/wwwroot/skutickr.yourdomain.com/` | Пусто — aaPanel создал, но отсюда ничего не раздаётся | aaPanel создал |
+| `/www/server/panel/vhost/nginx/skutickr.yourdomain.com.conf` | nginx vhost — здесь правила reverse proxy | aaPanel управляет |
+| Docker volume `skutickr-data` | SQLite БД (`skutickr.db`) | Docker |
+| Docker volume `skutickr-attachments` | Загруженные вложения (имена по UUID) | Docker |
 
 ---
 
-## At a glance — the 10-minute path
+## В двух словах — путь за 10 минут
 
 ```
-──────────────── on your Mac ────────────────
+──────────────── на вашем Mac ────────────────
 scp ~/Desktop/skutickr-deploy-*.tar.gz your-server:/tmp/
 
-──────────────── on the server (shell) ──────
+──────────────── на сервере (shell) ──────
 mkdir -p ~/apps && cd ~/apps
 tar -xzf /tmp/skutickr-deploy-*.tar.gz
 cd SkuTickr
-nano docker-compose.yml         # prefix ports with 127.0.0.1:
+nano docker-compose.yml         # привяжите порты к 127.0.0.1:
 cp .env.example .env
-openssl rand -hex 32            # paste into JWT_SECRET
-nano .env                       # set CORS_ORIGINS, COOKIE_SECURE=true,
+openssl rand -hex 32            # вставьте в JWT_SECRET
+nano .env                       # задайте CORS_ORIGINS, COOKIE_SECURE=true,
                                 #     VITE_API_BASE_URL=https://skutickr.yourdomain.com
 docker compose up -d --build
 
-──────────────── in aaPanel (browser) ───────
+──────────────── в aaPanel (браузер) ───────
 Website → Add site (domain: skutickr.yourdomain.com, Pure static, no DB)
 Site → SSL → Let's Encrypt → Apply → Force HTTPS on
 Site → Config → paste reverse proxy (Step 7)  → Save
 
-──────────────── on the server (shell) ──────
+──────────────── на сервере (shell) ──────
 docker exec -it skutickr-api python -m src.cli create-user \
   --username andrey --name "Andrey" --password '...'
 
-──────────────── in your browser ────────────
+──────────────── в браузере ────────────
 https://skutickr.yourdomain.com → log in → done
 ```
 
-The detailed version of every step is below.
+Подробная версия каждого шага ниже.
 
 ---
 
-## 1. Initial deploy
+## 1. Первичный деплой
 
-### Step 0 — DNS
+### Шаг 0 — DNS
 
-Point `skutickr.yourdomain.com` → your server's public IP (A record). Let propagation finish (`dig skutickr.yourdomain.com` should return the right IP before issuing SSL).
+Направьте `skutickr.yourdomain.com` → публичный IP вашего сервера (A-запись). Дождитесь окончания распространения (`dig skutickr.yourdomain.com` должен вернуть правильный IP до выпуска SSL).
 
-### Step 1 — Get the code on the server
+### Шаг 1 — Получить код на сервер
 
-Two options; pick one.
+Два варианта; выберите один.
 
-**Option A — git clone** (easiest for ongoing updates):
+**Вариант A — git clone** (проще всего для постоянных обновлений):
 
 ```bash
 ssh your-server
@@ -98,86 +98,86 @@ git clone https://github.com/SkuwareWMS/Skuware-WMS.git
 cd Skuware-WMS/SkuTickr
 ```
 
-**Option B — upload the archive** (`skutickr-deploy-YYYYMMDD-HHMM.tar.gz` from your Desktop):
+**Вариант B — загрузить архив** (`skutickr-deploy-YYYYMMDD-HHMM.tar.gz` с вашего рабочего стола):
 
 ```bash
-# From your Mac:
+# С вашего Mac:
 scp ~/Desktop/skutickr-deploy-*.tar.gz your-server:/tmp/
 
-# On the server:
+# На сервере:
 ssh your-server
 mkdir -p ~/apps && cd ~/apps
 tar -xzf /tmp/skutickr-deploy-*.tar.gz
 cd SkuTickr
 ```
 
-### Step 2 — Bind container ports to localhost only (and pick free ones)
+### Шаг 2 — Привязать порты контейнеров только к localhost (и выбрать свободные)
 
-**Critical** — without this the API and UI would be reachable directly on the internet, bypassing nginx + TLS.
+**Критично** — без этого API и UI будут доступны напрямую из интернета, минуя nginx + TLS.
 
-#### Check what's already in use
+#### Проверьте, что уже занято
 
-Your server probably has other Docker containers, nginx, databases, and aaPanel services on various ports. Before committing to defaults, check:
+На вашем сервере, вероятно, есть другие Docker-контейнеры, nginx, базы данных и сервисы aaPanel на разных портах. Прежде чем остановиться на значениях по умолчанию, проверьте:
 
 ```bash
-# Every port currently mapped by any running Docker container
+# Все порты, проброшенные любыми запущенными контейнерами Docker
 docker ps --format 'table {{.Names}}\t{{.Ports}}'
 
-# Every listening TCP socket on the host (includes aaPanel, MySQL, Redis, etc.)
+# Все слушающие TCP-сокеты на хосте (включая aaPanel, MySQL, Redis и т.д.)
 ss -tlnp 2>/dev/null | awk 'NR==1 || /LISTEN/'
-# fallback if ss isn't installed:
+# Запасной вариант, если ss не установлен:
 netstat -tlnp 2>/dev/null | grep LISTEN
 
-# Quick "is this specific port free?" check
+# Быстрая проверка «свободен ли конкретный порт?»
 for p in 8100 5173; do
   ss -tln "sport = :$p" | grep -q LISTEN && echo "$p busy" || echo "$p free"
 done
 ```
 
-If the defaults `8100` (api) and `5173` (ui) are free, keep them. If busy, pick any free pair — e.g. `9100` / `9173`. Only the **host-side** port matters for the clash; inside the container the apps always listen on `8100` and `5173`.
+Если порты по умолчанию `8100` (api) и `5173` (ui) свободны, оставьте их. Если заняты, выберите любую свободную пару — например, `9100` / `9173`. Для конфликта имеет значение только **порт на стороне хоста**; внутри контейнера приложения всегда слушают `8100` и `5173`.
 
-#### Edit `docker-compose.yml`
+#### Редактируйте `docker-compose.yml`
 
-Happy path (defaults free):
-
-```yaml
-  api:
-    ports:
-      - "127.0.0.1:8100:8100"   # ← add 127.0.0.1:
-  ui:
-    ports:
-      - "127.0.0.1:5173:5173"   # ← add 127.0.0.1:
-```
-
-If you need different host ports (collision with existing services), only change the **left** side of the colon:
+Удачный сценарий (порты по умолчанию свободны):
 
 ```yaml
   api:
     ports:
-      - "127.0.0.1:9100:8100"   # host 9100 → container 8100
+      - "127.0.0.1:8100:8100"   # ← добавьте 127.0.0.1:
   ui:
     ports:
-      - "127.0.0.1:9173:5173"   # host 9173 → container 5173
+      - "127.0.0.1:5173:5173"   # ← добавьте 127.0.0.1:
 ```
 
-**If you changed the host port, you must also change two places in Step 7** (nginx reverse proxy) to match:
+Если нужны другие порты на хосте (конфликт с существующими сервисами), меняйте только **левую** часть двоеточия:
+
+```yaml
+  api:
+    ports:
+      - "127.0.0.1:9100:8100"   # хост 9100 → контейнер 8100
+  ui:
+    ports:
+      - "127.0.0.1:9173:5173"   # хост 9173 → контейнер 5173
+```
+
+**Если вы изменили порт хоста, нужно также изменить два места в шаге 7** (nginx reverse proxy), чтобы они совпадали:
 
 ```nginx
 location /api/ { proxy_pass http://127.0.0.1:9100; ... }
 location /     { proxy_pass http://127.0.0.1:9173; ... }
 ```
 
-Everything else — `.env`, `VITE_API_BASE_URL`, the Dockerfile — stays on the default container ports. The public URL (`https://skutickr.yourdomain.com`) is unaffected.
+Всё остальное — `.env`, `VITE_API_BASE_URL`, Dockerfile — остаётся на портах контейнера по умолчанию. Публичный URL (`https://skutickr.yourdomain.com`) не меняется.
 
-### Step 3 — Configure `.env`
+### Шаг 3 — Настроить `.env`
 
 ```bash
 cp .env.example .env
-openssl rand -hex 32          # copy the output — becomes JWT_SECRET
+openssl rand -hex 32          # скопируйте вывод — он станет JWT_SECRET
 nano .env
 ```
 
-Set these values (replace `skutickr.yourdomain.com` with your real domain):
+Задайте эти значения (замените `skutickr.yourdomain.com` на ваш реальный домен):
 
 ```dotenv
 JWT_SECRET=<32-byte hex from openssl>
@@ -200,52 +200,52 @@ LOGIN_RATE_LIMIT=5/minute
 VITE_API_BASE_URL=https://skutickr.yourdomain.com
 ```
 
-**Notes:**
-- `COOKIE_SECURE=true` is mandatory in prod — cookies won't set over HTTP.
-- `COOKIE_DOMAIN=` (blank) is correct when UI and API share the same domain (they do, via the nginx reverse proxy).
-- `VITE_API_BASE_URL` is read by the UI at build time. If UI and API share the domain, this is just the domain itself — RTK Query will hit `https://skutickr.yourdomain.com/api/v1/...`.
+**Примечания:**
+- `COOKIE_SECURE=true` обязателен в проде — cookie не установятся по HTTP.
+- `COOKIE_DOMAIN=` (пустое) корректно, когда UI и API работают на одном домене (так и есть, через nginx reverse proxy).
+- `VITE_API_BASE_URL` читается UI на этапе сборки. Если UI и API на одном домене, это просто сам домен — RTK Query будет стучаться на `https://skutickr.yourdomain.com/api/v1/...`.
 
-### Step 4 — Start the containers
+### Шаг 4 — Запустить контейнеры
 
 ```bash
 docker compose up -d --build
 docker ps --filter name=skutickr --format 'table {{.Names}}\t{{.Status}}'
 ```
 
-Both `skutickr-api` and `skutickr-ui` should show `Up`. Verify locally on the server:
+Оба контейнера `skutickr-api` и `skutickr-ui` должны показывать `Up`. Проверьте локально на сервере:
 
 ```bash
 curl http://127.0.0.1:8100/api/v1/health   # {"status":"ok","service":"skutickr-api"}
 curl -I http://127.0.0.1:5173/             # HTTP/1.1 200
 ```
 
-### Step 5 — Create the aaPanel website
+### Шаг 5 — Создать сайт в aaPanel
 
-> **What "website" means here.** In aaPanel, "website" is not about serving files from a document root — it's the handle aaPanel uses to manage **an nginx vhost config + SSL cert + domain binding** for one hostname. Without creating a website for `skutickr.yourdomain.com`, aaPanel has no nginx block to attach Let's Encrypt to, and no Config tab for the reverse proxy rules in Step 7. The actual app (SkuTickr api + ui containers) runs separately via `docker compose` on `127.0.0.1:8100` and `127.0.0.1:5173`; the aaPanel website is just the nginx reverse proxy in front of them.
+> **Что здесь означает «сайт».** В aaPanel «сайт» — это не про раздачу файлов из document root, а про то, как aaPanel управляет **nginx vhost config + SSL-сертификат + привязку домена** для одного хоста. Без создания сайта для `skutickr.yourdomain.com` aaPanel не получит nginx-блок для привязки Let's Encrypt и не будет вкладки Config для правил reverse proxy на шаге 7. Само приложение (контейнеры SkuTickr api + ui) работает отдельно через `docker compose` на `127.0.0.1:8100` и `127.0.0.1:5173`; сайт в aaPanel — это просто nginx reverse proxy перед ними.
 
 aaPanel → **Website → Add site**:
 - **Domain**: `skutickr.yourdomain.com`
-- **PHP version**: choose **Pure static** (or any — doesn't matter; we override the default `location /` in Step 7)
+- **PHP version**: выберите **Pure static** (или любой — не важно; мы переопределим стандартный `location /` на шаге 7)
 - **Database**: **No**
-- **Root directory**: accept the default — we won't serve any files from there
+- **Root directory**: оставьте значение по умолчанию — мы не будем раздавать оттуда файлы
 
-Save. aaPanel now:
-- Creates `/www/server/panel/vhost/nginx/skutickr.yourdomain.com.conf`.
-- Exposes an **SSL** tab → used in Step 6.
-- Exposes a **Config** tab → where you paste the reverse proxy rules in Step 7.
+Сохраните. aaPanel теперь:
+- Создаёт `/www/server/panel/vhost/nginx/skutickr.yourdomain.com.conf`.
+- Показывает вкладку **SSL** → используется на шаге 6.
+- Показывает вкладку **Config** → сюда вставляются правила reverse proxy на шаге 7.
 
-### Step 6 — Issue Let's Encrypt
+### Шаг 6 — Выпустить Let's Encrypt
 
-Site → **Settings → SSL → Let's Encrypt** → **Apply**. Wait ~30s. Toggle **Force HTTPS** on.
+Site → **Settings → SSL → Let's Encrypt** → **Apply**. Подождите ~30 с. Включите **Force HTTPS**.
 
-### Step 7 — Reverse proxy config
+### Шаг 7 — Конфиг reverse proxy
 
-aaPanel's UI-based reverse proxy only holds one target per site. SkuTickr needs two (API + UI), so edit the nginx config directly.
+Встроенный в UI aaPanel reverse proxy позволяет задать только один target на сайт. SkuTickr нужно два (API + UI), поэтому редактируем nginx-конфиг напрямую.
 
-Site → **Settings → Config** (raw nginx file). Inside the `server { ... }` block for port 443, add these location rules **before** any existing `location /`:
+Site → **Settings → Config** (сырой nginx-файл). Внутри блока `server { ... }` для порта 443 добавьте эти location-правила **перед** любым существующим `location /`:
 
 ```nginx
-# API → FastAPI on 8100
+# API → FastAPI на 8100
 location /api/ {
     proxy_pass http://127.0.0.1:8100;
     proxy_http_version 1.1;
@@ -254,11 +254,11 @@ location /api/ {
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_cookie_path / /;
-    client_max_body_size 30m;          # allow 25 MB attachments + headroom
+    client_max_body_size 30m;          # допускает 25 МБ вложений + запас
     proxy_read_timeout 120s;
 }
 
-# Everything else → Vite UI on 5173
+# Всё остальное → Vite UI на 5173
 location / {
     proxy_pass http://127.0.0.1:5173;
     proxy_http_version 1.1;
@@ -266,196 +266,196 @@ location / {
     proxy_set_header X-Real-IP $remote_addr;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
-    # Vite HMR websockets (harmless in prod)
+    # Vite HMR websockets (безвредно в проде)
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection "upgrade";
 }
 ```
 
-Save. aaPanel reloads nginx automatically; confirm:
+Сохраните. aaPanel перезагружает nginx автоматически; проверьте:
 
 ```bash
 curl -I https://skutickr.yourdomain.com/
 curl -s https://skutickr.yourdomain.com/api/v1/health
 ```
 
-### Step 8 — Create the first user
+### Шаг 8 — Создать первого пользователя
 
 ```bash
 docker exec -it skutickr-api python -m src.cli create-user \
   --username you --name "Your Name" --password 'SomethingLongAndPrivate!'
 ```
 
-### Step 9 — Log in
+### Шаг 9 — Войти
 
-Browse to `https://skutickr.yourdomain.com` → log in. You should land on the Dashboard.
+Откройте `https://skutickr.yourdomain.com` → войдите. Вы должны попасть на Dashboard.
 
-### Step 10 — (Optional) Create the Claude system user
+### Шаг 10 — (Опционально) Создать системного пользователя Claude
 
 ```bash
 docker exec -it skutickr-api python -m src.cli create-user \
   --username claude --name "Claude Code" --password 'ClaudePassword!'
 ```
 
-Log in as Claude once in the browser, open **Settings → API tokens → Issue token**, copy the raw `skut_…` token (shown once only). Paste into your local Claude Code env as `SKUTICKR_API_TOKEN`.
+Один раз войдите как Claude в браузере, откройте **Settings → API tokens → Issue token**, скопируйте исходный токен `skut_…` (показывается только один раз). Вставьте его в локальное окружение Claude Code как `SKUTICKR_API_TOKEN`.
 
-Done. Claude can now hit `https://skutickr.yourdomain.com/api/v1/...` from anywhere.
+Готово. Claude теперь может обращаться к `https://skutickr.yourdomain.com/api/v1/...` откуда угодно.
 
 ---
 
-## 2. Updating an existing deployment
+## 2. Обновление существующего деплоя
 
-**TL;DR:** pull code, rebuild, done. Migrations run on startup. User data persists.
+**TL;DR:** pull кода, rebuild, готово. Миграции запускаются при старте. Данные пользователей сохраняются.
 
-### Step 1 — Backup (always, before every deploy)
+### Шаг 1 — Бэкап (всегда, перед каждым деплоем)
 
 ```bash
 docker exec skutickr-api sqlite3 /data/skutickr.db ".backup /data/pre-deploy-$(date +%F-%H%M).db"
 docker cp skutickr-api:/data/pre-deploy-*.db ~/backups/
 ```
 
-(Optional: also `rsync` the attachments dir — but attachments rarely break.)
+(Опционально: также `rsync` директории вложений — но вложения редко ломаются.)
 
-### Step 2 — Get the new code
+### Шаг 2 — Получить новый код
 
-Three options, pick the one that matches your workflow:
+Три варианта, выберите подходящий под ваш workflow:
 
-**Option A — `git pull` (simplest if the server has git access):**
+**Вариант A — `git pull`** (проще всего, если сервер имеет доступ к git):
 ```bash
 cd ~/Skuware-WMS
-git pull origin 20260402_andrew      # or whatever your branch is
+git pull origin 20260402_andrew      # или ваша ветка
 ```
 
-**Option B — Tarball upload:**
+**Вариант B — Загрузка tarball:**
 ```bash
 tar -xzf /tmp/skutickr-deploy-NEW.tar.gz -C ~/apps/
 ```
 
-**Option C — FTP (fastest for single-file edits, no tarball needed).** See "[FTP access](#ftp-access-for-quick-file-replacement)" below for the full recipe — upload only the files that actually changed, then `docker compose up -d --build` as usual.
+**Вариант C — FTP (быстрее всего для правок одного файла, tarball не нужен).** Полный рецепт см. в разделе «[FTP-доступ](#ftp-доступ-для-быстрой-замены-файлов)» ниже — загружайте только файлы, которые реально изменились, затем `docker compose up -d --build` как обычно.
 
-### Step 3 — Rebuild + restart
+### Шаг 3 — Rebuild + restart
 
 ```bash
 cd SkuTickr
 docker compose up -d --build
 ```
 
-What this does:
-- Rebuilds both images with the new source (no cache for your edited layers).
-- Recreates the containers.
-- `alembic upgrade head` runs on api startup → applies only the migrations that weren't applied yet.
-- Volumes (`skutickr-data`, `skutickr-attachments`) are untouched → **all users, tickets, comments, attachments, notifications preserved**.
+Что это делает:
+- Пересобирает оба образа с новым исходником (нет кеша для ваших изменённых слоёв).
+- Пересоздаёт контейнеры.
+- `alembic upgrade head` запускается при старте api → применяет только те миграции, которые ещё не применены.
+- Volumes (`skutickr-data`, `skutickr-attachments`) не трогаются → **все пользователи, тикеты, комментарии, вложения, уведомления сохраняются**.
 
-### Step 4 — Verify
+### Шаг 4 — Проверка
 
 ```bash
-# Migrations applied?
+# Миграции применены?
 docker exec skutickr-api alembic current
-# Should print the highest revision id, e.g. "0003 (head)"
+# Должен напечатать highest revision id, например "0003 (head)"
 
 # API healthy?
 curl -s https://skutickr.yourdomain.com/api/v1/health
 
-# Can you still log in?
+# Можно ли ещё войти?
 curl -s -X POST https://skutickr.yourdomain.com/api/v1/auth/login \
   -H 'Content-Type: application/json' \
   -d '{"username":"you","password":"..."}'
 ```
 
-Open the UI in a **private/incognito window** (to bypass the browser's bundle cache) and verify the features.
+Откройте UI в **приватном/инкогнито-окне** (чтобы обойти кеш бандла браузера) и проверьте функциональность.
 
-### How long does this take?
+### Сколько это занимает?
 
-- ~30s to rebuild images (Docker caches most layers).
-- ~5s for the new containers to come up.
-- Migrations run in <1s unless they touch a lot of data.
+- ~30 с для rebuild образов (Docker кеширует большинство слоёв).
+- ~5 с, чтобы новые контейнеры поднялись.
+- Миграции выполняются <1 с, если не затрагивают много данных.
 
-Total downtime: under a minute.
+Общий downtime: меньше минуты.
 
 ---
 
-## 3. Rollback
+## 3. Откат
 
-If a deploy breaks things:
+Если деплой что-то сломал:
 
 ```bash
-# 1. Roll code back
+# 1. Откатить код
 cd ~/Skuware-WMS
-git log --oneline -10          # find the previous good commit
+git log --oneline -10          # найдите предыдущий хороший коммит
 git checkout <previous-sha>
 
 # 2. Rebuild
 cd SkuTickr
 docker compose up -d --build
 
-# 3. (If migration was the problem) downgrade
+# 3. (Если проблема была в миграции) downgrade
 docker exec -it skutickr-api alembic downgrade -1
 ```
 
-If data is corrupted, restore DB from the pre-deploy backup (see [MIGRATIONS.md §4](./MIGRATIONS.md#4-backup--restore)).
+Если данные повреждены, восстановите БД из преддеплойного бэкапа (см. [MIGRATIONS.md §4](./MIGRATIONS.md#4-бэкап--восстановление)).
 
 ---
 
-## 4. Common deploy gotchas
+## 4. Типичные подводные камни деплоя
 
-### Login succeeds but every page reload kicks me out
+### Вход успешен, но каждая перезагрузка страницы выбрасывает меня
 
-`COOKIE_SECURE=true` but you're accessing over HTTP. Check **Force HTTPS** is enabled in aaPanel. Or temporarily set `COOKIE_SECURE=false` (dev only — revert before public use).
+`COOKIE_SECURE=true`, но вы обращаетесь по HTTP. Проверьте, что **Force HTTPS** включён в aaPanel. Или временно задайте `COOKIE_SECURE=false` (только для dev — верните обратно перед публичным использованием).
 
-### CORS error in browser console
+### Ошибка CORS в консоли браузера
 
-`CORS_ORIGINS` in `.env` doesn't match the domain the browser used. Must include scheme, no trailing slash:
+`CORS_ORIGINS` в `.env` не совпадает с доменом, который использует браузер. Должен включать схему, без trailing slash:
 
 ```
 CORS_ORIGINS=["https://skutickr.yourdomain.com"]
 ```
 
-Restart the api container after changing:
+Перезапустите api-контейнер после изменения:
 
 ```bash
 docker compose up -d api
 ```
 
-### 502 Bad Gateway on /api/v1/...
+### 502 Bad Gateway на /api/v1/...
 
-One of the containers died. Check logs:
+Один из контейнеров упал. Проверьте логи:
 
 ```bash
 docker logs --tail 50 skutickr-api
 docker logs --tail 50 skutickr-ui
 ```
 
-Common cause: a bad `.env` value. Fix → `docker compose up -d`.
+Частая причина: некорректное значение в `.env`. Исправьте → `docker compose up -d`.
 
-### 413 Request Entity Too Large on attachment upload
+### 413 Request Entity Too Large при загрузке вложения
 
-nginx's default `client_max_body_size` is 1 MB. We set 30 MB in the reverse proxy config (step 7). If missing, add `client_max_body_size 30m;` inside the `location /api/` block.
+Значение nginx по умолчанию `client_max_body_size` — 1 МБ. Мы задали 30 МБ в конфиге reverse proxy (шаг 7). Если его нет, добавьте `client_max_body_size 30m;` внутри блока `location /api/`.
 
-### Attachments return 401 even though I'm logged in
+### Вложения возвращают 401, хотя я вошёл
 
-Image tags (`<img src="…">`) can't attach a `Bearer` header. The UI handles this by fetching images as blobs and rendering from object URLs ([widgets/AttachmentsPanel](../ui/src/widgets/AttachmentsPanel/AttachmentsPanel.tsx)). If you see 401 on `/api/v1/attachments/*`, check your access token is still valid (not expired) — the bell polling or another API call should have refreshed it.
+Теги изображений (`<img src="…">`) не могут передавать заголовок `Bearer`. UI обрабатывает это, загружая картинки как blob-ы и рендеря из object URL ([widgets/AttachmentsPanel](../ui/src/widgets/AttachmentsPanel/AttachmentsPanel.tsx)). Если вы видите 401 на `/api/v1/attachments/*`, проверьте, что ваш access token всё ещё валиден (не истёк) — опрос колокольчика или другой API-вызов должны были его обновить.
 
-### Old UI bundle still showing after update
+### После обновления показывается старый UI-бандл
 
-Browser caches the JS bundle. Ask users to hard-refresh (`Cmd+Shift+R` / `Ctrl+Shift+R`) or clear site data. For bigger rollouts, rename the build hash — Vite does this automatically when you switch from dev mode to `npm run build` (not yet wired into prod; see "Upgrade to prod build" below).
+Браузер кеширует JS-бандл. Попросите пользователей сделать hard-refresh (`Cmd+Shift+R` / `Ctrl+Shift+R`) или очистить данные сайта. Для крупных раскаток переименуйте build hash — Vite делает это автоматически, когда вы переключаетесь из dev mode в `npm run build` (ещё не подключено к проду; см. «Upgrade to prod build» ниже).
 
-### Migration failed midway
+### Миграция упала на полпути
 
-Alembic wraps each migration in a transaction; on failure the DB rolls back to the previous revision. Your options:
+Alembic оборачивает каждую миграцию в транзакцию; при сбое БД откатывается к предыдущей ревизии. Ваши варианты:
 
-1. Edit the migration file to fix the problem → `docker exec -it skutickr-api alembic upgrade head`.
-2. Restore the pre-deploy DB backup and try the deploy again.
+1. Отредактируйте файл миграции, чтобы исправить проблему → `docker exec -it skutickr-api alembic upgrade head`.
+2. Восстановите преддеплойный бэкап БД и попробуйте деплой снова.
 
 ---
 
-## 5. Optional — upgrade to a prod UI build
+## 5. Опционально — обновление до продакшен-сборки UI
 
-Currently the UI is served by `vite dev` behind the nginx reverse proxy. That works for 3 people but:
+Сейчас UI раздаётся `vite dev` за nginx reverse proxy. Это работает для 3 человек, но:
 
-- The bundle is unminified (slower first paint).
-- Vite keeps a WebSocket open for HMR that we don't need in prod.
+- Бандл не минифицирован (медленнее first paint).
+- Vite держит WebSocket открытым для HMR, который не нужен в проде.
 
-To switch to a proper static build, extend `ui/Dockerfile` with a prod stage:
+Чтобы перейти на нормальную статическую сборку, расширьте `ui/Dockerfile` продакшен-стадией:
 
 ```dockerfile
 # Build stage
@@ -476,19 +476,19 @@ COPY nginx.conf /etc/nginx/conf.d/default.conf
 EXPOSE 80
 ```
 
-And switch `docker-compose.yml` to target port 80 instead of 5173. Not needed today — flag for later if the team grows.
+И переключите `docker-compose.yml` на порт 80 вместо 5173. Сегодня не нужно — отложите на потом, если команда вырастет.
 
 ---
 
-## FTP access for quick file replacement
+## FTP-доступ для быстрой замены файлов
 
-For small edits (one-file fixes, config tweaks, replacing a bundle), FTP straight into `/www/skutickr` is faster than pushing through git + docker rebuild. aaPanel exposes an FTP user that drops directly into the project folder.
+Для небольших правок (фикс одного файла, подкрутка конфига, замена бандла) FTP прямо в `/www/skutickr` быстрее, чем push через git + docker rebuild. aaPanel предоставляет FTP-пользователя, который попадает сразу в папку проекта.
 
-### Credentials
+### Учётные данные
 
-Current FTP user (configured in aaPanel → FTP):
+Текущий FTP-пользователь (настроен в aaPanel → FTP):
 
-| Field | Value |
+| Поле | Значение |
 |---|---|
 | Host | `154.12.224.72` |
 | Port | `21` |
@@ -496,30 +496,30 @@ Current FTP user (configured in aaPanel → FTP):
 | Password | stored with team (rotate on offboarding) |
 | Root | `/www/skutickr/` — same dir as `docker-compose.yml`, `.env`, `api/`, `ui/` |
 
-### Listing / sanity check
+### Листинг / sanity check
 
 ```bash
-# Quick directory listing to verify creds + connectivity
+# Быстрый листинг директории для проверки учёток и связности
 curl -s "ftp://skutickr:PASSWORD@154.12.224.72:21/"
-# Should show .env, docker-compose.yml, api/, ui/, CHANGELOG.md, _docs/, etc.
+# Должен показать .env, docker-compose.yml, api/, ui/, CHANGELOG.md, _docs/, etc.
 ```
 
-### Uploading a single file
+### Загрузка одного файла
 
-`curl` handles single-file uploads natively. Use `--ftp-create-dirs` if the path goes into a nested folder that might not exist on the server.
+`curl` нативно умеет загружать один файл. Используйте `--ftp-create-dirs`, если путь ведёт в вложенную папку, которой может не быть на сервере.
 
 ```bash
-# Replace one file
+# Заменить один файл
 curl --ftp-create-dirs -T ui/src/widgets/Sidebar/Sidebar.tsx \
   "ftp://skutickr:PASSWORD@154.12.224.72:21/ui/src/widgets/Sidebar/Sidebar.tsx"
 ```
 
-### Uploading many files at once
+### Загрузка множества файлов сразу
 
-`lftp` (`brew install lftp`) is way nicer than scripting curl in a loop. It supports mirror uploads with a `.gitignore`-style exclude list.
+`lftp` (`brew install lftp`) намного удобнее, чем скриптовать curl в цикле. Он поддерживает зеркалирование загрузок со списком исключений в стиле `.gitignore`.
 
 ```bash
-# Mirror the whole ui/src tree, excluding node_modules and build output
+# Зеркалировать всё дерево ui/src, исключая node_modules и сборочный вывод
 lftp -u skutickr,PASSWORD 154.12.224.72 <<'EOF'
   set ssl:verify-certificate no
   mirror -R --only-newer --parallel=4 \
@@ -529,39 +529,39 @@ lftp -u skutickr,PASSWORD 154.12.224.72 <<'EOF'
 EOF
 ```
 
-### After the upload
+### После загрузки
 
-FTP only writes files to disk. To make them live you still need the normal "rebuild + restart" cycle:
+FTP только пишет файлы на диск. Чтобы они вступили в силу, всё равно нужен обычный цикл «rebuild + restart»:
 
 ```bash
 ssh your-server
 cd /www/skutickr
-docker compose up -d --build        # rebuild both containers with the new src
-docker compose logs --tail 50 -f    # watch it come up
+docker compose up -d --build        # пересобрать оба контейнера с новыми исходниками
+docker compose logs --tail 50 -f    # следить за запуском
 ```
 
-If you only edited files that are **bind-mounted** in the dev override (`docker-compose.dev.yml`), Vite picks them up via HMR — no rebuild needed. But in production we don't use the dev override (src is baked into the image at build time), so `--build` is required.
+Если вы правили только файлы, которые **bind-mounted** в dev override (`docker-compose.dev.yml`), Vite подхватывает их через HMR — rebuild не нужен. Но в продакшене мы не используем dev override (src запекается в образ при сборке), поэтому `--build` обязателен.
 
-### What FTP is good for
+### Для чего FTP подходит
 
-- **Hot fixes** where spinning up a full git + CI cycle would be slower than the fix itself (one-line nginx/env changes, tweaking a config).
-- **Uploading tarballs** to `/www/` and then extracting on the server.
-- **Rescue scenarios** (e.g. you broke `docker-compose.yml`, need to put a known-good one back before `docker compose up` can even run).
+- **Hot fixes**, где разворачивание полного git + CI цикла было бы медленнее самого фикса (правки nginx/env в одну строку, подкрутка конфига).
+- **Загрузка tarball-ов** в `/www/` и последующая распаковка на сервере.
+- **Спасательные сценарии** (например, вы сломали `docker-compose.yml` и нужно вернуть заведомо рабочий, прежде чем `docker compose up` вообще сможет запуститься).
 
-### What FTP is NOT good for
+### Для чего FTP НЕ подходит
 
-- Normal feature work — always go through git so history is preserved.
-- Anything touching `.env` or secrets — those should be edited on the server directly, not shuffled over FTP in cleartext.
-- Database files (`skutickr.db` is inside a Docker volume, not under `/www/skutickr`).
+- Обычная фича-работа — всегда проходите через git, чтобы сохранялась история.
+- Всё, что касается `.env` или секретов — их нужно редактировать прямо на сервере, а не передавать по FTP открытым текстом.
+- Файлы базы данных (`skutickr.db` внутри Docker volume, а не под `/www/skutickr`).
 
-### Disabling FTP
+### Отключение FTP
 
-When the team no longer needs it (e.g. everyone's on SSH), disable the FTP user in aaPanel → FTP → delete user. Port 21 + cleartext credentials is not a great long-term surface; FTP is a convenience, not a permanent interface.
+Когда команде больше не нужен FTP (например, все работают по SSH), отключите FTP-пользователя в aaPanel → FTP → delete user. Порт 21 + учётные данные открытым текстом — не лучшая долгосрочная поверхность; FTP — удобство, а не постоянный интерфейс.
 
 ---
 
-## See also
+## См. также
 
-- [MIGRATIONS.md](./MIGRATIONS.md) — schema migrations, backups, restores.
-- [README.md](../README.md) — local dev setup.
-- [CHANGELOG.md](../CHANGELOG.md) — feature log per version.
+- [MIGRATIONS.md](./MIGRATIONS.md) — миграции схемы, бэкапы, восстановление.
+- [README.md](../README.md) — локальная разработка.
+- [CHANGELOG.md](../CHANGELOG.md) — лог фич по версиям.

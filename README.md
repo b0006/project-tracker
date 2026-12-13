@@ -1,53 +1,53 @@
 # Project Tracker
 
-A lean, anti-Jira task tracker for **ulbi-project-group-12**: Kanban board, tickets, comments, attachments with paste-in screenshots, watchers, in-app notifications, FTS5 search, per-user API tokens and an **MCP endpoint** (`/mcp`) for AI clients ([_docs/MCP-SETUP.md](_docs/MCP-SETUP.md), in Russian). Two roles, `lead` and `member`; accounts are created by a lead with a one-time temporary password that must be changed at first login.
+Лёгкий трекер задач в духе anti-Jira для **ulbi-project-group-12**: Kanban-доска, тикеты, комментарии, вложения со вставкой скриншотов из буфера обмена, наблюдатели, внутренние уведомления, полнотекстовый поиск FTS5, персональные API-токены и **MCP-эндпоинт** (`/mcp`) для AI-клиентов ([_docs/MCP-SETUP.md](_docs/MCP-SETUP.md), на русском). Две роли — `lead` и `member`; аккаунты создаёт lead с одноразовым временным паролем, который нужно сменить при первом входе.
 
-**Live:** https://tracker.planktonic.app (the Planktonic VPS behind Cloudflare and its Traefik edge). Deploy runbook: [deploy/README.md](deploy/README.md).
+**Рабочий сайт:** https://tracker.planktonic.app (VPS Planktonic за Cloudflare и собственным Traefik-эджем). Ранбук деплоя: [deploy/README.md](deploy/README.md).
 
-**Design:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (components, data model, request flows, deploy topology, known gaps), ADRs in [docs/adr/](docs/adr/README.md), working rules for contributors and AI assistants in [CLAUDE.md](CLAUDE.md). Roadmap and planning state: `.planning/` (GSD).
+**Архитектура:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (компоненты, модель данных, потоки запросов, топология деплоя, известные пробелы), ADR — в [docs/adr/](docs/adr/README.md), рабочие правила для контрибьюторов и AI-ассистентов — в [CLAUDE.md](CLAUDE.md). Роадмап и состояние планирования: `.planning/` (GSD).
 
-Stack: FastAPI + SQLAlchemy 2 (async) + SQLite (WAL, FTS5) + Alembic · React 19 + Vite 7 + Ant Design 6 + RTK Query (FSD, English UI) · MCP 2.x.
+Стек: FastAPI + SQLAlchemy 2 (async) + SQLite (WAL, FTS5) + Alembic · React 19 + Vite 7 + Ant Design 6 + RTK Query (FSD, англоязычный UI) · MCP 2.x.
 
-## Quick start (local)
+## Быстрый старт (локально)
 
 ```bash
-# API: Python 3.12+ (CI and the Docker image use 3.12); dependencies are pinned in api/uv.lock
-cd api && uv sync --locked                       # or: python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
-cp ../.env.example ../.env                       # then set JWT_SECRET=$(openssl rand -hex 32)
+# API: Python 3.12+ (CI и Docker-образ используют 3.12); зависимости зафиксированы в api/uv.lock
+cd api && uv sync --locked                       # или: python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
+cp ../.env.example ../.env                       # затем задайте JWT_SECRET=$(openssl rand -hex 32)
 .venv/bin/alembic upgrade head
 .venv/bin/uvicorn src.main:app --reload --port 8100
-.venv/bin/python -m src.worker                   # another terminal: the background worker (GitHub inbox, weekly cycle, Friday drafts)
-.venv/bin/python -m pytest -q                    # the load test is separate: pytest -m load -q src/tests/load
+.venv/bin/python -m src.worker                   # другой терминал: фоновый воркер (GitHub-входящие, недельный цикл, Friday-черновики)
+.venv/bin/python -m pytest -q                    # нагрузочный тест отдельно: pytest -m load -q src/tests/load
 
-# UI (another terminal)
+# UI (другой терминал)
 cd ui && npm ci && npm run dev                   # http://localhost:5173
 npm test && npm run lint && npm run build
 ```
 
-Or with Docker: `docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build` (a one-shot `migrate`, then the API on :8100 with Swagger at `/docs`, the `worker` service and the UI on :5173).
+Или через Docker: `docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build` (one-shot `migrate`, затем API на :8100 со Swagger по `/docs`, сервис `worker` и UI на :5173).
 
-The GitHub webhook receiver stays off (503) until `GITHUB_WEBHOOK_SECRET` is set in `.env`; `GITHUB_TOKEN`, `GITHUB_HOOK_ID` and `GITHUB_HOOK_SCOPE` are optional (deploy/README.md "GitHub").
+GitHub webhook receiver остаётся выключен (503), пока в `.env` не задан `GITHUB_WEBHOOK_SECRET`; `GITHUB_TOKEN`, `GITHUB_HOOK_ID` и `GITHUB_HOOK_SCOPE` опциональны (deploy/README.md, раздел «GitHub»).
 
-> **iCloud Drive:** keep `node_modules` and `.venv` out of sync. They are `*.nosync` directories with symlinks (`ln -s node_modules.nosync node_modules`); both are git-ignored, and vitest/ESLint exclude `*.nosync`.
+> **iCloud Drive:** не синхронизируйте `node_modules` и `.venv`. Это директории `*.nosync` через симлинки (`ln -s node_modules.nosync node_modules`); обе игнорируются git, а vitest/ESLint исключают `*.nosync`.
 
-### First user and accounts
+### Первый пользователь и аккаунты
 
-There is no self-signup. Create the first lead with the CLI; it prints a one-time temporary password (there is no `--password` option):
+Самостоятельная регистрация отключена. Создайте первого lead через CLI; команда выводит одноразовый временный пароль (опции `--password` нет):
 
 ```bash
 cd api && .venv/bin/python -m src.cli create-user --username you --name "You" --role lead
 ```
 
-Log in, set your own password on the forced "Set your password" screen, then create teammates on the **Users** page (each gets a temporary password shown once). Other CLI commands: `reset-password --username <u>` (new temp password; that user's sessions and API tokens are revoked) and `set-role --username <u> --role lead|member` (recovery; it never removes the last lead). `seed` creates dev demo data and refuses to run when `ENVIRONMENT=production`.
+Войдите, установите свой пароль на принудительном экране «Set your password», затем создайте коллег на странице **Users** (каждому выдаётся временный пароль, показываемый один раз). Другие команды CLI: `reset-password --username <u>` (новый временный пароль; сессии и API-токены этого пользователя отзываются) и `set-role --username <u> --role lead|member` (восстановление; последний lead никогда не лишается роли). `seed` создаёт демо-данные для разработки и отказывается запускаться при `ENVIRONMENT=production`.
 
-### AI clients and scripts
+### AI-клиенты и скрипты
 
-Issue a personal token in **Settings → API tokens** (`skut_…`, shown once, sha256-hashed on the server, revocable). Use it as `Authorization: Bearer <token>` for the REST API under `/api/v1` or for the MCP endpoint at `/mcp/`. Setup for Cline, Roo, OpenCode and Zed: [_docs/MCP-SETUP.md](_docs/MCP-SETUP.md).
+Выпустите персональный токен в **Settings → API tokens** (`skut_…`, показывается один раз, хранится на сервере как sha256, можно отозвать). Используйте его как `Authorization: Bearer <token>` для REST API по `/api/v1` или для MCP-эндпоинта по `/mcp/`. Настройка для Cline, Roo, OpenCode и Zed: [_docs/MCP-SETUP.md](_docs/MCP-SETUP.md).
 
-## Production
+## Продакшен
 
-Deploy only with `deploy/scripts/deploy.sh` from this repo (see [deploy/README.md](deploy/README.md)): it ships a release to the box, takes an integrity-checked SQLite snapshot before migrating, runs the one-shot `migrate` service and stops if it fails, starts the api and the single worker with `ENVIRONMENT=production` (the API refuses the dev JWT secret), waits for both to be healthy, checks that the GitHub webhook refuses unsigned requests, checks the edge route and smoke-tests `https://tracker.planktonic.app/api/v1/health`. Nightly backups are installed by the same script. CI (`.github/workflows/ci.yml`) runs the api, ui and contract jobs on every push and PR.
+Деплой выполняйте только через `deploy/scripts/deploy.sh` из этого репозитория (см. [deploy/README.md](deploy/README.md)): скрипт выкладывает релиз на сервер, делает проверенный на целостность снапшот SQLite перед миграцией, запускает one-shot сервис `migrate` и останавливается при его падении, поднимает api и один worker с `ENVIRONMENT=production` (API отказывается принимать dev JWT secret), ждёт, пока оба станут healthy, проверяет, что GitHub webhook отклоняет неподписанные запросы, проверяет edge-маршрут и делает smoke-test `https://tracker.planktonic.app/api/v1/health`. Ночные бэкапы устанавливаются тем же скриптом. CI (`.github/workflows/ci.yml`) запускает api, ui и contract job на каждый push и PR.
 
-## Version history
+## История версий
 
-See [CHANGELOG.md](./CHANGELOG.md). This project started as a fork of SkuTickr (April 2026); its original aaPanel deployment notes are obsolete and were removed.
+См. [CHANGELOG.md](./CHANGELOG.md). Проект начинался как форк SkuTickr (апрель 2026); оригинальные заметки по деплою на aaPanel устарели и удалены.
