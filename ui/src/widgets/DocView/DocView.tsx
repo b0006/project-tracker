@@ -48,6 +48,7 @@ import { getRouteBoard, getRouteDoc, getRouteDocs, getRouteNewDoc } from '@/shar
 import { isReservedDocPath, isValidDocPath } from '@/shared/lib/docAnchor'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
 import { useDocumentTitle } from '@/shared/lib/hooks'
+import { useLanguageContext } from '@/shared/lib/language'
 import { isFootnoteAnchor, Markdown } from '@/shared/ui/Markdown'
 import { CommentsSection } from './CommentsSection'
 import { LinkedFromSection } from './LinkedFromSection'
@@ -71,6 +72,7 @@ interface NotFoundProps {
  */
 export const DocNotFound = ({ path }: NotFoundProps) => {
   const navigate = useNavigate()
+  const { t } = useLanguageContext()
   const isLead = useSelector(selectIsLead)
   const canCreate = isLead && isValidDocPath(path) && !isReservedDocPath(path)
   // Real links (open in a new tab works); a plain click navigates in the app.
@@ -85,22 +87,23 @@ export const DocNotFound = ({ path }: NotFoundProps) => {
   return (
     <Result
       status="404"
-      title="No page here"
+      title={t('docs.noPage')}
       subTitle={
         <>
-          There's no doc at <Text code style={{ overflowWrap: 'anywhere' }}>{`/docs/${path}`}</Text>. It may have moved, or the link has
-          a typo.
+          {t('docs.noPageBefore')}
+          <Text code style={{ overflowWrap: 'anywhere' }}>{`/docs/${path}`}</Text>
+          {t('docs.noPageAfter')}
         </>
       }
       style={{ paddingTop: 48 }}
       extra={
         <Flex gap={8} wrap justify="center">
           <Button type="primary" href={getRouteDocs()} onClick={inApp(getRouteDocs())}>
-            Go to Docs
+            {t('docs.goToDocs')}
           </Button>
           {canCreate && (
             <Button href={newDoc} onClick={inApp(newDoc)}>
-              Create this page
+              {t('docs.createThisPage')}
             </Button>
           )}
         </Flex>
@@ -123,15 +126,16 @@ const startsWithOwnTitle = (body: string): boolean =>
 /** `?version=n` for a version the page does not have (UI-SPEC "Viewing an old version"). */
 const VersionNotFound = ({ path, version }: { path: string; version: number }) => {
   const navigate = useNavigate()
+  const { t } = useLanguageContext()
   return (
     <Result
       status="404"
-      title="No page here"
-      subTitle={`This page has no version ${version}.`}
+      title={t('docs.noPage')}
+      subTitle={t('docs.noVersionSub', { version })}
       style={{ paddingTop: 48 }}
       extra={
         <Button type="primary" onClick={() => navigate(getRouteDoc(path))}>
-          Go to the current version
+          {t('docs.goToCurrentVersion')}
         </Button>
       }
     />
@@ -187,24 +191,25 @@ const AdrLink = ({ docRef }: { docRef: DocRef }) => (
  */
 const CopyHeadingLink = ({ path, anchor, heading }: { path: string; anchor: string; heading: string }) => {
   const { message } = App.useApp()
+  const { t } = useLanguageContext()
   const copy = async () => {
     const route = getRouteDoc(path, anchor)
     if (anchor) replaceHash(anchor)
     try {
       await navigator.clipboard.writeText(`${window.location.origin}${route}`)
-      message.success('Link copied. Paste it into a ticket to link this section.')
+      message.success(t('docs.linkCopied'))
     } catch {
-      message.error("Couldn't copy the link. Copy it from the address bar instead.")
+      message.error(t('docs.linkCopyFailed'))
     }
   }
   return (
-    <Tooltip title="Copy link">
+    <Tooltip title={t('docs.copyLink')}>
       <Button
         className="doc-heading-link"
         type="text"
         size="small"
         icon={<LinkOutlined aria-hidden />}
-        aria-label={`Copy link to ${heading}`}
+        aria-label={t('docs.copyLinkAria', { heading })}
         onClick={() => void copy()}
       />
     </Tooltip>
@@ -264,26 +269,28 @@ const DocMeta = ({
   banners,
 }: DocMetaProps) => {
   const { token } = theme.useToken()
+  const { language, t } = useLanguageContext()
   // The tree is cached (the tree column reads the same query); labels fall back to the segments.
   const { data: tree } = useListDocTreeQuery()
-  const crumbs = breadcrumbLabels(page.path, tree?.pages)
+  const crumbs = breadcrumbLabels(page.path, tree?.pages, language)
   const isAdr = page.kind === 'adr'
   const when = formatTimestamp(page.updated_at)
   // A repo page reads as synced, a generated page as generated from the product's schema (Phase
-  // 11, D-10); a team page names its version author (null is the repo, D-07).
+  // 11, D-10); a team page names its version author (null is the repo, D-07). `Repo` is the
+  // author's label, not UI copy, so it stays verbatim in every language.
   const metaText =
     page.source === 'repo'
-      ? `Synced from the repo ${when}`
+      ? t('docs.syncedMeta', { time: when })
       : page.source === 'generated'
-        ? `Generated from the schema ${when}`
-        : `Updated ${when} by ${page.author?.name ?? 'Repo'}`
+        ? t('docs.generatedMeta', { time: when })
+        : t('docs.updatedMeta', { time: when, name: page.author?.name ?? 'Repo' })
   const small: CSSProperties = { fontSize: token.fontSizeSM }
 
   return (
     <Flex vertical gap={8} data-testid="doc-meta" style={{ marginBottom: 16, minWidth: 0 }}>
       {crumbs.length > 0 && (
         <Breadcrumb
-          aria-label="Breadcrumb"
+          aria-label={t('docs.breadcrumb')}
           separator="›"
           items={crumbs.map((label, i) => ({
             key: `${i}`,
@@ -302,15 +309,11 @@ const DocMeta = ({
           showIcon
           closable
           onClose={onCloseMissing}
-          title="That section isn't on this page anymore. It may have been renamed; the outline lists the current ones."
+          title={t('docs.missingSection')}
         />
       )}
       {isDeprecatedPath(page.path) && (
-        <Alert
-          type="warning"
-          showIcon
-          title="Deprecated: this page describes the tracker itself, not the team's product. Do not follow it for product code; use the Project and Product architecture pages."
-        />
+        <Alert type="warning" showIcon title={t('docs.deprecatedBanner')} />
       )}
       {isAdr && page.status === 'superseded' && page.superseded_by && (
         <Alert
@@ -318,7 +321,8 @@ const DocMeta = ({
           showIcon
           title={
             <>
-              Superseded by <AdrLink docRef={page.superseded_by} />.
+              {t('docs.supersededBy')}{' '}
+              <AdrLink docRef={page.superseded_by} />.
             </>
           }
         />
@@ -346,7 +350,7 @@ const DocMeta = ({
       </Flex>
       {isAdr && page.supersedes.length > 0 && (
         <Text type="secondary" style={small}>
-          Supersedes{' '}
+          {t('docs.supersedes')}{' '}
           {page.supersedes.map((ref, i) => (
             <Fragment key={ref.path}>
               {i > 0 && ', '}
@@ -380,13 +384,14 @@ interface Props {
  */
 export const DocView = ({ path, version }: Props) => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   // `currentData`, not `data`: following a link to another page shows its skeleton, never the
   // page before it.
   const { currentData: page, error, isError, refetch } = useGetDocPageQuery(
     { path },
     { refetchOnFocus: true, refetchOnMountOrArgChange: true },
   )
-  useDocumentTitle(page ? `${page.title} · Docs · ${APP_NAME}` : undefined)
+  useDocumentTitle(page ? `${page.title} · ${t('docs.title')} · ${APP_NAME}` : undefined)
   const { hash, key: navKey } = useLocation()
   // POP is Back, Forward or a reload: the browser puts the reader where they were (R2 WR-02).
   const isPop = useNavigationType() === 'POP'
@@ -501,7 +506,7 @@ export const DocView = ({ path, version }: Props) => {
             icon={<EditOutlined aria-hidden />}
             onClick={() => setEditingPath(page.path)}
           >
-            Edit
+            {t('docs.editButton')}
           </Button>
         )}
         <Button
@@ -509,7 +514,7 @@ export const DocView = ({ path, version }: Props) => {
           icon={<HistoryOutlined aria-hidden />}
           onClick={() => setHistoryOpen(true)}
         >
-          History
+          {t('docs.historyButton')}
         </Button>
         {/* An archived page offers only Unarchive (in its banner), never Archive again (WR-04). */}
         {isTeam && !viewingVersion && !page.archived && <ArchiveMenu page={page} />}
@@ -525,9 +530,9 @@ export const DocView = ({ path, version }: Props) => {
         <Alert
           type="error"
           showIcon
-          title="Couldn't load this page."
-          description="Check your connection and try again."
-          action={<Button onClick={() => void refetchVersion()}>Reload page</Button>}
+          title={t('docs.pageLoadError')}
+          description={t('docs.checkConnection')}
+          action={<Button onClick={() => void refetchVersion()}>{t('docs.reloadPage')}</Button>}
         />
       )
     } else {
@@ -560,8 +565,8 @@ export const DocView = ({ path, version }: Props) => {
                 <Alert
                   type="warning"
                   showIcon
-                  title="This page is archived."
-                  description="It's hidden from the tree and search, but links to it still work."
+                  title={t('docs.archivedBanner')}
+                  description={t('docs.archivedSub')}
                   action={isLead && isTeam ? <UnarchiveButton page={page} /> : undefined}
                 />
               )}
@@ -601,9 +606,9 @@ export const DocView = ({ path, version }: Props) => {
       <Alert
         type="error"
         showIcon
-        title="Couldn't load this page."
-        description="Check your connection and try again."
-        action={<Button onClick={() => void refetch()}>Reload page</Button>}
+        title={t('docs.pageLoadError')}
+        description={t('docs.checkConnection')}
+        action={<Button onClick={() => void refetch()}>{t('docs.reloadPage')}</Button>}
       />
     )
   } else {

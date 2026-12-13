@@ -25,6 +25,7 @@ import { APP_NAME } from '@/shared/const/app'
 import { getRouteDoc, getRouteDocs, getRouteNewDoc } from '@/shared/const/router'
 import { isValidDocPath } from '@/shared/lib/docAnchor'
 import { useDocumentTitle } from '@/shared/lib/hooks'
+import { useLanguageContext } from '@/shared/lib/language'
 import { VisuallyHidden } from '@/shared/ui/VisuallyHidden'
 
 const { Title, Paragraph, Text } = Typography
@@ -49,21 +50,18 @@ const stickyColumn = (width: number) =>
 const NoProductPages = () => {
   const isLead = useSelector(selectIsLead)
   const navigate = useNavigate()
+  const { t } = useLanguageContext()
   if (!isLead) {
-    return (
-      <Text type="secondary">
-        No product architecture pages yet. Your lead adds them as the product spec takes shape.
-      </Text>
-    )
+    return <Text type="secondary">{t('docs.noProductMember')}</Text>
   }
   return (
     <Flex gap={8} align="center" wrap>
-      <Text type="secondary">No product architecture pages yet.</Text>
+      <Text type="secondary">{t('docs.noProduct')}</Text>
       <Button
         icon={<PlusOutlined aria-hidden />}
         onClick={() => navigate(getRouteNewDoc({ path: 'product/' }))}
       >
-        New page
+        {t('docs.newPage')}
       </Button>
     </Flex>
   )
@@ -73,17 +71,14 @@ const NoProductPages = () => {
 const DocsLanding = () => {
   // The same cached query as the tree's own; only read here for the "no product pages" line.
   const { data } = useListDocTreeQuery()
-  useDocumentTitle(`Docs · ${APP_NAME}`)
+  const { t } = useLanguageContext()
+  useDocumentTitle(`${t('docs.title')} · ${APP_NAME}`)
   const pages = data?.pages ?? []
   const hasProduct = pages.some((p) => p.path === 'product' || p.path.startsWith('product/'))
   return (
     <div style={{ maxWidth: 760, minWidth: 0 }}>
-      <Title level={3}>Docs</Title>
-      <Paragraph type="secondary">
-        The team's project pages, the product's architecture and the guides. The tracker's own
-        conventions and architecture sit under Deprecated at the end. Pages marked Maintained in
-        the repo change through pull requests.
-      </Paragraph>
+      <Title level={3}>{t('docs.title')}</Title>
+      <Paragraph type="secondary">{t('docs.landingIntro')}</Paragraph>
       <DocsTree variant="landing" />
       {pages.length > 0 && !hasProduct && (
         <div style={{ marginTop: 16 }}>
@@ -107,6 +102,7 @@ interface SearchState {
  */
 const DocsSearchField = () => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   const navigate = useNavigate()
   const location = useLocation()
   const [params] = useSearchParams()
@@ -155,11 +151,11 @@ const DocsSearchField = () => {
   return (
     <form role="search" onSubmit={(event) => event.preventDefault()} style={{ minWidth: 0 }}>
       <label htmlFor={inputId}>
-        <VisuallyHidden>Search docs</VisuallyHidden>
+        <VisuallyHidden>{t('docs.searchDocs')}</VisuallyHidden>
       </label>
       <Input.Search
         id={inputId}
-        placeholder="Search docs"
+        placeholder={t('docs.searchDocs')}
         allowClear
         value={value}
         aria-describedby={tooShort ? helperId : undefined}
@@ -176,7 +172,7 @@ const DocsSearchField = () => {
           type="secondary"
           style={{ fontSize: token.fontSizeSM, display: 'block', marginTop: 4 }}
         >
-          Type at least 2 characters.
+          {t('docs.searchTooShort')}
         </Text>
       )}
     </form>
@@ -252,15 +248,16 @@ const DocsPageLayout = ({ path, version, isPhone, outline }: LayoutProps) => (
 /** A member on `/docs/_new` (UI-SPEC "403"): writes are the lead's, reading and comments are not. */
 const LeadsOnly = () => {
   const navigate = useNavigate()
+  const { t } = useLanguageContext()
   return (
     <Result
       status="403"
-      title="Leads only"
-      subTitle="Only a team lead can create doc pages. You can read and comment on every page."
+      title={t('docs.leadsOnly')}
+      subTitle={t('docs.leadsOnlySub')}
       style={{ paddingTop: 48 }}
       extra={
         <Button type="primary" onClick={() => navigate(getRouteDocs())}>
-          Go to Docs
+          {t('docs.goToDocs')}
         </Button>
       }
     />
@@ -277,8 +274,9 @@ const NewDoc = ({ isPhone }: { isPhone: boolean }) => {
   const isLead = useSelector(selectIsLead)
   const navigate = useNavigate()
   const location = useLocation()
+  const { t } = useLanguageContext()
   const [initial] = useState(() => parseNewDocQuery(location.search))
-  useDocumentTitle(`New page · Docs · ${APP_NAME}`)
+  useDocumentTitle(`${t('docs.newPage')} · ${t('docs.title')} · ${APP_NAME}`)
   if (!isLead) return <LeadsOnly />
   const back = () => {
     if (location.key !== 'default') navigate(-1)
@@ -305,7 +303,8 @@ const NewDoc = ({ isPhone }: { isPhone: boolean }) => {
 
 /** `/docs?q=…`: the results in the content column, with the landing's tree-less layout. */
 const DocsSearch = ({ q }: { q: string }) => {
-  useDocumentTitle(`Docs · ${APP_NAME}`)
+  const { t } = useLanguageContext()
+  useDocumentTitle(`${t('docs.title')} · ${APP_NAME}`)
   return <DocSearchResults q={q} />
 }
 
@@ -321,6 +320,7 @@ export const DocsPage = () => {
   const splat = (useParams()['*'] ?? '').replace(/\/+$/, '')
   const [params] = useSearchParams()
   const q = params.get('q') ?? ''
+  const { t } = useLanguageContext()
   const isLead = useSelector(selectIsLead)
   // History is lead-only (D-16): a member's `?version=` is ignored and the current page shows.
   const version = isLead ? parseVersion(params.get('version')) : undefined
@@ -380,12 +380,12 @@ export const DocsPage = () => {
       <>
         {showPages && (
           <Button icon={<FolderOutlined aria-hidden />} onClick={() => setPagesOpen(true)}>
-            Pages
+            {t('docs.pagesButton')}
           </Button>
         )}
         {showOutlineButton && (
           <Button icon={<ProfileOutlined aria-hidden />} onClick={() => setOutlineOpen(true)}>
-            On this page
+            {t('docs.onThisPage')}
           </Button>
         )}
       </>
@@ -399,7 +399,7 @@ export const DocsPage = () => {
         <Drawer
           placement="left"
           size={320}
-          title="Docs"
+          title={t('docs.title')}
           open={pagesOpen}
           onClose={() => setPagesOpen(false)}
         >
@@ -410,7 +410,7 @@ export const DocsPage = () => {
         <Drawer
           placement="right"
           size={320}
-          title="On this page"
+          title={t('docs.onThisPage')}
           open={outlineOpen}
           onClose={() => setOutlineOpen(false)}
           afterOpenChange={(open) => {

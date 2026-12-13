@@ -1,6 +1,7 @@
 import { Alert, Button, Flex, Skeleton, Typography, theme } from 'antd'
 import { useListDocCommentsQuery } from '@/entities/Doc'
 import { DocCommentForm, DocCommentItem } from '@/features/DocComments'
+import { useLanguageContext } from '@/shared/lib/language'
 
 const { Text, Title } = Typography
 
@@ -15,6 +16,7 @@ interface Props {
  */
 export const CommentsSection = ({ pageId }: Props) => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   // `currentData`: never another page's comments while this page's list loads (WR-01).
   const { currentData: data, isLoading, isFetching, isError, refetch } = useListDocCommentsQuery({
     pageId,
@@ -29,14 +31,14 @@ export const CommentsSection = ({ pageId }: Props) => {
       <Alert
         type="error"
         showIcon
-        title="Couldn't load the comments."
-        action={<Button onClick={() => void refetch()}>Reload comments</Button>}
+        title={t('docs.commentsLoadError')}
+        action={<Button onClick={() => void refetch()}>{t('docs.reloadComments')}</Button>}
       />
     )
   } else if (comments.length === 0) {
     list = (
       <Text type="secondary" style={{ fontSize: token.fontSize }}>
-        No comments yet. Ask a question or point out something that's out of date.
+        {t('docs.commentsEmpty')}
       </Text>
     )
   } else {
@@ -53,7 +55,7 @@ export const CommentsSection = ({ pageId }: Props) => {
     // `:` is never in a heading anchor (the slugger drops it), so no body heading can take this id.
     <section aria-labelledby={`doc:comments:${pageId}`} style={{ marginTop: 16 }}>
       <Title level={5} id={`doc:comments:${pageId}`} style={{ marginTop: 0 }}>
-        Comments
+        {t('docs.commentsTitle')}
       </Title>
       <Flex vertical gap={16}>
         {list}

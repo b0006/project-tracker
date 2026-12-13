@@ -15,6 +15,7 @@ import {
 } from '@/entities/Doc'
 import { selectIsLead } from '@/entities/User'
 import { getRouteDoc, getRouteNewDoc } from '@/shared/const/router'
+import { useLanguageContext } from '@/shared/lib/language'
 import './DocsTree.css'
 
 const { Text } = Typography
@@ -56,6 +57,7 @@ const toTreeData = (nodes: DocTreeNode[]): DocsTreeDataNode[] =>
 export const NewPageButton = ({ onNavigate }: { onNavigate?: () => void }) => {
   const navigate = useNavigate()
   const screens = Grid.useBreakpoint()
+  const { t } = useLanguageContext()
   return (
     <Button
       size={screens.md === false ? 'middle' : 'small'}
@@ -65,7 +67,7 @@ export const NewPageButton = ({ onNavigate }: { onNavigate?: () => void }) => {
         navigate(getRouteNewDoc({ path: 'product/' }))
       }}
     >
-      New page
+      {t('docs.newPage')}
     </Button>
   )
 }
@@ -77,14 +79,15 @@ export const NewPageButton = ({ onNavigate }: { onNavigate?: () => void }) => {
  */
 export const DocsTree = ({ currentPath, variant, onNavigate }: Props) => {
   const { token } = theme.useToken()
+  const { language, t } = useLanguageContext()
   const isLead = useSelector(selectIsLead)
   const { data, isError, refetch } = useListDocTreeQuery(undefined, {
     refetchOnFocus: true,
     refetchOnMountOrArgChange: true,
   })
   const tree = useMemo(
-    () => buildTree(data?.pages ?? [], { currentPath }),
-    [data, currentPath],
+    () => buildTree(data?.pages ?? [], { currentPath, language }),
+    [data, currentPath, language],
   )
   const treeData = useMemo(() => toTreeData(tree.groups), [tree])
 
@@ -157,9 +160,9 @@ export const DocsTree = ({ currentPath, variant, onNavigate }: Props) => {
         image={Empty.PRESENTED_IMAGE_SIMPLE}
         description={
           <>
-            <Text strong>No docs yet</Text>
+            <Text strong>{t('docs.noDocs')}</Text>
             <br />
-            <Text type="secondary">The repo docs show up here after the next release syncs them.</Text>
+            <Text type="secondary">{t('docs.noDocsHint')}</Text>
           </>
         }
       >
@@ -183,9 +186,9 @@ export const DocsTree = ({ currentPath, variant, onNavigate }: Props) => {
       <Alert
         type="error"
         showIcon
-        title="Couldn't load the docs."
-        description="Check your connection and try again."
-        action={<Button onClick={() => void refetch()}>Reload docs</Button>}
+        title={t('docs.treeLoadError')}
+        description={t('docs.checkConnection')}
+        action={<Button onClick={() => void refetch()}>{t('docs.reloadDocs')}</Button>}
       />
     )
   } else {
@@ -197,7 +200,7 @@ export const DocsTree = ({ currentPath, variant, onNavigate }: Props) => {
   const showNewPage = isLead && variant !== 'landing' && !(data && data.pages.length === 0)
 
   return (
-    <nav aria-label="Docs pages" className={`docs-tree docs-tree-${variant}`}>
+    <nav aria-label={t('docs.treeNav')} className={`docs-tree docs-tree-${variant}`}>
       {showNewPage && (
         <div style={{ marginBottom: 12 }}>
           <NewPageButton onNavigate={onNavigate} />

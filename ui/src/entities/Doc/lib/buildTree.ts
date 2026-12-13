@@ -1,3 +1,5 @@
+import type { Language } from '@/shared/const/languages'
+import { translate, type TranslationKey } from '@/shared/lib/i18n'
 import type { DocTreeRow } from '../model/types'
 
 /**
@@ -41,23 +43,24 @@ export interface DocTree {
   expandedKeys: string[]
 }
 
-const GROUP_LABELS: Record<string, string> = {
-  project: 'Project',
-  product: 'Product architecture',
+// The fixed group labels are UI copy (`docs.group*`); folder labels fall back to a page title or
+// the capitalised path segment, which are data and never translate.
+const GROUP_KEYS: Readonly<Record<string, TranslationKey>> = {
+  project: 'docs.groupProject',
+  product: 'docs.groupProduct',
   // The generated schema page (Phase 11, D-12): its own group, never inside Deprecated.
-  generated: 'Generated',
-  guides: 'Guides',
-  conventions: 'Team conventions',
-  tracker: 'Tracker architecture',
+  generated: 'docs.groupGenerated',
+  guides: 'docs.groupGuides',
+  conventions: 'docs.groupConventions',
+  tracker: 'docs.groupTracker',
 }
 /** First segments shown inside the Deprecated group, in this order. */
 export const DEPRECATED_ROOTS = ['conventions', 'tracker'] as const
-const GROUP_ORDER = Object.keys(GROUP_LABELS).filter(
+const GROUP_ORDER = Object.keys(GROUP_KEYS).filter(
   (k) => !(DEPRECATED_ROOTS as readonly string[]).includes(k),
 )
 /** The synthetic Deprecated group: not a page path (`~` is never valid in one), so no clash. */
 export const DEPRECATED_KEY = 'dir:~deprecated'
-export const DEPRECATED_LABEL = 'Deprecated'
 
 /** A page under `conventions/` or `tracker/`: the tracker's own legacy docs. */
 export const isDeprecatedPath = (path: string) =>
@@ -87,10 +90,12 @@ export const ancestorKeys = (currentPath?: string): string[] => {
 }
 
 /** The label of the folder at `prefix`, given the pages by path. */
-const labelFor = (prefix: string, byPath: Map<string, DocTreeRow>) => {
+const labelFor = (prefix: string, byPath: Map<string, DocTreeRow>, language: Language) => {
   // Own keys only: `constructor` is a valid path segment and a prototype key (WR-06).
-  if (!prefix.includes('/') && Object.hasOwn(GROUP_LABELS, prefix)) return GROUP_LABELS[prefix]
-  if (ADR_FOLDERS.has(prefix)) return 'ADRs'
+  if (!prefix.includes('/') && Object.hasOwn(GROUP_KEYS, prefix)) {
+    return translate(language, GROUP_KEYS[prefix])
+  }
+  if (ADR_FOLDERS.has(prefix)) return translate(language, 'docs.groupAdrs')
   return byPath.get(prefix)?.title ?? segmentLabel(prefix.slice(prefix.lastIndexOf('/') + 1))
 }
 
@@ -132,18 +137,27 @@ const compareGroups = (a: DocTreeGroup, b: DocTreeGroup) => {
 }
 
 /** The breadcrumb above a page: its group and folder labels; the page itself is not repeated. */
-export const breadcrumbLabels = (path: string, rows: readonly DocTreeRow[] = []): string[] => {
+export const breadcrumbLabels = (
+  path: string,
+  rows: readonly DocTreeRow[] = [],
+  language: Language = 'en',
+): string[] => {
   const byPath = new Map(rows.map((r) => [r.path, r]))
   const segments = path.split('/')
   const crumbs = segments
     .slice(0, -1)
-    .map((_, i) => labelFor(segments.slice(0, i + 1).join('/'), byPath))
-  return isDeprecatedPath(path) ? [DEPRECATED_LABEL, ...crumbs] : crumbs
+    .map((_, i) => labelFor(segments.slice(0, i + 1).join('/'), byPath, language))
+  return isDeprecatedPath(path)
+    ? [translate(language, 'docs.groupDeprecated'), ...crumbs]
+    : crumbs
 }
 
 export const buildTree = (
   rows: readonly DocTreeRow[],
-  { currentPath }: { currentPath?: string } = {},
+  {
+    currentPath,
+    language = 'en',
+  }: { currentPath?: string; language?: Language } = {},
 ): DocTree => {
   const byPath = new Map(rows.map((r) => [r.path, r]))
   // Every prefix that has something under it is a folder.
@@ -161,7 +175,9 @@ export const buildTree = (
     nodes.set(path, {
       key: isFolder ? folderKey(path) : path,
       path,
-      label: isFolder ? labelFor(path, byPath) : (byPath.get(path)?.title ?? segmentLabel(path)),
+      label: isFolder
+        ? labelFor(path, byPath, language)
+        : (byPath.get(path)?.title ?? segmentLabel(path)),
       page: byPath.get(path) ?? null,
       adrFolder: ADR_FOLDERS.has(path),
       children: [],
@@ -191,7 +207,7 @@ export const buildTree = (
     current.push({
       key: DEPRECATED_KEY,
       path: '~deprecated',
-      label: DEPRECATED_LABEL,
+      label: translate(language, 'docs.groupDeprecated'),
       page: null,
       adrFolder: false,
       children: legacy,

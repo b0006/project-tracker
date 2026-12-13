@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { useListDocBacklinksQuery } from '@/entities/Doc'
 import { TicketKey } from '@/entities/Ticket'
 import { getRouteTicket } from '@/shared/const/router'
+import { useLanguageContext } from '@/shared/lib/language'
 
 const { Title } = Typography
 
@@ -17,6 +18,7 @@ interface Props {
  * are React text.
  */
 export const LinkedFromSection = ({ pageId }: Props) => {
+  const { t } = useLanguageContext()
   // `currentData`: never another page's rows while this page's list loads (WR-01).
   const { currentData: data } = useListDocBacklinksQuery(
     { pageId },
@@ -30,7 +32,7 @@ export const LinkedFromSection = ({ pageId }: Props) => {
   return (
     <section aria-labelledby={headingId} style={{ marginTop: 16 }}>
       <Title level={5} id={headingId} style={{ marginTop: 0 }}>
-        Linked from tickets
+        {t('docs.linkedFromTitle')}
       </Title>
       <Flex vertical gap={8}>
         {items.map((t) => (

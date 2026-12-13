@@ -1,6 +1,7 @@
 import type { MouseEvent, ReactNode } from 'react'
 import { Anchor, Typography, theme, type AnchorProps } from 'antd'
 import type { DocSectionRef } from '@/entities/Doc'
+import { useLanguageContext } from '@/shared/lib/language'
 import { hasOutline, jumpToHeading, replaceHash } from './lib/outline'
 
 const { Text } = Typography
@@ -43,6 +44,7 @@ interface Props {
  */
 export const DocOutline = ({ sections, onNavigate }: Props) => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   if (!hasOutline(sections)) return null
 
   const onClick = (event: MouseEvent<HTMLElement>, link: { title: ReactNode; href: string }) => {
@@ -55,12 +57,12 @@ export const DocOutline = ({ sections, onNavigate }: Props) => {
   }
 
   return (
-    <nav aria-label="On this page" style={{ minWidth: 0 }}>
+    <nav aria-label={t('docs.onThisPage')} style={{ minWidth: 0 }}>
       <Text
         type="secondary"
         style={{ fontSize: token.fontSizeSM, display: 'block', marginBottom: 8 }}
       >
-        On this page
+        {t('docs.onThisPage')}
       </Text>
       <Anchor
         affix={false}

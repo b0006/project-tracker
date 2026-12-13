@@ -3,7 +3,8 @@ import { Alert, Button, Flex, Skeleton, Typography, theme } from 'antd'
 import { Link } from 'react-router-dom'
 import { LeadOnlyTag, useSearchDocsQuery, type DocSearchHit } from '@/entities/Doc'
 import { getRouteDoc } from '@/shared/const/router'
-import { plural } from '@/shared/lib/plural'
+import { counted } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 
 const { Paragraph, Text, Title } = Typography
 
@@ -112,6 +113,7 @@ interface Props {
  */
 export const DocSearchResults = ({ q }: Props) => {
   const { token } = theme.useToken()
+  const { language, t } = useLanguageContext()
   const query = q.trim()
   const tooShort = query.length < DOC_SEARCH_MIN
   // `currentData`: a new query shows its skeleton, never the previous query's rows.
@@ -127,15 +129,12 @@ export const DocSearchResults = ({ q }: Props) => {
   if (tooShort) {
     body = (
       <Text type="secondary" style={small}>
-        Type at least 2 characters.
+        {t('docs.searchTooShort')}
       </Text>
     )
   } else if (hits) {
     body = empty ? (
-      <Paragraph type="secondary">
-        Try fewer or different words. Docs search looks at headings and text. To find a ticket,
-        use Quick open (Ctrl+K or ⌘K).
-      </Paragraph>
+      <Paragraph type="secondary">{t('docs.noResults')}</Paragraph>
     ) : (
       <>
         <Flex vertical gap={8}>
@@ -145,7 +144,7 @@ export const DocSearchResults = ({ q }: Props) => {
         </Flex>
         {hits.length >= DOC_SEARCH_LIMIT && (
           <Text type="secondary" style={{ ...small, display: 'block', marginTop: 8 }}>
-            Showing the first 20 sections. Add a word to narrow it down.
+            {t('docs.firstTwenty')}
           </Text>
         )}
       </>
@@ -155,8 +154,8 @@ export const DocSearchResults = ({ q }: Props) => {
       <Alert
         type="error"
         showIcon
-        title="Couldn't search the docs."
-        action={<Button onClick={() => void refetch()}>Search again</Button>}
+        title={t('docs.searchFailed')}
+        action={<Button onClick={() => void refetch()}>{t('docs.searchAgain')}</Button>}
       />
     )
   } else {
@@ -166,14 +165,23 @@ export const DocSearchResults = ({ q }: Props) => {
   return (
     <div style={{ maxWidth: 760, minWidth: 0 }} data-testid="doc-search-results">
       <Title level={5} style={{ margin: 0, overflowWrap: 'anywhere' }}>
-        {empty ? `No sections match “${query}”` : `Results for “${query}”`}
+        {empty
+          ? t('docs.noSectionsMatch', { query })
+          : t('docs.resultsFor', { query })}
       </Title>
       <Text
         type="secondary"
         aria-live="polite"
         style={{ ...small, display: 'block', marginBottom: 8 }}
       >
-        {hits && !empty ? plural(hits.length, 'section') : ''}
+        {hits && !empty
+          ? counted(hits.length, language, {
+              one: 'section',
+              ruOne: 'раздел',
+              ruFew: 'раздела',
+              ruMany: 'разделов',
+            })
+          : ''}
       </Text>
       {body}
     </div>
