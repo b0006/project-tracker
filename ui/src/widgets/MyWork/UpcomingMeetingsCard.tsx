@@ -61,13 +61,13 @@ interface RowProps {
  * Titles are React text and wrap anywhere.
  */
 const UpcomingRow = ({ occ, viewerZone, now, isLead, small }: RowProps) => {
-  const { t } = useLanguageContext()
+  const { t, language } = useLanguageContext()
   const time = formatMeetingTime(occ.start, {
     viewerZone,
     organizerZone: occ.tz,
     relative: true,
     now,
-  })
+  }, language)
   // `MeetingAnswer` renders nothing where there is nothing to answer (R1 IN-08).
   const answer = (
     <MeetingAnswer

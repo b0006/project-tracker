@@ -1,3 +1,5 @@
+import type { Language } from '@/shared/const/languages'
+import { translate, type TranslationKey } from '@/shared/lib/i18n'
 import {
   MONTHS,
   WEEKDAYS,
@@ -35,9 +37,24 @@ export const KIND_LABELS: Readonly<Record<string, string>> = {
   other: 'Other',
 }
 
+// The worded labels live in the i18n dictionaries (`meetings.kind*`); `KIND_LABELS` stays the
+// English table the form iterates for its option values.
+const KIND_KEYS: Readonly<Record<string, TranslationKey>> = {
+  intro: 'meetings.kindIntro',
+  sync: 'meetings.kindSync',
+  retro: 'meetings.kindRetro',
+  demo: 'meetings.kindDemo',
+  rehearsal: 'meetings.kindRehearsal',
+  one_on_one: 'meetings.kindOneOnOne',
+  other: 'meetings.kindOther',
+}
+
 /** The kind's label; an unknown kind from a newer server reads as itself, capitalised. */
-export const kindLabel = (kind: string): string =>
-  KIND_LABELS[kind] ?? (kind ? kind.charAt(0).toUpperCase() + kind.slice(1) : '')
+export const kindLabel = (kind: string, language: Language = 'en'): string => {
+  const key = Object.hasOwn(KIND_KEYS, kind) ? KIND_KEYS[kind] : undefined
+  if (key) return translate(language, key)
+  return kind ? kind.charAt(0).toUpperCase() + kind.slice(1) : ''
+}
 
 /** True for a strict `YYYY-MM-DD` that is a real calendar date. */
 export const isDayKey = (value: string | null | undefined): value is string => {
@@ -94,13 +111,15 @@ export const formatMeetingDate = (at: Instant, zone: string | null | undefined, 
 /** The lengths the meeting form and the Move modal offer (UI-SPEC "Meeting form"); the rest is Custom. */
 export const MEETING_DURATIONS: readonly number[] = [15, 30, 45, 60, 90]
 
-/** `15 min`, `45 min`, `1 h`, `1 h 30 min`, `8 h`. */
-export const formatDuration = (minutes: number): string => {
+/** `15 min`, `45 min`, `1 h`, `1 h 30 min`, `8 h` — in the reader's language. */
+export const formatDuration = (minutes: number, language: Language = 'en'): string => {
   const total = Math.max(0, Math.round(minutes))
   const h = Math.floor(total / 60)
   const m = total % 60
-  if (h === 0) return `${m} min`
-  return m === 0 ? `${h} h` : `${h} h ${m} min`
+  if (h === 0) return translate(language, 'meetings.durationMinutes', { minutes: m })
+  return m === 0
+    ? translate(language, 'meetings.durationHours', { hours: h })
+    : translate(language, 'meetings.durationHoursMinutes', { hours: h, minutes: m })
 }
 
 export interface MeetingTimeOptions {
@@ -145,8 +164,16 @@ export interface MeetingTime {
  * `Today` / `Tomorrow` (in the viewer's zone) instead of the viewer's weekday; `range` puts the
  * end on the viewer side only, with ` +1 day` when it falls on the viewer's next day. Join
  * `viewer` and `hint` with ` · `.
+ *
+ * `language` switches only the WORDS around the times (`Today`, ` +1 day`, `(your time)`): the
+ * wall clocks, the fixed English weekday/month table and the zone labels (`MSK`, `EST`, cities)
+ * are data and stay verbatim (13-09; 13-16 localises the tables themselves).
  */
-export const formatMeetingTime = (startIso: string, opts: MeetingTimeOptions): MeetingTime => {
+export const formatMeetingTime = (
+  startIso: string,
+  opts: MeetingTimeOptions,
+  language: Language = 'en',
+): MeetingTime => {
   const start = toMs(startIso)
   const v = wallParts(start, opts.viewerZone)
   const o = wallParts(start, opts.organizerZone)
@@ -161,10 +188,12 @@ export const formatMeetingTime = (startIso: string, opts: MeetingTimeOptions): M
     // Ends on the viewer's next day (an end at 00:00 sharp does not count): ` +1 day` (R1 IN-02),
     // unless the row is listed under the end's day with its start's weekday (R2 WR-03).
     const endDate = wallParts(end - 60_000, opts.viewerZone).date
-    if (endDate !== v.date && !(carried && endDate === opts.listedOn)) time = `${time} +1 day`
+    if (endDate !== v.date && !(carried && endDate === opts.listedOn)) {
+      time = `${time}${translate(language, 'meetings.nextDay')}`
+    }
   }
 
-  const word = dayWord(v, opts)
+  const word = dayWord(v, opts, language)
   const showWord =
     carried || !sameDate || opts.weekday !== false || (opts.relative && word !== v.weekday)
   const when = showWord ? `${word} ${time}` : time
@@ -172,15 +201,16 @@ export const formatMeetingTime = (startIso: string, opts: MeetingTimeOptions): M
   if (sameClock) return { viewer: when, when, hint: null }
   const label = zoneLabel(opts.organizerZone, start)
   const hint = sameDate ? `${o.time} ${label}` : `${o.weekday} ${o.time} ${label}`
-  return { viewer: `${when} (your time)`, when, hint }
+  const viewer = translate(language, 'meetings.viewerYourTime', { when })
+  return { viewer, when, hint }
 }
 
 /** The viewer's day word: `Today` / `Tomorrow` under `relative`, else the weekday. */
-const dayWord = (v: WallParts, opts: MeetingTimeOptions): string => {
+const dayWord = (v: WallParts, opts: MeetingTimeOptions, language: Language): string => {
   if (!opts.relative || opts.now === undefined) return v.weekday
   const today = dayKeyOf(opts.now, opts.viewerZone)
-  if (v.date === today) return 'Today'
-  if (v.date === shiftDayKey(today, 1)) return 'Tomorrow'
+  if (v.date === today) return translate(language, 'meetings.today')
+  if (v.date === shiftDayKey(today, 1)) return translate(language, 'meetings.tomorrow')
   return v.weekday
 }
 
@@ -275,10 +305,17 @@ export interface RepeatSource {
  * `Every Thu at 20:00 MSK · 1 h`, `Every 2 weeks on Thu at 20:00 MSK · 1 h 30 min` or
  * `One-off · 15 min`, plus ` · until Thu 17 Dec` (with the year when it is not the current one in
  * that zone at `now`) for a repeat with an end. The zone label is taken at the series' start.
+ * Only the words translate; the weekday, times and zone label stay verbatim (13-09).
  */
-export const describeRepeat = (series: RepeatSource, now: Instant = Date.now()): string => {
-  const duration = formatDuration(series.duration_min)
-  if (series.recurrence !== 'weekly' && series.recurrence !== 'biweekly') return `One-off · ${duration}`
+export const describeRepeat = (
+  series: RepeatSource,
+  now: Instant = Date.now(),
+  language: Language = 'en',
+): string => {
+  const duration = formatDuration(series.duration_min, language)
+  if (series.recurrence !== 'weekly' && series.recurrence !== 'biweekly') {
+    return translate(language, 'meetings.repeatOnce', { duration })
+  }
   const day = series.start_local.slice(0, 10)
   const time = series.start_local.slice(11, 16)
   const weekday = isDayKey(day) ? WEEKDAYS[weekdayOf(day)] : ''
@@ -289,8 +326,9 @@ export const describeRepeat = (series: RepeatSource, now: Instant = Date.now()):
   const where = `${time} ${zoneLabel(series.tz, at)}`
   const line =
     series.recurrence === 'weekly'
-      ? `Every ${weekday} at ${where} · ${duration}`
-      : `Every 2 weeks on ${weekday} at ${where} · ${duration}`
+      ? translate(language, 'meetings.repeatWeekly', { weekday, where, duration })
+      : translate(language, 'meetings.repeatBiweekly', { weekday, where, duration })
   if (!series.until_date || !isDayKey(series.until_date)) return line
-  return `${line} · until ${formatDayKey(series.until_date, wallParts(toMs(now), series.tz).year)}`
+  const until = formatDayKey(series.until_date, wallParts(toMs(now), series.tz).year)
+  return `${line}${translate(language, 'meetings.repeatUntil', { day: until })}`
 }

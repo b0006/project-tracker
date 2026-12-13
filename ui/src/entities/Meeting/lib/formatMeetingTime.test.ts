@@ -9,6 +9,7 @@ import {
   FIRST_WEEK,
   formatWeekLabel,
   isShownWeek,
+  kindLabel,
   LAST_WEEK,
   meetingTimeText,
   mondayOf,
@@ -79,7 +80,7 @@ const PINNED: Row[] = [
 
 describe('formatMeetingTime: the pinned table (D-07, U3, U5)', () => {
   it.each(PINNED)('viewer %s, organizer %s, start %s, %o → %s', (viewer, organizer, start, opts, out) => {
-    const t = formatMeetingTime(start, { viewerZone: viewer, organizerZone: organizer, ...opts })
+    const t = formatMeetingTime(start, { viewerZone: viewer, organizerZone: organizer, ...opts }, 'en')
     expect(t.viewer + (t.hint ? ' · ' + t.hint : '')).toBe(out)
     expect(meetingTimeText(t)).toBe(out)
   })
@@ -87,22 +88,26 @@ describe('formatMeetingTime: the pinned table (D-07, U3, U5)', () => {
   it('an organizer zone Intl does not know (Mars/Olympus) falls back to the browser zone; nothing throws', () => {
     mockBrowserZone('Europe/Moscow')
     const opts = { viewerZone: 'Europe/Moscow', organizerZone: 'Mars/Olympus' }
-    expect(() => formatMeetingTime(START, opts)).not.toThrow()
-    expect(meetingTimeText(formatMeetingTime(START, opts))).toBe('Thu 20:00')
+    expect(() => formatMeetingTime(START, opts, 'en')).not.toThrow()
+    expect(meetingTimeText(formatMeetingTime(START, opts, 'en'))).toBe('Thu 20:00')
     mockBrowserZone('Asia/Yekaterinburg')
-    expect(meetingTimeText(formatMeetingTime(START, opts))).toBe(
+    expect(meetingTimeText(formatMeetingTime(START, opts, 'en'))).toBe(
       'Thu 20:00 (your time) · 22:00 Yekaterinburg',
     )
   })
 
   it('keeps the viewer time apart from "(your time)" for the 600 part of a row (U7)', () => {
-    const t = formatMeetingTime(START, {
-      viewerZone: 'Asia/Vladivostok',
-      organizerZone: 'Europe/Moscow',
-      range: true,
-      weekday: false,
-      endIso: END,
-    })
+    const t = formatMeetingTime(
+      START,
+      {
+        viewerZone: 'Asia/Vladivostok',
+        organizerZone: 'Europe/Moscow',
+        range: true,
+        weekday: false,
+        endIso: END,
+      },
+      'en',
+    )
     expect(t).toEqual({
       when: 'Fri 03:00–04:00',
       viewer: 'Fri 03:00–04:00 (your time)',
@@ -132,6 +137,50 @@ describe('formatMeetingTime: the pinned table (D-07, U3, U5)', () => {
   })
 })
 
+// 13-09: the words around the times switch language; the wall clocks, the English weekday/month
+// table and the zone labels (`MSK`) are data and never move (UI-SPEC D-07, core/meeting_time rule).
+describe('formatMeetingTime: the ru wording (13-09)', () => {
+  it('the (your time) hint and the Today / Tomorrow words read Russian', () => {
+    const yours = meetingTimeText(
+      formatMeetingTime(START, { viewerZone: 'Asia/Yekaterinburg', organizerZone: 'Europe/Moscow' }, 'ru'),
+    )
+    expect(yours).toBe('Thu 22:00 (ваше время) · 20:00 MSK')
+    expect(
+      meetingTimeText(
+        formatMeetingTime(
+          START,
+          { viewerZone: 'Europe/Moscow', organizerZone: 'Europe/Moscow', relative: true, now: TODAY_MOSCOW },
+          'ru',
+        ),
+      ),
+    ).toBe('Сегодня 20:00')
+    expect(
+      meetingTimeText(
+        formatMeetingTime(
+          START,
+          { viewerZone: 'Asia/Vladivostok', organizerZone: 'Europe/Moscow', relative: true, now: TODAY_MOSCOW },
+          'ru',
+        ),
+      ),
+    ).toBe('Завтра 03:00 (ваше время) · Thu 20:00 MSK')
+  })
+
+  it('the day-crossing marker reads +1 д.', () => {
+    const t = formatMeetingTime(
+      '2026-11-12T18:30:00Z',
+      {
+        viewerZone: 'Asia/Yekaterinburg',
+        organizerZone: 'Europe/Moscow',
+        endIso: '2026-11-12T19:30:00Z',
+        range: true,
+        weekday: true,
+      },
+      'ru',
+    )
+    expect(meetingTimeText(t)).toBe('Thu 23:30–00:30 +1 д. (ваше время) · 21:30 MSK')
+  })
+})
+
 describe('a range across the viewer\'s midnight (R1 IN-02)', () => {
   it.each([
     // 23:30–00:30 Moscow (20:30Z–21:30Z).
@@ -141,24 +190,32 @@ describe('a range across the viewer\'s midnight (R1 IN-02)', () => {
     // An end at 00:00 sharp stays on the day.
     ['Europe/Moscow', '2026-11-12T20:00:00Z', '2026-11-12T21:00:00Z', '23:00–00:00'],
   ])('%s: %s–%s reads %j', (viewerZone, start, end, out) => {
-    const t = formatMeetingTime(start, {
-      viewerZone,
-      organizerZone: 'Europe/Moscow',
-      endIso: end,
-      range: true,
-      weekday: false,
-    })
+    const t = formatMeetingTime(
+      start,
+      {
+        viewerZone,
+        organizerZone: 'Europe/Moscow',
+        endIso: end,
+        range: true,
+        weekday: false,
+      },
+      'en',
+    )
     expect(meetingTimeText(t)).toBe(out)
   })
 
   it('the viewer side carries the marker before "(your time)"', () => {
-    const t = formatMeetingTime('2026-11-12T18:30:00Z', {
-      viewerZone: 'Asia/Yekaterinburg',
-      organizerZone: 'Europe/Moscow',
-      endIso: '2026-11-12T19:30:00Z',
-      range: true,
-      weekday: true,
-    })
+    const t = formatMeetingTime(
+      '2026-11-12T18:30:00Z',
+      {
+        viewerZone: 'Asia/Yekaterinburg',
+        organizerZone: 'Europe/Moscow',
+        endIso: '2026-11-12T19:30:00Z',
+        range: true,
+        weekday: true,
+      },
+      'en',
+    )
     expect(meetingTimeText(t)).toBe('Thu 23:30–00:30 +1 day (your time) · 21:30 MSK')
   })
 })
@@ -166,14 +223,18 @@ describe('a range across the viewer\'s midnight (R1 IN-02)', () => {
 describe('a row listed under another day than its start (R2 WR-03)', () => {
   const late = (listedOn: string | undefined, end = '2026-11-12T21:30:00Z') =>
     meetingTimeText(
-      formatMeetingTime('2026-11-12T20:30:00Z', {
-        viewerZone: 'Europe/Moscow',
-        organizerZone: 'Europe/Moscow',
-        endIso: end,
-        range: true,
-        weekday: false,
-        listedOn,
-      }),
+      formatMeetingTime(
+        '2026-11-12T20:30:00Z',
+        {
+          viewerZone: 'Europe/Moscow',
+          organizerZone: 'Europe/Moscow',
+          endIso: end,
+          range: true,
+          weekday: false,
+          listedOn,
+        },
+        'en',
+      ),
     )
 
   it.each([
@@ -211,7 +272,24 @@ describe('formatDuration', () => {
     [90, '1 h 30 min'],
     [480, '8 h'],
   ])('%i → %s', (minutes, out) => {
-    expect(formatDuration(minutes)).toBe(out)
+    expect(formatDuration(minutes, 'en')).toBe(out)
+  })
+
+  it('reads мин / ч under ru (13-09)', () => {
+    expect(formatDuration(15, 'ru')).toBe('15 мин')
+    expect(formatDuration(60, 'ru')).toBe('1 ч')
+    expect(formatDuration(90, 'ru')).toBe('1 ч 30 мин')
+  })
+})
+
+describe('kindLabel', () => {
+  it('keeps the English words under en and reads Russian under ru; 1:1 is a symbol (13-09)', () => {
+    expect(kindLabel('sync', 'en')).toBe('Sync')
+    expect(kindLabel('one_on_one', 'en')).toBe('1:1')
+    expect(kindLabel('sync', 'ru')).toBe('Синк')
+    expect(kindLabel('one_on_one', 'ru')).toBe('1:1')
+    // An unknown kind from a newer server reads as itself in both languages.
+    expect(kindLabel('kickoff', 'ru')).toBe('Kickoff')
   })
 })
 
@@ -322,33 +400,43 @@ describe('describeRepeat (the Drawer repeat line, in the organizer’s zone)', (
   }
 
   it('weekly', () => {
-    expect(describeRepeat(series, NOW)).toBe('Every Thu at 20:00 MSK · 1 h')
+    expect(describeRepeat(series, NOW, 'en')).toBe('Every Thu at 20:00 MSK · 1 h')
   })
 
   it('every 2 weeks', () => {
-    expect(describeRepeat({ ...series, recurrence: 'biweekly', duration_min: 90 }, NOW)).toBe(
-      'Every 2 weeks on Thu at 20:00 MSK · 1 h 30 min',
-    )
+    expect(
+      describeRepeat({ ...series, recurrence: 'biweekly', duration_min: 90 }, NOW, 'en'),
+    ).toBe('Every 2 weeks on Thu at 20:00 MSK · 1 h 30 min')
   })
 
   it('one-off', () => {
-    expect(describeRepeat({ ...series, recurrence: 'once', duration_min: 15 }, NOW)).toBe(
+    expect(describeRepeat({ ...series, recurrence: 'once', duration_min: 15 }, NOW, 'en')).toBe(
       'One-off · 15 min',
     )
   })
 
   it('with an end date', () => {
-    expect(describeRepeat({ ...series, until_date: '2026-12-17' }, NOW)).toBe(
+    expect(describeRepeat({ ...series, until_date: '2026-12-17' }, NOW, 'en')).toBe(
       'Every Thu at 20:00 MSK · 1 h · until Thu 17 Dec',
     )
-    expect(describeRepeat({ ...series, until_date: '2027-01-07' }, NOW)).toBe(
+    expect(describeRepeat({ ...series, until_date: '2027-01-07' }, NOW, 'en')).toBe(
       'Every Thu at 20:00 MSK · 1 h · until Thu 7 Jan 2027',
     )
   })
 
   it('names a non-Moscow organizer zone by its label (EST in winter)', () => {
     expect(
-      describeRepeat({ ...series, tz: 'America/New_York', start_local: '2026-11-12T09:30' }, NOW),
+      describeRepeat({ ...series, tz: 'America/New_York', start_local: '2026-11-12T09:30' }, NOW, 'en'),
     ).toBe('Every Thu at 09:30 EST · 1 h')
+  })
+
+  it('words the line in Russian under ru, times and labels verbatim (13-09)', () => {
+    expect(describeRepeat(series, NOW, 'ru')).toBe('Кажд. Thu в 20:00 MSK · 1 ч')
+    expect(describeRepeat({ ...series, until_date: '2026-12-17' }, NOW, 'ru')).toBe(
+      'Кажд. Thu в 20:00 MSK · 1 ч · до Thu 17 Dec',
+    )
+    expect(describeRepeat({ ...series, recurrence: 'once', duration_min: 15 }, NOW, 'ru')).toBe(
+      'Разово · 15 мин',
+    )
   })
 })

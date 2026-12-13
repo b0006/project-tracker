@@ -1,6 +1,8 @@
 import { useId } from 'react'
 import { Button, Tag, Tooltip, Typography, theme } from 'antd'
 import { StopOutlined, VideoCameraOutlined } from '@ant-design/icons'
+import { counted } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 import { formatClock } from '@/shared/lib/timeZone'
 import { VisuallyHidden } from '@/shared/ui/VisuallyHidden'
 import type { RsvpCounts as RsvpCountsData } from '@/shared/api'
@@ -12,7 +14,10 @@ const { Text } = Typography
 const TAG = { marginInlineEnd: 0 } as const
 
 /** The kind tag: neutral, worded (U14). */
-export const KindTag = ({ kind }: { kind: string }) => <Tag style={TAG}>{kindLabel(kind)}</Tag>
+export const KindTag = ({ kind }: { kind: string }) => {
+  const { language } = useLanguageContext()
+  return <Tag style={TAG}>{kindLabel(kind, language)}</Tag>
+}
 
 interface StatusProps {
   /** `scheduled` | `moved` | `skipped` | `cancelled` (the server's occurrence status). */
@@ -33,31 +38,32 @@ interface StatusProps {
  * for a plain scheduled occurrence.
  */
 export const MeetingStatusTag = ({ status, inProgress, movedFrom, viewerZone, now }: StatusProps) => {
+  const { t } = useLanguageContext()
   if (status === 'cancelled') {
     return (
       <Tag icon={<StopOutlined aria-hidden />} style={TAG}>
-        Cancelled
+        {t('meetings.statusCancelled')}
       </Tag>
     )
   }
-  if (status === 'skipped') return <Tag style={TAG}>Skipped</Tag>
+  if (status === 'skipped') return <Tag style={TAG}>{t('meetings.statusSkipped')}</Tag>
   if (inProgress) {
     return (
       <Tag color="success" style={TAG}>
-        Now
+        {t('meetings.statusNow')}
       </Tag>
     )
   }
   if (status === 'moved') {
     const from = movedFrom
-      ? `Moved from ${formatMeetingDate(movedFrom, viewerZone, now)} ${formatClock(
-          new Date(movedFrom),
-          viewerZone,
-        )}`
+      ? t('meetings.movedFrom', {
+          day: formatMeetingDate(movedFrom, viewerZone, now),
+          clock: formatClock(new Date(movedFrom), viewerZone),
+        })
       : undefined
     const tag = (
       <Tag color="warning" variant="outlined" style={TAG} tabIndex={from ? 0 : undefined}>
-        Moved
+        {t('meetings.statusMoved')}
       </Tag>
     )
     return from ? <Tooltip title={from}>{tag}</Tooltip> : tag
@@ -71,15 +77,53 @@ export const MeetingStatusTag = ({ status, inProgress, movedFrom, viewerZone, no
  */
 export const RsvpCounts = ({ counts }: { counts: RsvpCountsData }) => {
   const { token } = theme.useToken()
+  const { language, t } = useLanguageContext()
   const parts = [
-    counts.going > 0 ? `${counts.going} going` : null,
-    counts.maybe > 0 ? `${counts.maybe} maybe` : null,
-    counts.cant > 0 ? `${counts.cant} can't` : null,
+    counts.going > 0
+      ? counted(counts.going, language, {
+          one: 'going',
+          many: 'going',
+          ruOne: 'пойдёт',
+          ruFew: 'пойдут',
+          ruMany: 'пойдут',
+        })
+      : null,
+    counts.maybe > 0
+      ? counted(counts.maybe, language, {
+          one: 'maybe',
+          many: 'maybe',
+          ruOne: 'может',
+          ruFew: 'могут',
+          ruMany: 'могут',
+        })
+      : null,
+    counts.cant > 0
+      ? counted(counts.cant, language, {
+          one: "can't",
+          many: "can't",
+          ruOne: 'не сможет',
+          ruFew: 'не смогут',
+          ruMany: 'не смогут',
+        })
+      : null,
   ].filter((p): p is string => p !== null)
   const text =
     parts.length === 0
-      ? 'No answers yet'
-      : [...parts, ...(counts.none > 0 ? [`${counts.none} no answer`] : [])].join(' · ')
+      ? t('meetings.noAnswersYet')
+      : [
+          ...parts,
+          ...(counts.none > 0
+            ? [
+                counted(counts.none, language, {
+                  one: 'no answer',
+                  many: 'no answer',
+                  ruOne: 'не ответил',
+                  ruFew: 'не ответили',
+                  ruMany: 'не ответили',
+                }),
+              ]
+            : []),
+        ].join(' · ')
   return (
     <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
       {text}
@@ -104,6 +148,7 @@ interface JoinProps {
  */
 export const JoinButton = ({ url, start, end, now }: JoinProps) => {
   const hintId = useId()
+  const { t } = useLanguageContext()
   const startMs = Date.parse(start)
   const endMs = Date.parse(end)
   if (!isSafeCallUrl(url) || !(now < endMs)) return null
@@ -118,9 +163,9 @@ export const JoinButton = ({ url, start, end, now }: JoinProps) => {
         rel="noopener noreferrer"
         aria-describedby={hintId}
       >
-        {soon ? 'Join now' : 'Join'}
+        {soon ? t('meetings.joinNow') : t('meetings.join')}
       </Button>
-      <VisuallyHidden id={hintId}>(opens in a new tab)</VisuallyHidden>
+      <VisuallyHidden id={hintId}>{t('meetings.opensNewTab')}</VisuallyHidden>
     </>
   )
 }
