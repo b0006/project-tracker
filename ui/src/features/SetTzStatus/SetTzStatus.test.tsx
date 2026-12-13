@@ -10,6 +10,19 @@ import { useGetTzItemQuery, useListTzItemsQuery, type TzItemRow } from '@/entiti
 import { clearAccessToken, rtkApi, setAccessToken, trackerApi } from '@/shared/api'
 import { AcceptSuggestionButton, TzStatusSelect } from './index'
 
+// The Select, the button and their toasts read the language context; English keeps the assertions.
+vi.mock('@/shared/lib/language', async () => {
+  const { translate } = await import('@/shared/lib/i18n')
+  return {
+    useLanguageContext: () => ({
+      language: 'en' as const,
+      setLanguage: vi.fn(),
+      t: (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
+        translate('en', key, params),
+    }),
+  }
+})
+
 // AntD's Select and Tooltip measure themselves; jsdom has no ResizeObserver.
 class NoopResizeObserver {
   observe() {}

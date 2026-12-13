@@ -3,6 +3,8 @@ import { Alert, Button, Flex, Modal, Skeleton, Typography, Upload, theme } from 
 import { ImportOutlined, InboxOutlined } from '@ant-design/icons'
 import { useImportTzMutation, type TzImportReport } from '@/entities/TzItem'
 import { GENERIC_ERROR, errorMessage, getErrorCode, getErrorExtra } from '@/shared/api'
+import type { TranslationKey } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 import { ImportTzPreview, ImportTzProblems, ImportTzResult } from './ImportTzPreview'
 import {
   isJsonObject,
@@ -43,9 +45,10 @@ type Step =
 
 type FileProblem = 'too_large' | 'invalid_json'
 
-const FILE_PROBLEM_COPY: Record<FileProblem, string> = {
-  too_large: 'This file is larger than 2 MB. Pick the roadmap .json file.',
-  invalid_json: "This file isn't valid JSON. Pick the roadmap .json file.",
+// The copy is the roadmap importer's word for word (the ТЗ rides in the roadmap file): reuse its keys.
+const FILE_PROBLEM_KEYS: Record<FileProblem, TranslationKey> = {
+  too_large: 'roadmap.import.tooLarge',
+  invalid_json: 'roadmap.import.invalidJson',
 }
 
 const PICK: Step = { kind: 'pick' }
@@ -54,10 +57,13 @@ const PICK: Step = { kind: 'pick' }
  * Why an Apply failed, after "Nothing was changed.": the code's line when it has one (a lead
  * demoted since the preview, 413), else the connection hint, since a retry may then work.
  */
-const applyErrorLine = (code: string | undefined): string => {
-  if (code === 'payload_too_large') return FILE_PROBLEM_COPY.too_large
+const applyErrorLine = (
+  code: string | undefined,
+  t: (key: TranslationKey, params?: Record<string, string | number>) => string,
+): string => {
+  if (code === 'payload_too_large') return t('roadmap.import.tooLarge')
   const copy = errorMessage(code)
-  return copy === GENERIC_ERROR ? 'Check your connection and try again.' : copy
+  return copy === GENERIC_ERROR ? t('tz.checkConnection') : copy
 }
 
 /** The `invalid_tz_file` step from the error body's `errors` (untrusted). */
@@ -78,6 +84,7 @@ export interface ImportTzModalProps {
  */
 export const ImportTzModal = ({ open, onClose }: ImportTzModalProps) => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   const [importTz] = useImportTzMutation()
   const [step, setStep] = useState<Step>(PICK)
   // Each pick, Choose another file and close bumps this, so a late answer for an old pick is
@@ -168,7 +175,7 @@ export const ImportTzModal = ({ open, onClose }: ImportTzModalProps) => {
         doc.current = null
         setStep(invalidStep(e))
       } else {
-        setStep({ kind: 'preview', filename, report, applyError: applyErrorLine(code) })
+        setStep({ kind: 'preview', filename, report, applyError: applyErrorLine(code, t) })
       }
     }
   }
@@ -178,12 +185,8 @@ export const ImportTzModal = ({ open, onClose }: ImportTzModalProps) => {
   if (step.kind === 'pick') {
     body = (
       <Flex vertical gap={16}>
-        {step.problem && <Alert type="error" showIcon title={FILE_PROBLEM_COPY[step.problem]} />}
-        <Paragraph style={{ margin: 0 }}>
-          Load the ТЗ items from the roadmap file, like slack-analog-roadmap.json, and link them to
-          the tickets the roadmap import created. Nothing changes until you apply. Items that
-          already exist are never overwritten, and a link someone removed is never put back.
-        </Paragraph>
+        {step.problem && <Alert type="error" showIcon title={t(FILE_PROBLEM_KEYS[step.problem])} />}
+        <Paragraph style={{ margin: 0 }}>{t('tz.import.intro')}</Paragraph>
         <Upload.Dragger
           accept=".json,application/json"
           maxCount={1}
@@ -198,22 +201,22 @@ export const ImportTzModal = ({ open, onClose }: ImportTzModalProps) => {
           <p className="ant-upload-drag-icon">
             <InboxOutlined aria-hidden />
           </p>
-          <p className="ant-upload-text">Choose a roadmap file</p>
+          <p className="ant-upload-text">{t('roadmap.import.chooseFile')}</p>
           <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-            Click or drop a .json file here, up to 2 MB.
+            {t('roadmap.import.dropHint')}
           </Text>
         </Upload.Dragger>
       </Flex>
     )
-    footer = <Button onClick={close}>Cancel import</Button>
+    footer = <Button onClick={close}>{t('roadmap.import.cancel')}</Button>
   } else if (step.kind === 'checking') {
     body = (
       <Flex vertical gap={16}>
-        <Text style={{ overflowWrap: 'anywhere' }}>Checking {step.filename}…</Text>
+        <Text style={{ overflowWrap: 'anywhere' }}>{t('roadmap.import.checking', { filename: step.filename })}</Text>
         <Skeleton active title={false} paragraph={{ rows: 4 }} />
       </Flex>
     )
-    footer = <Button onClick={close}>Cancel import</Button>
+    footer = <Button onClick={close}>{t('roadmap.import.cancel')}</Button>
   } else if (step.kind === 'preview' || step.kind === 'applying') {
     body = (
       <Flex vertical gap={16}>
@@ -221,8 +224,8 @@ export const ImportTzModal = ({ open, onClose }: ImportTzModalProps) => {
           <Alert
             type="error"
             showIcon
-            title="Couldn't apply the import."
-            description={`Nothing was changed. ${step.applyError}`}
+            title={t('roadmap.import.applyErrorTitle')}
+            description={t('roadmap.import.nothingChanged', { reason: step.applyError })}
           />
         )}
         <ImportTzPreview report={step.report} filename={step.filename} />
@@ -231,10 +234,10 @@ export const ImportTzModal = ({ open, onClose }: ImportTzModalProps) => {
     footer = (
       <Flex justify="flex-end" gap={8} wrap>
         <Button type="text" disabled={applying} onClick={close}>
-          Cancel import
+          {t('roadmap.import.cancel')}
         </Button>
         <Button disabled={applying} onClick={chooseAnother}>
-          Choose another file
+          {t('roadmap.import.anotherFile')}
         </Button>
         <Button
           type="primary"
@@ -242,7 +245,7 @@ export const ImportTzModal = ({ open, onClose }: ImportTzModalProps) => {
           disabled={isNothingNew(step.report)}
           onClick={() => void apply()}
         >
-          Apply import
+          {t('roadmap.import.apply')}
         </Button>
       </Flex>
     )
@@ -256,8 +259,8 @@ export const ImportTzModal = ({ open, onClose }: ImportTzModalProps) => {
           <Alert
             type="error"
             showIcon
-            title="Couldn't check the file."
-            description="Check your connection and try again."
+            title={t('roadmap.import.checkFailedTitle')}
+            description={t('tz.checkConnection')}
           />
         ) : (
           <Alert type="error" showIcon title={copy} />
@@ -266,16 +269,16 @@ export const ImportTzModal = ({ open, onClose }: ImportTzModalProps) => {
     footer = (
       <Flex justify="flex-end" gap={8} wrap>
         <Button type="text" onClick={close}>
-          Cancel import
+          {t('roadmap.import.cancel')}
         </Button>
-        <Button onClick={chooseAnother}>Choose another file</Button>
+        <Button onClick={chooseAnother}>{t('roadmap.import.anotherFile')}</Button>
       </Flex>
     )
   } else {
     body = <ImportTzResult report={step.report} />
     footer = (
       <Button type="primary" onClick={close}>
-        Back to ТЗ
+        {t('tz.import.backToTz')}
       </Button>
     )
   }
@@ -283,7 +286,7 @@ export const ImportTzModal = ({ open, onClose }: ImportTzModalProps) => {
   return (
     <Modal
       open={open}
-      title="Import ТЗ"
+      title={t('tz.import.title')}
       width={{ md: 640 }}
       onCancel={close}
       closable={!applying}
@@ -312,8 +315,11 @@ export const ImportTzButton = ({
 }: {
   primary?: boolean
   onOpen: () => void
-}) => (
-  <Button type={primary ? 'primary' : 'default'} icon={<ImportOutlined />} onClick={onOpen}>
-    Import ТЗ
-  </Button>
-)
+}) => {
+  const { t } = useLanguageContext()
+  return (
+    <Button type={primary ? 'primary' : 'default'} icon={<ImportOutlined />} onClick={onOpen}>
+      {t('tz.import.title')}
+    </Button>
+  )
+}

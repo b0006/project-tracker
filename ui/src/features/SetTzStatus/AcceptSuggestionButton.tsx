@@ -6,6 +6,7 @@ import {
   type TzItemRow,
   type TzStatus,
 } from '@/entities/TzItem'
+import { useLanguageContext } from '@/shared/lib/language'
 import { statusChangeError, statusChangedMessage } from './statusChange'
 
 interface Props {
@@ -29,6 +30,7 @@ const isTzStatus = (v: string): v is TzStatus => (TZ_STATUSES as readonly string
 export const AcceptSuggestionButton = ({ item, onPendingChange, disabled = false }: Props) => {
   const { message } = App.useApp()
   const screens = Grid.useBreakpoint()
+  const { language, t } = useLanguageContext()
   const [updateTzItem, { isLoading }] = useUpdateTzItemMutation()
   const { code, suggested_status: suggested } = item
   if (!item.suggestion_differs || !isTzStatus(suggested)) return null
@@ -37,9 +39,9 @@ export const AcceptSuggestionButton = ({ item, onPendingChange, disabled = false
     onPendingChange?.(true)
     try {
       await updateTzItem({ code, tzItemPatch: { status: suggested } }).unwrap()
-      message.success(statusChangedMessage(code, suggested))
+      message.success(statusChangedMessage(code, suggested, language))
     } catch (error) {
-      message.error(statusChangeError(error))
+      message.error(statusChangeError(error, language))
     } finally {
       onPendingChange?.(false)
     }
@@ -48,12 +50,12 @@ export const AcceptSuggestionButton = ({ item, onPendingChange, disabled = false
   return (
     <Button
       size={screens.md ? 'small' : 'middle'}
-      aria-label={`Accept suggestion for ${code}: ${tzStatusWord(suggested)}`}
+      aria-label={t('tz.acceptAria', { code, word: tzStatusWord(suggested, language) })}
       loading={isLoading}
       disabled={disabled && !isLoading}
       onClick={() => void accept()}
     >
-      Accept suggestion
+      {t('tz.accept')}
     </Button>
   )
 }

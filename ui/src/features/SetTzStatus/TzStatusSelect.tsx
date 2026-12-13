@@ -2,14 +2,13 @@ import { useState } from 'react'
 import { App, Select } from 'antd'
 import {
   TZ_STATUSES,
-  TZ_STATUS_WORD,
+  tzStatusWord,
   useUpdateTzItemMutation,
   type TzItemRow,
   type TzStatus,
 } from '@/entities/TzItem'
+import { useLanguageContext } from '@/shared/lib/language'
 import { statusChangeError, statusChangedMessage } from './statusChange'
-
-const OPTIONS = TZ_STATUSES.map((value) => ({ value, label: TZ_STATUS_WORD[value] }))
 
 interface Props {
   item: TzItemRow
@@ -30,18 +29,20 @@ interface Props {
  */
 export const TzStatusSelect = ({ item, disabled = false, onPendingChange }: Props) => {
   const { message } = App.useApp()
+  const { language, t } = useLanguageContext()
   const [updateTzItem, { isLoading }] = useUpdateTzItemMutation()
   const [sending, setSending] = useState<TzStatus | null>(null)
   const { code } = item
+  const options = TZ_STATUSES.map((value) => ({ value, label: tzStatusWord(value, language) }))
 
   const onChange = async (status: TzStatus) => {
     setSending(status)
     onPendingChange?.(true)
     try {
       await updateTzItem({ code, tzItemPatch: { status } }).unwrap()
-      message.success(statusChangedMessage(code, status))
+      message.success(statusChangedMessage(code, status, language))
     } catch (error) {
-      message.error(statusChangeError(error))
+      message.error(statusChangeError(error, language))
     } finally {
       setSending(null)
       onPendingChange?.(false)
@@ -50,9 +51,9 @@ export const TzStatusSelect = ({ item, disabled = false, onPendingChange }: Prop
 
   return (
     <Select<TzStatus>
-      aria-label={`Status of ${code}`}
+      aria-label={t('tz.statusAria', { code })}
       value={(sending ?? item.status) as TzStatus}
-      options={OPTIONS}
+      options={options}
       onChange={(status) => void onChange(status)}
       loading={isLoading}
       disabled={isLoading || disabled}

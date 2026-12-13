@@ -2,7 +2,8 @@ import { Fragment } from 'react'
 import { Alert, Collapse, Flex, Result, Typography, theme } from 'antd'
 import { ExclamationCircleOutlined } from '@ant-design/icons'
 import { TzCode, type TzImportReport } from '@/entities/TzItem'
-import { plural } from '@/shared/lib/plural'
+import { counted, type CountForms } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 import {
   fieldWord,
   isNothingNew,
@@ -22,12 +23,45 @@ const { Text } = Typography
 
 const WARNINGS_SHOWN = 20
 
+const ITEM_FORMS: CountForms = {
+  one: 'item',
+  ruOne: 'пункт',
+  ruFew: 'пункта',
+  ruMany: 'пунктов',
+}
+const LINK_FORMS: CountForms = {
+  one: 'link',
+  ruOne: 'связь',
+  ruFew: 'связи',
+  ruMany: 'связей',
+}
+const TICKET_FORMS: CountForms = {
+  one: 'ticket',
+  ruOne: 'тикет',
+  ruFew: 'тикета',
+  ruMany: 'тикетов',
+}
+const WARNING_FORMS: CountForms = {
+  one: 'warning',
+  ruOne: 'предупреждение',
+  ruFew: 'предупреждения',
+  ruMany: 'предупреждений',
+}
+
 /** One summary line: the label, then the parts above zero joined by ·, or "nothing new". */
-const SummaryLine = ({ label, parts }: { label: string; parts: SummaryPart[] }) => (
+const SummaryLine = ({
+  label,
+  parts,
+  nothingWord,
+}: {
+  label: string
+  parts: SummaryPart[]
+  nothingWord: string
+}) => (
   <div data-part="summary-line" style={{ overflowWrap: 'anywhere' }}>
     <Text strong>{label}:</Text>{' '}
     {parts.length === 0
-      ? 'nothing new'
+      ? nothingWord
       : parts.map((p, i) => (
           <Fragment key={i}>
             {i > 0 && ' · '}
@@ -38,12 +72,13 @@ const SummaryLine = ({ label, parts }: { label: string; parts: SummaryPart[] }) 
 )
 
 const Warnings = ({ warnings }: { warnings: string[] }) => {
+  const { language, t } = useLanguageContext()
   const more = warnings.length - WARNINGS_SHOWN
   return (
     <Alert
       type="warning"
       showIcon
-      title={plural(warnings.length, 'warning')}
+      title={counted(warnings.length, language, WARNING_FORMS)}
       description={
         <Flex vertical gap={4}>
           {warnings.slice(0, WARNINGS_SHOWN).map((w, i) => (
@@ -51,8 +86,8 @@ const Warnings = ({ warnings }: { warnings: string[] }) => {
               {w}
             </div>
           ))}
-          {more > 0 && <div>…and {more} more.</div>}
-          <div>Warnings don&apos;t stop the import.</div>
+          {more > 0 && <div>{t('roadmap.import.andMore', { count: more })}</div>}
+          <div>{t('roadmap.import.warningsNote')}</div>
         </Flex>
       }
     />
@@ -77,20 +112,25 @@ const Note = ({ children }: { children: string }) => {
  * them in the tracker.
  */
 const Details = ({ report }: { report: TzImportReport }) => {
+  const { language, t } = useLanguageContext()
   const differ = report.item_rows.filter((r) => r.action === 'differs')
   const skipped = report.link_skips
   const items = []
   if (differ.length > 0) {
     items.push({
       key: 'differ',
-      label: `Items that differ (${differ.length})`,
+      label: t('tz.import.differsPanel', { count: differ.length }),
       children: (
         <Flex vertical gap={8}>
           {differ.map((r) => (
             <div key={r.code} style={{ minWidth: 0 }}>
               <TzCode code={r.code} />
-              <Note>{`Differs in: ${r.fields.map(fieldWord).join(', ')}`}</Note>
-              <Note>The tracker&apos;s version stays.</Note>
+              <Note>
+                {t('roadmap.import.differsIn', {
+                  fields: r.fields.map((f) => fieldWord(f, language)).join(', '),
+                })}
+              </Note>
+              <Note>{t('tz.import.trackerStays')}</Note>
             </div>
           ))}
         </Flex>
@@ -100,13 +140,13 @@ const Details = ({ report }: { report: TzImportReport }) => {
   if (skipped.length > 0) {
     items.push({
       key: 'links-skipped',
-      label: `Links skipped (${skipped.length})`,
+      label: t('tz.import.linksSkippedPanel', { count: skipped.length }),
       children: (
         <Flex vertical gap={8}>
           {skipped.map((s, i) => (
             <div key={i} style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
               <div>{`${s.ticket_key} · ${s.code}`}</div>
-              <Note>Removed in the tracker, so it isn&apos;t added again.</Note>
+              <Note>{t('tz.import.linkRemovedNote')}</Note>
             </div>
           ))}
         </Flex>
@@ -127,10 +167,11 @@ interface PreviewProps {
  */
 export const ImportTzPreview = ({ report, filename }: PreviewProps) => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   return (
     <Flex vertical gap={16}>
       <div style={{ minWidth: 0 }}>
-        <Text strong>Preview</Text>
+        <Text strong>{t('roadmap.import.preview')}</Text>
         <div>
           <Text type="secondary" style={{ fontSize: token.fontSizeSM, overflowWrap: 'anywhere' }}>
             {filename}
@@ -138,13 +179,23 @@ export const ImportTzPreview = ({ report, filename }: PreviewProps) => {
         </div>
       </div>
       <Flex vertical gap={4}>
-        <SummaryLine label="Items" parts={itemParts(report)} />
-        <SummaryLine label="Links" parts={linkParts(report)} />
-        <SummaryLine label="Tickets" parts={ticketParts(report)} />
+        <SummaryLine
+          label={t('tz.import.itemsLabel')}
+          parts={itemParts(report, t)}
+          nothingWord={t('roadmap.import.nothingNew')}
+        />
+        <SummaryLine
+          label={t('tz.import.linksLabel')}
+          parts={linkParts(report, t)}
+          nothingWord={t('roadmap.import.nothingNew')}
+        />
+        <SummaryLine
+          label={t('roadmap.import.ticketsLabel')}
+          parts={ticketParts(report, t)}
+          nothingWord={t('roadmap.import.nothingNew')}
+        />
         <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-          Existing items keep their status and text. New items start as Not started. Links come
-          from the tickets the roadmap import created, and a link someone removed stays removed.
-          Nobody is notified.
+          {t('tz.import.ruleLine', { notStarted: t('tz.statusNotStarted') })}
         </Text>
       </Flex>
       {isNothingNew(report) && (
@@ -153,8 +204,8 @@ export const ImportTzPreview = ({ report, filename }: PreviewProps) => {
           showIcon
           title={
             skipsRemovedLinks(report)
-              ? 'Applying this file would change nothing: everything in it is already in the tracker or was removed there.'
-              : 'Everything in this file is already in the tracker. Applying would change nothing.'
+              ? t('tz.import.nothingNewSkips')
+              : t('roadmap.import.nothingNewPlain')
           }
         />
       )}
@@ -166,30 +217,44 @@ export const ImportTzPreview = ({ report, filename }: PreviewProps) => {
 
 /** Step 3: what the apply created, kept and skipped, from the server's applied report. */
 export const ImportTzResult = ({ report }: { report: TzImportReport }) => {
+  const { language, t } = useLanguageContext()
   const { items, links, tickets_touched: tickets, warnings } = report
   const created = items.create + links.add > 0
   return (
     <Result
       status="success"
-      title="ТЗ imported"
+      title={t('tz.import.resultTitle')}
       subTitle={
         <Flex vertical gap={4}>
           {created ? (
             <div>
-              Created {plural(items.create, 'item')} and {plural(links.add, 'link')} on{' '}
-              {plural(tickets, 'ticket')}.
+              {t('tz.import.createdLine', {
+                items: counted(items.create, language, ITEM_FORMS),
+                links: counted(links.add, language, LINK_FORMS),
+                tickets: counted(tickets, language, TICKET_FORMS),
+              })}
             </div>
           ) : (
-            <div>Nothing new was added.</div>
+            <div>{t('tz.import.noNew')}</div>
           )}
           {items.differs > 0 && (
-            <div>Kept {plural(items.differs, 'item')} that differ from the file.</div>
+            <div>
+              {t('tz.import.keptLine', { items: counted(items.differs, language, ITEM_FORMS) })}
+            </div>
           )}
           {links.skipped_removed > 0 && (
-            <div>Skipped {plural(links.skipped_removed, 'link')} removed in the tracker.</div>
+            <div>
+              {t('tz.import.skippedLinks', {
+                links: counted(links.skipped_removed, language, LINK_FORMS),
+              })}
+            </div>
           )}
           {warnings.length > 0 && (
-            <div>{plural(warnings.length, 'warning')} about codes the ТЗ doesn&apos;t have.</div>
+            <div>
+              {t('tz.import.warningsAbout', {
+                warnings: counted(warnings.length, language, WARNING_FORMS),
+              })}
+            </div>
           )}
         </Flex>
       }
@@ -210,18 +275,19 @@ export const ImportTzProblems = ({
   truncated: boolean
 }) => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   return (
     <Flex vertical gap={8}>
       <Alert
         type="error"
         showIcon
-        title="This file doesn't match the ТЗ format."
-        description="Fix these problems in the file and choose it again."
+        title={t('tz.import.mismatch')}
+        description={t('roadmap.import.fixProblems')}
       />
       {problems.length > 0 && (
         <div
           role="region"
-          aria-label="Problems in the file"
+          aria-label={t('roadmap.import.problemsAria')}
           tabIndex={0}
           style={{ maxHeight: 240, overflow: 'auto' }}
         >
@@ -244,7 +310,7 @@ export const ImportTzProblems = ({
       )}
       {truncated && (
         <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-          Showing the first 50 problems.
+          {t('roadmap.import.firstProblems')}
         </Text>
       )}
     </Flex>

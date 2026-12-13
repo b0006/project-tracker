@@ -1,7 +1,12 @@
 import type { TzImportReport } from '@/entities/TzItem'
+import type { Language } from '@/shared/const/languages'
+import { translate, type TranslationKey } from '@/shared/lib/i18n'
 
 // Pure helpers for the ТЗ import report, kept out of the component files (Fast Refresh needs
-// files that export only components).
+// files that export only components). The wording comes from the i18n dictionaries: lines the ТЗ
+// dialog shares with the roadmap importer reuse its `roadmap.import.*` keys.
+
+type Translate = (key: TranslationKey) => string
 
 /** One summary part: a bold number and its words, e.g. **191** to create. */
 export interface SummaryPart {
@@ -16,27 +21,32 @@ const above = (parts: (SummaryPart | null)[]) =>
 const partOf = (n: number, words: string): SummaryPart => ({ n, words })
 
 /** `Items: {n} to create · {n} unchanged · {n} differ (kept as they are)` (UI-SPEC). */
-export const itemParts = (r: TzImportReport): SummaryPart[] =>
+export const itemParts = (r: TzImportReport, t: Translate): SummaryPart[] =>
   above([
-    partOf(r.items.create, 'to create'),
-    partOf(r.items.unchanged, 'unchanged'),
+    partOf(r.items.create, t('roadmap.import.toCreate')),
+    partOf(r.items.unchanged, t('roadmap.import.unchanged')),
     partOf(
       r.items.differs,
-      r.items.differs === 1 ? 'differs (kept as it is)' : 'differ (kept as they are)',
+      r.items.differs === 1 ? t('roadmap.import.differsKept') : t('tz.import.differKept'),
     ),
   ])
 
 /** `Links: {n} to add · {n} already there · {n} removed in the tracker, skipped` (UI-SPEC). */
-export const linkParts = (r: TzImportReport): SummaryPart[] =>
+export const linkParts = (r: TzImportReport, t: Translate): SummaryPart[] =>
   above([
-    partOf(r.links.add, 'to add'),
-    partOf(r.links.already, 'already there'),
-    partOf(r.links.skipped_removed, 'removed in the tracker, skipped'),
+    partOf(r.links.add, t('roadmap.import.toAdd')),
+    partOf(r.links.already, t('tz.import.alreadyThere')),
+    partOf(r.links.skipped_removed, t('tz.import.removedSkipped')),
   ])
 
 /** `Tickets: {n} get links` (UI-SPEC). */
-export const ticketParts = (r: TzImportReport): SummaryPart[] =>
-  above([partOf(r.tickets_touched, r.tickets_touched === 1 ? 'gets links' : 'get links')])
+export const ticketParts = (r: TzImportReport, t: Translate): SummaryPart[] =>
+  above([
+    partOf(
+      r.tickets_touched,
+      r.tickets_touched === 1 ? t('tz.import.ticketGets') : t('tz.import.ticketGet'),
+    ),
+  ])
 
 /** True when applying the report would write nothing: no item to create and no link to add. */
 export const isNothingNew = (r: TzImportReport) => r.items.create + r.links.add === 0
@@ -50,14 +60,14 @@ export const skipsRemovedLinks = (r: TzImportReport) =>
 
 // The file's field names → the words the lead reads (UI-SPEC "Details"); an unknown one as sent.
 // The server compares only these three (a section is part of the code, so it never differs).
-const FIELD_WORD: Record<string, string> = {
-  text: 'text',
-  optional: 'optional',
-  spec_line: 'spec line',
+const FIELD_KEYS: Record<string, TranslationKey> = {
+  text: 'tz.import.field.text',
+  optional: 'roadmap.import.field.optional',
+  spec_line: 'tz.import.field.specLine',
 }
 
-export const fieldWord = (field: string) =>
-  Object.hasOwn(FIELD_WORD, field) ? FIELD_WORD[field] : field
+export const fieldWord = (field: string, language: Language = 'en'): string =>
+  Object.hasOwn(FIELD_KEYS, field) ? translate(language, FIELD_KEYS[field]) : field
 
 /** One problem the server found in the file (`invalid_tz_file`, `extra.errors`). */
 export interface ImportProblem {

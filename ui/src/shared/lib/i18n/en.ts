@@ -1390,6 +1390,44 @@ export const en = {
   'tz.ticketsSuggest': 'Tickets suggest',
   'tz.ticketsLine': 'Tickets:',
   'tz.noTickets': 'No tickets linked.',
+  'tz.statusAria': 'Status of {code}',
+  'tz.statusToast': '{code} is now {word}.',
+  'tz.accept': 'Accept suggestion',
+  'tz.acceptAria': 'Accept suggestion for {code}: {word}',
+  'tz.itemGone': "That ТЗ item doesn't exist anymore. Reload the page.",
+  'tz.statusChangeFailed': "Couldn't change the status. Try again.",
+
+  // --- Import ТЗ dialog (features/ImportTz) ----------------------------------------------------------
+  // The dialog shares the roadmap importer's wording (file caps, buttons, preview words): those
+  // reuse `roadmap.import.*` keys; the lines below are the ТЗ dialog's own.
+  'tz.import.title': 'Import ТЗ',
+  'tz.import.intro':
+    'Load the ТЗ items from the roadmap file, like slack-analog-roadmap.json, and link them to the tickets the roadmap import created. Nothing changes until you apply. Items that already exist are never overwritten, and a link someone removed is never put back.',
+  'tz.import.backToTz': 'Back to ТЗ',
+  'tz.import.mismatch': "This file doesn't match the ТЗ format.",
+  'tz.import.itemsLabel': 'Items',
+  'tz.import.linksLabel': 'Links',
+  'tz.import.differKept': 'differ (kept as they are)',
+  'tz.import.alreadyThere': 'already there',
+  'tz.import.removedSkipped': 'removed in the tracker, skipped',
+  'tz.import.ticketGets': 'gets links',
+  'tz.import.ticketGet': 'get links',
+  'tz.import.ruleLine':
+    'Existing items keep their status and text. New items start as {notStarted}. Links come from the tickets the roadmap import created, and a link someone removed stays removed. Nobody is notified.',
+  'tz.import.nothingNewSkips':
+    'Applying this file would change nothing: everything in it is already in the tracker or was removed there.',
+  'tz.import.differsPanel': 'Items that differ ({count})',
+  'tz.import.linksSkippedPanel': 'Links skipped ({count})',
+  'tz.import.trackerStays': "The tracker's version stays.",
+  'tz.import.linkRemovedNote': "Removed in the tracker, so it isn't added again.",
+  'tz.import.field.text': 'text',
+  'tz.import.field.specLine': 'spec line',
+  'tz.import.resultTitle': 'ТЗ imported',
+  'tz.import.createdLine': 'Created {items} and {links} on {tickets}.',
+  'tz.import.noNew': 'Nothing new was added.',
+  'tz.import.keptLine': 'Kept {items} that differ from the file.',
+  'tz.import.skippedLinks': 'Skipped {links} removed in the tracker.',
+  'tz.import.warningsAbout': "{warnings} about codes the ТЗ doesn't have.",
 } as const
 
 export type TranslationKey = keyof typeof en
