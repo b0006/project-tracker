@@ -896,7 +896,7 @@ Plans:
 - [x] 13-10-PLAN.md — Wave 10: Docs
 - [x] 13-11-PLAN.md — Wave 11: GitHub
 - [x] 13-12-PLAN.md — Wave 12: Users
-- [ ] 13-13-PLAN.md — Wave 13: Daily
+- [x] 13-13-PLAN.md — Wave 13: Daily
 - [ ] 13-14-PLAN.md — Wave 14: Auth + change password
 - [ ] 13-15-PLAN.md — Wave 15: Cycles
 - [ ] 13-16-PLAN.md — Wave 16: Shared (error copy + shared UI + date/age/plural helpers)
