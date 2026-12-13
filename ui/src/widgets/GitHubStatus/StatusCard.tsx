@@ -387,7 +387,7 @@ const Lines = ({ status }: { status: GithubStatusResponse }) => {
  * schema button (Phase 11, D-07, D-16). It loads and fails on its own. Lead-only on the server.
  */
 export const StatusCard = () => {
-  const { t, language } = useLanguageContext()
+  const { t } = useLanguageContext()
   const { data: status, isError, refetch } = useGetGithubStatusQuery(undefined, POLLING)
   // RTK keeps the last successful response in `data` when a poll fails, so the state word below
   // is the last known one.

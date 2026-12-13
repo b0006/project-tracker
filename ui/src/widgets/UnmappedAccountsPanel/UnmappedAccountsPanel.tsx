@@ -38,7 +38,7 @@ interface RowProps {
  * Below `md` the actions stack under the login line.
  */
 const UnmappedRow = ({ account, first }: RowProps) => {
-  const { t, language } = useLanguageContext()
+  const { t } = useLanguageContext()
   const { token } = theme.useToken()
   const phone = Grid.useBreakpoint().md === false
   const [busy, setBusy] = useState(false)
