@@ -1626,6 +1626,7 @@ export const en = {
   'meetings.keepIt': 'Keep it',
   'meetings.skippedToast': 'Occurrence skipped. Attendees get a notice in a minute.',
   'meetings.cancelConfirmTitle': 'Cancel {title}?',
+  'meetings.cancelMeeting': 'Cancel meeting',
   'meetings.cancelConfirmBody':
     "Every upcoming occurrence is called off, and attendees get a notice. The meeting stays in history, and calendars show it as cancelled. This can't be undone.",
   'meetings.keepMeeting': 'Keep meeting',

@@ -8,21 +8,24 @@ import {
 } from '@/entities/Meeting'
 import { errorMessage, GENERIC_ERROR, getErrorCode } from '@/shared/api'
 import { codePointCount } from '@/shared/lib/codePoints'
+import type { TranslationKey } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 import { answerView, pastAnswerText, savedToast } from './lib/pastAnswer'
 
 const { Text } = Typography
 
-/** The toast of a failed save with no specific line (UI-SPEC "RSVP control"). */
-const SAVE_FAILED = "Couldn't save your answer. Check your connection and try again."
-
 /** At most this many characters (code points) in a reason (the server's `REASON_MAX`, D-18). */
 const REASON_MAX = 300
 
+type Translate = (key: TranslationKey, params?: Record<string, string | number>) => string
+
 /** `errorMessage(code)`, or the RSVP fallback for a network failure or a code with no line. */
-const failureCopy = (error: unknown): string => {
+const failureCopy = (error: unknown, t: Translate): string => {
   const code = getErrorCode(error)
   const text = errorMessage(code)
-  return code === undefined || code === 'network_error' || text === GENERIC_ERROR ? SAVE_FAILED : text
+  return code === undefined || code === 'network_error' || text === GENERIC_ERROR
+    ? t('meetings.answerSaveFailed')
+    : text
 }
 
 type Answer = 'going' | 'maybe' | 'cant'
@@ -55,24 +58,25 @@ export interface CantModalProps {
  */
 export const CantModal = ({ open, title, dateLabel, initialReason, onKeep, onSend }: CantModalProps) => {
   const fieldId = useId()
+  const { t } = useLanguageContext()
   const [text, setText] = useState(initialReason)
   return (
     <Modal
       open={open}
-      title={`Can't make ${title} on ${dateLabel}?`}
+      title={t('meetings.cantTitle', { title, date: dateLabel })}
       onCancel={onKeep}
       destroyOnHidden
       footer={[
         <Button key="keep" onClick={onKeep}>
-          Keep my answer
+          {t('meetings.keepAnswer')}
         </Button>,
         <Button key="send" type="primary" onClick={() => onSend(text.trim())}>
-          Send answer
+          {t('meetings.sendAnswer')}
         </Button>,
       ]}
     >
       <Form layout="vertical" component="div">
-        <Form.Item label="Let the organizer know why (optional)" htmlFor={fieldId} style={{ marginBottom: 0 }}>
+        <Form.Item label={t('meetings.cantReasonLabel')} htmlFor={fieldId} style={{ marginBottom: 0 }}>
           <Input.TextArea
             id={fieldId}
             autoFocus
@@ -80,7 +84,7 @@ export const CantModal = ({ open, title, dateLabel, initialReason, onKeep, onSen
             onChange={(e) => setText(e.target.value)}
             count={codePointCount(REASON_MAX)}
             autoSize={{ minRows: 2, maxRows: 5 }}
-            placeholder="For example: at work until 21:00"
+            placeholder={t('meetings.cantReasonPlaceholder')}
           />
         </Form.Item>
       </Form>
@@ -136,6 +140,7 @@ export const RsvpControl = ({
 }: RsvpControlProps) => {
   const { message } = App.useApp()
   const { token } = theme.useToken()
+  const { t, language } = useLanguageContext()
   const [putRsvp] = usePutMeetingRsvpMutation()
   const [deleteRsvp] = useDeleteMeetingRsvpMutation()
   // The choice on screen while a request runs (`value: null` is a clear).
@@ -161,9 +166,9 @@ export const RsvpControl = ({
     try {
       await request()
       setConfirmed({ over: props, value: next })
-      message.success(savedToast(next.answer))
+      message.success(savedToast(next.answer, language))
     } catch (e) {
-      message.error(failureCopy(e))
+      message.error(failureCopy(e, t))
     } finally {
       setPending(null)
     }
@@ -244,14 +249,14 @@ export const RsvpControl = ({
         optionType="button"
         buttonStyle="solid"
         size={size}
-        aria-label={`Your answer for ${title} on ${dateLabel}`}
+        aria-label={t('meetings.answerAria', { title, date: dateLabel })}
         value={shown}
         disabled={busy}
         onChange={(e) => onChange(e.target.value)}
         options={[
-          { label: 'Going', value: 'going' },
-          { label: 'Maybe', value: 'maybe' },
-          { label: "Can't", value: 'cant' },
+          { label: t('meetings.answerGoing'), value: 'going' },
+          { label: t('meetings.answerMaybe'), value: 'maybe' },
+          { label: t('meetings.answerCant'), value: 'cant' },
         ]}
       />
     </div>
@@ -281,7 +286,7 @@ export const RsvpControl = ({
       {group}
       {saved.reason && (saved.answer === 'cant' || saved.answer === 'maybe') && (
         <Text type="secondary" style={{ fontSize: token.fontSizeSM, overflowWrap: 'anywhere' }}>
-          Your reason: {saved.reason}
+          {t('meetings.yourReason', { reason: saved.reason })}
         </Text>
       )}
       {answered && (
@@ -294,7 +299,7 @@ export const RsvpControl = ({
               style={{ paddingInline: 0 }}
               onClick={() => openCant(saved.reason ?? '', false)}
             >
-              Edit reason
+              {t('meetings.editReason')}
             </Button>
           )}
           <Button
@@ -304,7 +309,7 @@ export const RsvpControl = ({
             style={{ paddingInline: 0 }}
             onClick={() => void clear()}
           >
-            Clear my answer
+            {t('meetings.clearAnswer')}
           </Button>
         </Flex>
       )}
@@ -356,13 +361,14 @@ export const MeetingAnswer = ({
   showExtras,
 }: MeetingAnswerProps) => {
   const { token } = theme.useToken()
+  const { t, language } = useLanguageContext()
   const small = { fontSize: token.fontSizeSM }
   const view = answerView(occ, isLead, now)
   if (view === 'none') return null
   if (view !== 'control') {
     return (
       <Text type="secondary" style={small}>
-        {view === 'not_invited' ? 'Not invited' : pastAnswerText(occ.my_rsvp)}
+        {view === 'not_invited' ? t('meetings.notInvited') : pastAnswerText(occ.my_rsvp, language)}
       </Text>
     )
   }

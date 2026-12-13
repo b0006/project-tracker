@@ -3,6 +3,7 @@ import {
   formatDayKey,
   formatMeetingTime,
   isDayKey,
+  kindLabel,
   KIND_LABELS,
   MEETING_DURATIONS,
   shiftDayKey,
@@ -10,8 +11,9 @@ import {
   type MeetingPatch,
   type MeetingSeries,
 } from '@/entities/Meeting'
+import type { Language } from '@/shared/const/languages'
 import { codePointLength } from '@/shared/lib/codePoints'
-import { plural } from '@/shared/lib/plural'
+import { counted, translate } from '@/shared/lib/i18n'
 import { wallParts, wallToUtc, zoneLabel } from '@/shared/lib/timeZone'
 
 /**
@@ -61,7 +63,9 @@ export const DURATION_MAX = 480
 /** The form's Duration options: 15 min … 1 h 30 min (the Select adds Custom…). */
 export const DURATION_PRESETS = MEETING_DURATIONS
 
-export const KIND_OPTIONS = Object.entries(KIND_LABELS).map(([value, label]) => ({ value, label }))
+/** The Type select's options, labelled in the reader's language (the values are the server's). */
+export const kindOptions = (language: Language = 'en') =>
+  Object.keys(KIND_LABELS).map((value) => ({ value, label: kindLabel(value, language) }))
 
 /** The usual length, repeat and (1:1) audience of each type (U22, team process doc §5.4). */
 export interface TypePreset {
@@ -81,23 +85,14 @@ export const TYPE_PRESETS: Readonly<Record<string, TypePreset>> = {
   other: { duration: 60, recurrence: 'once', audience: 'team' },
 }
 
-/** The copy of the client checks (UI-SPEC "Meeting form"). */
-export const COPY = {
-  titleRequired: 'Give the meeting a title.',
-  titleTooLong: 'Give the meeting a title of up to 120 characters.',
-  titleHidden: 'This title has a hidden character, often from pasted text. Retype the title to remove it.',
-  dateRequired: 'Pick a date.',
-  timeRequired: 'Pick a start time.',
-  tzRequired: 'Pick a time zone.',
-  durationRange: 'Use 5 to 480 minutes.',
-  untilBeforeStart: "The end date can't be before the first meeting.",
-  peopleRequired: 'Pick at least one person.',
-  peopleTooMany: 'Pick at most 50 people.',
-  callUrl: 'Use a link that starts with https://, up to 500 characters.',
-  agendaTooLong: 'The agenda can have up to 10,000 characters.',
-  pastRepeat: 'That date has passed. The first meeting will be the next one after today.',
-  pastOnce: "That time has passed. Attendees won't get reminders.",
-} as const
+// The client checks share the `meetings.*` dictionary lines with the form (13-09): the English
+// strings are exactly the old literals, and `ru` reads Russian.
+const titleError = (language: Language, title: string): string | undefined => {
+  if (!title) return translate(language, 'meetings.titleRequired')
+  if (codePointLength(title) > TITLE_MAX) return translate(language, 'meetings.titleTooLong')
+  if (hasHiddenCharacter(title)) return translate(language, 'meetings.titleHidden')
+  return undefined
+}
 
 /** The create defaults (Contract 6): Sync, the lead's zone, 1 h, Weekly, Whole team. */
 export const createDefaults = (tz: string | null): MeetingFormValues => ({
@@ -159,15 +154,13 @@ export const isCallUrl = (url: string): boolean =>
  * Selected, an `https://` call link up to 500 characters and an agenda up to 10,000. Lengths are
  * code points, as the server counts them (R1 IN-05).
  */
-export const validateMeeting = (v: MeetingFormValues): MeetingFieldErrors => {
+export const validateMeeting = (v: MeetingFormValues, language: Language = 'en'): MeetingFieldErrors => {
   const errors: MeetingFieldErrors = {}
-  const title = v.title.trim()
-  if (!title) errors.title = COPY.titleRequired
-  else if (codePointLength(title) > TITLE_MAX) errors.title = COPY.titleTooLong
-  else if (hasHiddenCharacter(title)) errors.title = COPY.titleHidden
-  if (!v.date || !DATE_RE.test(v.date)) errors.date = COPY.dateRequired
-  if (!v.time || !TIME_RE.test(v.time)) errors.time = COPY.timeRequired
-  if (!v.tz) errors.tz = COPY.tzRequired
+  const titleErrorText = titleError(language, v.title.trim())
+  if (titleErrorText) errors.title = titleErrorText
+  if (!v.date || !DATE_RE.test(v.date)) errors.date = translate(language, 'meetings.dateRequired')
+  if (!v.time || !TIME_RE.test(v.time)) errors.time = translate(language, 'meetings.timeRequired')
+  if (!v.tz) errors.tz = translate(language, 'meetings.zoneRequired')
   const minutes = durationOf(v)
   if (
     minutes === null ||
@@ -175,18 +168,23 @@ export const validateMeeting = (v: MeetingFormValues): MeetingFieldErrors => {
     minutes < DURATION_MIN ||
     minutes > DURATION_MAX
   ) {
-    errors[v.duration === 'custom' ? 'custom_min' : 'duration'] = COPY.durationRange
+    errors[v.duration === 'custom' ? 'custom_min' : 'duration'] = translate(
+      language,
+      'meetings.durationRange',
+    )
   }
   if (isRepeat(v.recurrence) && v.until_date && DATE_RE.test(v.date) && v.until_date < v.date) {
-    errors.until_date = COPY.untilBeforeStart
+    errors.until_date = translate(language, 'meetings.untilBeforeStart')
   }
   if (v.audience === 'selected') {
-    if (v.attendee_ids.length === 0) errors.attendee_ids = COPY.peopleRequired
-    else if (v.attendee_ids.length > ATTENDEES_MAX) errors.attendee_ids = COPY.peopleTooMany
+    if (v.attendee_ids.length === 0) errors.attendee_ids = translate(language, 'meetings.peopleRequired')
+    else if (v.attendee_ids.length > ATTENDEES_MAX)
+      errors.attendee_ids = translate(language, 'meetings.peopleTooMany')
   }
   const url = v.call_url.trim()
-  if (url && !isCallUrl(url)) errors.call_url = COPY.callUrl
-  if (codePointLength(v.agenda_md) > AGENDA_MAX) errors.agenda_md = COPY.agendaTooLong
+  if (url && !isCallUrl(url)) errors.call_url = translate(language, 'meetings.callUrlInvalid')
+  if (codePointLength(v.agenda_md) > AGENDA_MAX)
+    errors.agenda_md = translate(language, 'meetings.agendaTooLong')
   return errors
 }
 
@@ -314,26 +312,49 @@ export const TIME_FIELDS = ['start_local', 'tz', 'recurrence'] as const
  * The info toast after an edit that re-keyed occurrences (U25): the hidden answers and one-off
  * changes, zero parts left out; `null` when nothing was hidden.
  */
-export const orphanedNotice = (orphaned: { rsvps: number; exceptions: number }): string | null => {
+export const orphanedNotice = (
+  orphaned: { rsvps: number; exceptions: number },
+  language: Language = 'en',
+): string | null => {
   const parts: string[] = []
-  if (orphaned.rsvps > 0) parts.push(plural(orphaned.rsvps, 'answer'))
-  if (orphaned.exceptions > 0) parts.push(plural(orphaned.exceptions, 'one-off change'))
+  if (orphaned.rsvps > 0)
+    parts.push(
+      counted(orphaned.rsvps, language, {
+        one: 'answer',
+        ruOne: 'ответ',
+        ruFew: 'ответа',
+        ruMany: 'ответов',
+      }),
+    )
+  if (orphaned.exceptions > 0)
+    parts.push(
+      counted(orphaned.exceptions, language, {
+        one: 'one-off change',
+        ruOne: 'разовое изменение',
+        ruFew: 'разовых изменения',
+        ruMany: 'разовых изменений',
+      }),
+    )
   if (parts.length === 0) return null
+  const joined = parts.join(translate(language, 'meetings.andJoin'))
   return orphaned.rsvps + orphaned.exceptions === 1
-    ? `${parts[0]} no longer matches a date, so it's hidden.`
-    : `${parts.join(' and ')} no longer match a date, so they're hidden.`
+    ? translate(language, 'meetings.orphanedSingle', { parts: joined })
+    : translate(language, 'meetings.orphanedMulti', { parts: joined })
 }
-
-export const INCOMPLETE_PREVIEW = 'Pick a date and a start time to see when it happens.'
 
 const DAY_MS = 86_400_000
 
 /** The date-in-the-past warning under Date (a warning, never an error), or null. */
-export const pastWarning = (v: MeetingFormValues, now: number): string | null => {
+export const pastWarning = (
+  v: MeetingFormValues,
+  now: number,
+  language: Language = 'en',
+): string | null => {
   if (!isDayKey(v.date) || !v.tz) return null
-  if (isRepeat(v.recurrence)) return v.date < dayKeyOf(now, v.tz) ? COPY.pastRepeat : null
+  if (isRepeat(v.recurrence))
+    return v.date < dayKeyOf(now, v.tz) ? translate(language, 'meetings.pastRepeat') : null
   const at = wallToUtc(v.date, v.time, v.tz)
-  return at !== null && Date.parse(at) < now ? COPY.pastOnce : null
+  return at !== null && Date.parse(at) < now ? translate(language, 'meetings.pastOnce') : null
 }
 
 /**
@@ -349,9 +370,10 @@ export const pastWarning = (v: MeetingFormValues, now: number): string | null =>
 export const previewLine = (
   v: MeetingFormValues,
   { leadZone, now }: { leadZone: string | null | undefined; now: number },
+  language: Language = 'en',
 ): string => {
   const first = isDayKey(v.date) && v.tz ? wallToUtc(v.date, v.time, v.tz) : null
-  if (first === null || !v.tz) return INCOMPLETE_PREVIEW
+  if (first === null || !v.tz) return translate(language, 'meetings.pickDateAndTime')
   const tz = v.tz
   const year = wallParts(now, tz).year
   const day = (key: string) => formatDayKey(key, year)
@@ -359,7 +381,11 @@ export const previewLine = (
   let at = Date.parse(first)
   if (!isRepeat(v.recurrence)) {
     const w = wallParts(at, tz)
-    main = `Once · ${day(w.date)} ${w.time} ${zoneLabel(tz, at)}`
+    main = translate(language, 'meetings.previewOnceLine', {
+      day: day(w.date),
+      time: w.time,
+      label: zoneLabel(tz, at),
+    })
   } else {
     const step = v.recurrence === 'weekly' ? 7 : 14
     const today = dayKeyOf(now, tz)
@@ -380,17 +406,33 @@ export const previewLine = (
     if (nextAt !== null) at = Date.parse(nextAt)
     const weekday = formatDayKey(v.date).slice(0, 3)
     const where = `${weekday} ${v.time} ${zoneLabel(tz, at)}`
-    const parts = [v.recurrence === 'weekly' ? `Every ${where}` : `Every 2 weeks on ${where}`]
-    if (next.length === 2) parts.push(`next: ${day(next[0])}, ${day(next[1])}`)
-    if (next.length === 1) parts.push(`next: ${day(next[0])} (last one)`)
+    const parts = [
+      v.recurrence === 'weekly'
+        ? translate(language, 'meetings.previewWeekly', { where })
+        : translate(language, 'meetings.previewBiweekly', { where }),
+    ]
+    if (next.length === 2)
+      parts.push(translate(language, 'meetings.previewNext', { dates: `${day(next[0])}, ${day(next[1])}` }))
+    if (next.length === 1)
+      parts.push(
+        `${translate(language, 'meetings.previewNext', { dates: day(next[0]) })} ${translate(
+          language,
+          'meetings.previewLastOne',
+        )}`,
+      )
     // A series whose last date is behind it says so (R1 IN-03); an Ends before the first date is
     // the field's error, not a series that ended (R2 IN-05).
     if (until !== null && next.length === 0) {
-      parts.push(until >= v.date ? `until ${day(until)} (ended)` : `until ${day(until)}`)
+      parts.push(
+        until >= v.date
+          ? translate(language, 'meetings.previewEnded', { day: day(until) })
+          : translate(language, 'meetings.untilWord', { day: day(until) }),
+      )
     }
-    if (until !== null && next.length === 2) parts.push(`until ${day(until)}`)
+    if (until !== null && next.length === 2)
+      parts.push(translate(language, 'meetings.untilWord', { day: day(until) }))
     main = parts.join(' · ')
   }
-  const mine = formatMeetingTime(new Date(at).toISOString(), { viewerZone: leadZone, organizerZone: tz })
-  return mine.hint ? `${main}. For you: ${mine.when}.` : main
+  const mine = formatMeetingTime(new Date(at).toISOString(), { viewerZone: leadZone, organizerZone: tz }, language)
+  return mine.hint ? translate(language, 'meetings.previewForYou', { main, when: mine.when }) : main
 }

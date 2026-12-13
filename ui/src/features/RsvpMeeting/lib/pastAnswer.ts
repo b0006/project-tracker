@@ -1,21 +1,27 @@
+import type { Language } from '@/shared/const/languages'
+import { translate } from '@/shared/lib/i18n'
+
 /**
  * The past wording of an answer (UI-SPEC "Meeting row" line 4): on a past occurrence the control
  * is gone and the viewer's answer reads `You went` / `You said maybe` / `You couldn't make it`;
  * `null` when they did not answer.
  */
-export const pastAnswerText = (answer: string | null | undefined): string | null => {
-  if (answer === 'going') return 'You went'
-  if (answer === 'maybe') return 'You said maybe'
-  if (answer === 'cant') return "You couldn't make it"
+export const pastAnswerText = (
+  answer: string | null | undefined,
+  language: Language = 'en',
+): string | null => {
+  if (answer === 'going') return translate(language, 'meetings.pastWent')
+  if (answer === 'maybe') return translate(language, 'meetings.pastMaybe')
+  if (answer === 'cant') return translate(language, 'meetings.pastCant')
   return null
 }
 
 /** The toast after a saved answer (UI-SPEC "RSVP control"). */
-export const savedToast = (answer: string | null): string => {
-  if (answer === 'going') return "You're going"
-  if (answer === 'maybe') return 'Marked as maybe'
-  if (answer === 'cant') return "Marked as can't make it"
-  return 'Answer cleared'
+export const savedToast = (answer: string | null, language: Language = 'en'): string => {
+  if (answer === 'going') return translate(language, 'meetings.toastGoing')
+  if (answer === 'maybe') return translate(language, 'meetings.toastMaybe')
+  if (answer === 'cant') return translate(language, 'meetings.toastCant')
+  return translate(language, 'meetings.toastCleared')
 }
 
 interface AnswerFacts {

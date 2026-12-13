@@ -1593,6 +1593,7 @@ export const ru: Record<keyof typeof en, string> = {
   'meetings.keepIt': 'Оставить',
   'meetings.skippedToast': 'Встреча пропущена. Участники получат уведомление через минуту.',
   'meetings.cancelConfirmTitle': 'Отменить {title}?',
+  'meetings.cancelMeeting': 'Отменить встречу',
   'meetings.cancelConfirmBody':
     'Все будущие встречи отменяются, и участники получат уведомление. Встреча останется в истории, а в календарях будет показана отменённой. Это необратимо.',
   'meetings.keepMeeting': 'Оставить встречу',

@@ -10,6 +10,7 @@ import {
   type MeetingOccurrenceDetail,
 } from '@/entities/Meeting'
 import { errorMessage, getErrorCode, getErrorExtra } from '@/shared/api'
+import { useLanguageContext } from '@/shared/lib/language'
 import { canFormatZone, formatClock, teamZoneLabel, wallParts, wallToUtc } from '@/shared/lib/timeZone'
 import { movePreview, REFRESH_CODES } from './lib/occurrenceActions'
 
@@ -24,28 +25,12 @@ interface MoveValues {
   custom_min: number | null
 }
 
-const DURATION_OPTIONS = [
-  ...MEETING_DURATIONS.map((value) => ({ value, label: formatDuration(value) })),
-  { value: 'custom', label: 'Custom…' },
-]
-
-const COPY = {
-  dateRequired: 'Pick a date.',
-  timeRequired: 'Pick a start time.',
-  durationRange: 'Use 5 to 480 minutes.',
-  // `invalid_occurrence_move` by its `extra.reason` (R1 WR-04); `collision` keeps the code's line.
-  past: 'That time has passed. Pick a later one.',
-  malformed: "That date or time can't be used. Pick a date up to 1 Jan 2100 and a time like 20:00.",
-  // R2 WR-02: this browser's `Intl` has no rules for the meeting's zone.
-  unknownZone: (tz: string) =>
-    `This browser doesn't know the time zone ${tz}, so the preview shows the time as typed. The server checks the time.`,
-}
-
 /** The line under Start time for a refused move, by the server's `extra.reason`. */
-const moveRefusal = (error: unknown): string => {
+const moveRefusalLine = (error: unknown, t: ReturnType<typeof useLanguageContext>['t']): string => {
   const reason = getErrorExtra(error).reason
-  if (reason === 'past') return COPY.past
-  if (reason === 'malformed') return COPY.malformed
+  if (reason === 'past') return t('meetings.movePast')
+  if (reason === 'malformed') return t('meetings.moveMalformed')
+  // `invalid_occurrence_move` by its `extra.reason` (R1 WR-04); `collision` keeps the code's line.
   return errorMessage('invalid_occurrence_move')
 }
 
@@ -60,17 +45,22 @@ const minutesOf = (v: MoveValues): number | null => (v.duration === 'custom' ? v
  * (R2 WR-02): `wallToUtc` would read the wall time in the browser's zone and could refuse a valid
  * start; the server's `extra.reason: past` decides.
  */
-const checkMove = (v: MoveValues, tz: string, now: number): Partial<Record<keyof MoveValues, string>> => {
+const checkMove = (
+  v: MoveValues,
+  tz: string,
+  now: number,
+  t: ReturnType<typeof useLanguageContext>['t'],
+): Partial<Record<keyof MoveValues, string>> => {
   const errors: Partial<Record<keyof MoveValues, string>> = {}
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(v.date)) errors.date = COPY.dateRequired
-  if (!/^\d{2}:\d{2}$/.test(v.time)) errors.time = COPY.timeRequired
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v.date)) errors.date = t('meetings.dateRequired')
+  if (!/^\d{2}:\d{2}$/.test(v.time)) errors.time = t('meetings.timeRequired')
   else if (canFormatZone(tz)) {
     const at = wallToUtc(v.date, v.time, tz)
-    if (at !== null && Date.parse(at) <= now) errors.time = COPY.past
+    if (at !== null && Date.parse(at) <= now) errors.time = t('meetings.movePast')
   }
   const m = minutesOf(v)
   if (m === null || !Number.isInteger(m) || m < 5 || m > 480) {
-    errors[v.duration === 'custom' ? 'custom_min' : 'duration'] = COPY.durationRange
+    errors[v.duration === 'custom' ? 'custom_min' : 'duration'] = t('meetings.durationRange')
   }
   return errors
 }
@@ -95,9 +85,14 @@ export interface MoveOccurrenceModalProps {
 export const MoveOccurrenceModal = ({ occurrence: occ, viewerZone, now, onClose }: MoveOccurrenceModalProps) => {
   const { message } = App.useApp()
   const { token } = theme.useToken()
+  const { t, language } = useLanguageContext()
   const dispatch = useDispatch()
   const [form] = Form.useForm<MoveValues>()
   const [put, { isLoading }] = usePutMeetingExceptionMutation()
+  const durationOptions = [
+    ...MEETING_DURATIONS.map((value) => ({ value, label: formatDuration(value, language) })),
+    { value: 'custom', label: t('meetings.customDuration') },
+  ]
   const busy = useRef(false)
   const [initial] = useState<MoveValues>(() => {
     // The organizer's wall time from the server: an `Intl` that does not know `occ.tz` would
@@ -118,7 +113,7 @@ export const MoveOccurrenceModal = ({ occurrence: occ, viewerZone, now, onClose 
   const readValues = (): MoveValues => ({ ...initial, ...form.getFieldsValue(true) })
   const rule = (field: keyof MoveValues) => ({
     validator: async () => {
-      const text = checkMove(readValues(), occ.tz, now)[field]
+      const text = checkMove(readValues(), occ.tz, now, t)[field]
       if (text) throw new Error(text)
     },
   })
@@ -138,7 +133,7 @@ export const MoveOccurrenceModal = ({ occurrence: occ, viewerZone, now, onClose 
         return
       }
       const values = readValues()
-      const errors = checkMove(values, occ.tz, now)
+      const errors = checkMove(values, occ.tz, now, t)
       if (Object.keys(errors).length > 0) {
         form.setFields(
           Object.entries(errors).map(([name, text]) => ({ name: name as keyof MoveValues, errors: [text] })),
@@ -159,13 +154,13 @@ export const MoveOccurrenceModal = ({ occurrence: occ, viewerZone, now, onClose 
           new Date(moved.start),
           viewerZone,
         )}`
-        message.success(`Moved to ${when}. Attendees get a notice in a minute.`)
+        message.success(t('meetings.movedToast', { when }))
         busy.current = false
         onClose()
       } catch (error) {
         const code = getErrorCode(error)
         if (code === 'invalid_occurrence_move') {
-          form.setFields([{ name: 'time', errors: [moveRefusal(error)] }])
+          form.setFields([{ name: 'time', errors: [moveRefusalLine(error, t)] }])
           return
         }
         message.error(errorMessage(code))
@@ -185,7 +180,7 @@ export const MoveOccurrenceModal = ({ occurrence: occ, viewerZone, now, onClose 
       open
       title={
         <span style={{ overflowWrap: 'anywhere' }}>
-          {`Move ${occ.title} on ${formatMeetingDate(occ.start, viewerZone, now)}`}
+          {t('meetings.moveTitle', { title: occ.title, date: formatMeetingDate(occ.start, viewerZone, now) })}
         </span>
       }
       onCancel={close}
@@ -195,39 +190,44 @@ export const MoveOccurrenceModal = ({ occurrence: occ, viewerZone, now, onClose 
       footer={
         <Flex gap={8} justify="flex-end" wrap>
           <Button onClick={close} disabled={isLoading}>
-            Keep current time
+            {t('meetings.keepTime')}
           </Button>
           <Button type="primary" loading={isLoading} onClick={() => void submit()}>
-            Move occurrence
+            {t('meetings.moveButton')}
           </Button>
         </Flex>
       }
     >
       <Flex vertical gap={16} style={{ minWidth: 0 }}>
-        <Text type="secondary">Only this one moves. Attendees get a notice.</Text>
+        <Text type="secondary">{t('meetings.moveNote')}</Text>
         {!canFormatZone(occ.tz) && (
-          <Alert type="warning" showIcon title={COPY.unknownZone(occ.tz)} />
+          <Alert type="warning" showIcon title={t('meetings.moveUnknownZone', { tz: occ.tz })} />
         )}
         <Form form={form} layout="vertical" requiredMark={false} initialValues={initial}>
           <Flex gap={16} wrap style={{ minWidth: 0 }}>
-            <Form.Item label="Date" name="date" rules={[rule('date')]}>
+            <Form.Item label={t('meetings.fieldDate')} name="date" rules={[rule('date')]}>
               <Input type="date" />
             </Form.Item>
             <Form.Item
-              label="Start time"
+              label={t('meetings.fieldStart')}
               name="time"
               rules={[rule('time')]}
-              extra={`In ${teamZoneLabel(occ.tz)} time`}
+              extra={t('meetings.inZoneTime', { zone: teamZoneLabel(occ.tz) })}
             >
               <Input type="time" />
             </Form.Item>
           </Flex>
           <Flex gap={16} wrap align="flex-start">
-            <Form.Item label="Duration" name="duration" rules={[rule('duration')]} style={{ minWidth: 160 }}>
-              <Select options={DURATION_OPTIONS} />
+            <Form.Item
+              label={t('meetings.fieldDuration')}
+              name="duration"
+              rules={[rule('duration')]}
+              style={{ minWidth: 160 }}
+            >
+              <Select options={durationOptions} />
             </Form.Item>
             {duration === 'custom' && (
-              <Form.Item label="Minutes" name="custom_min" rules={[rule('custom_min')]}>
+              <Form.Item label={t('meetings.fieldMinutes')} name="custom_min" rules={[rule('custom_min')]}>
                 {/* No min/max: an out-of-range value stays visible with the range line (U23). */}
                 <InputNumber precision={0} suffix="min" />
               </Form.Item>
@@ -244,7 +244,7 @@ export const MoveOccurrenceModal = ({ occurrence: occ, viewerZone, now, onClose 
               overflowWrap: 'anywhere',
             }}
           >
-            {movePreview({ date, time }, occ.tz, viewerZone, now)}
+            {movePreview({ date, time }, occ.tz, viewerZone, now, language)}
           </div>
         </Form>
       </Flex>

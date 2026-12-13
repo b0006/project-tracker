@@ -9,6 +9,18 @@ import { authReducer, setUser, type User } from '@/entities/User'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { CreateNotesButton, ManageOccurrence, RestoreOccurrenceButton } from './index'
 
+vi.mock('@/shared/lib/language', async () => {
+  const { translate } = await import('@/shared/lib/i18n')
+  return {
+    useLanguageContext: () => ({
+      language: 'en' as const,
+      setLanguage: vi.fn(),
+      t: (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
+        translate('en', key, params),
+    }),
+  }
+})
+
 // AntD Modal and confirm tests take a second or more each once the whole suite runs.
 vi.setConfig({ testTimeout: 15_000 })
 

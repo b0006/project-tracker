@@ -19,6 +19,7 @@ import {
   type MeetingOccurrenceDetail,
 } from '@/entities/Meeting'
 import { errorMessage, getErrorCode } from '@/shared/api'
+import { useLanguageContext } from '@/shared/lib/language'
 import { formatClock } from '@/shared/lib/timeZone'
 import {
   canChangeOccurrence,
@@ -30,9 +31,6 @@ import {
 import { MoveOccurrenceModal } from './MoveOccurrenceModal'
 
 const { Text } = Typography
-
-const RESTORE_COLLISION =
-  "Another occurrence now starts at that time, so this one can't be restored. Move it instead."
 
 /** A failed occurrence write: the mapped toast, and a refetch when the schedule moved under us. */
 const useOccurrenceFailure = (occ: Occ) => {
@@ -61,6 +59,7 @@ export const RestoreOccurrenceButton = ({
 }) => {
   const { message } = App.useApp()
   const dispatch = useDispatch()
+  const { t } = useLanguageContext()
   const [restore, { isLoading }] = useDeleteMeetingExceptionMutation()
   const fail = useOccurrenceFailure(occ)
   const busy = useRef(false)
@@ -69,11 +68,11 @@ export const RestoreOccurrenceButton = ({
     busy.current = true
     try {
       await restore({ meetingId: occ.meeting_id, occurrenceDate: occ.occurrence_date }).unwrap()
-      message.success('Occurrence restored.')
+      message.success(t('meetings.restoredToast'))
     } catch (error) {
       if (getErrorCode(error) === 'invalid_occurrence_move') {
         // R4 IN-02: Restore takes no time, so a collision gets its own line and a refetch.
-        message.error(RESTORE_COLLISION)
+        message.error(t('meetings.restoreCollision'))
         dispatch(refreshOccurrence(occ.meeting_id, occ.occurrence_date))
       } else {
         fail(error)
@@ -90,7 +89,7 @@ export const RestoreOccurrenceButton = ({
       loading={isLoading}
       onClick={() => void onClick()}
     >
-      Restore this occurrence
+      {t('meetings.restore')}
     </Button>
   )
 }
@@ -104,6 +103,7 @@ export const RestoreOccurrenceButton = ({
 export const CreateNotesButton = ({ occurrence: occ }: { occurrence: Occ }) => {
   const { message } = App.useApp()
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   const [createNotes, { isLoading }] = useCreateMeetingNotesMutation()
   const fail = useOccurrenceFailure(occ)
   const busy = useRef(false)
@@ -117,8 +117,8 @@ export const CreateNotesButton = ({ occurrence: occ }: { occurrence: Occ }) => {
       }).unwrap()
       message.success(
         result.created
-          ? `Notes page ${result.notes_path} is ready.`
-          : `A notes page already existed at ${result.notes_path}. It's linked now.`,
+          ? t('meetings.notesReady', { path: result.notes_path })
+          : t('meetings.notesExisted', { path: result.notes_path }),
       )
     } catch (error) {
       fail(error)
@@ -129,10 +129,10 @@ export const CreateNotesButton = ({ occurrence: occ }: { occurrence: Occ }) => {
   return (
     <Flex vertical gap={4} align="flex-start" style={{ minWidth: 0 }}>
       <Button icon={<FileAddOutlined aria-hidden />} loading={isLoading} onClick={() => void onClick()}>
-        Create notes
+        {t('meetings.createNotes')}
       </Button>
       <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-        Makes a Docs page for this meeting from the notes template.
+        {t('meetings.notesCaption')}
       </Text>
     </Flex>
   )
@@ -163,6 +163,7 @@ export interface ManageOccurrenceProps {
 export const ManageOccurrence = ({ occurrence: occ, viewerZone, now, onEditSeries }: ManageOccurrenceProps) => {
   const { message, modal } = App.useApp()
   const screens = Grid.useBreakpoint()
+  const { t } = useLanguageContext()
   const [putException] = usePutMeetingExceptionMutation()
   const [cancelMeeting] = useCancelMeetingMutation()
   const fail = useOccurrenceFailure(occ)
@@ -176,16 +177,18 @@ export const ManageOccurrence = ({ occurrence: occ, viewerZone, now, onEditSerie
   // A skip of a moved occurrence keeps its moved time (R3 WR-01): Restore brings it back there.
   const skipContent =
     occ.status === 'moved'
-      ? `Attendees get a notice that this one is off. The rest of the series stays, and you can restore it before it starts. Restore brings it back at ${dateLabel} ${formatClock(new Date(occ.start), viewerZone)}.`
-      : 'Attendees get a notice that this one is off. The rest of the series stays, and you can restore it before it starts.'
+      ? `${t('meetings.skipBody')} ${t('meetings.skipRestoreAt', {
+          when: `${dateLabel} ${formatClock(new Date(occ.start), viewerZone)}`,
+        })}`
+      : t('meetings.skipBody')
 
   const skip = () =>
     modal.confirm({
-      title: `Skip ${occ.title} on ${dateLabel}?`,
+      title: t('meetings.skipConfirmTitle', { title: occ.title, date: dateLabel }),
       content: skipContent,
-      okText: 'Skip occurrence',
+      okText: t('meetings.skipButton'),
       okButtonProps: { danger: true },
-      cancelText: 'Keep it',
+      cancelText: t('meetings.keepIt'),
       onOk: async () => {
         try {
           await putException({
@@ -193,7 +196,7 @@ export const ManageOccurrence = ({ occurrence: occ, viewerZone, now, onEditSerie
             occurrenceDate: occ.occurrence_date,
             exceptionPut: { action: 'skip' },
           }).unwrap()
-          message.success('Occurrence skipped. Attendees get a notice in a minute.')
+          message.success(t('meetings.skippedToast'))
         } catch (error) {
           fail(error)
         }
@@ -202,16 +205,15 @@ export const ManageOccurrence = ({ occurrence: occ, viewerZone, now, onEditSerie
 
   const cancel = () =>
     modal.confirm({
-      title: `Cancel ${occ.title}?`,
-      content:
-        "Every upcoming occurrence is called off, and attendees get a notice. The meeting stays in history, and calendars show it as cancelled. This can't be undone.",
-      okText: 'Cancel meeting',
+      title: t('meetings.cancelConfirmTitle', { title: occ.title }),
+      content: t('meetings.cancelConfirmBody'),
+      okText: t('meetings.cancelMeeting'),
       okButtonProps: { danger: true },
-      cancelText: 'Keep meeting',
+      cancelText: t('meetings.keepMeeting'),
       onOk: async () => {
         try {
           await cancelMeeting({ meetingId: occ.meeting_id }).unwrap()
-          message.success('Meeting cancelled. Attendees get a notice in a minute.')
+          message.success(t('meetings.cancelledToast'))
         } catch (error) {
           fail(error)
         }
@@ -222,11 +224,15 @@ export const ManageOccurrence = ({ occurrence: occ, viewerZone, now, onEditSerie
     <>
       <Flex vertical={block} gap={8} wrap style={{ minWidth: 0 }}>
         <Button icon={<EditOutlined aria-hidden />} block={block} onClick={() => onEditSeries?.(occ.meeting_id)}>
-          Edit series
+          {t('meetings.editSeries')}
         </Button>
         {changeable && (
-          <Button icon={<FieldTimeOutlined aria-hidden />} block={block} onClick={() => setMoving(true)}>
-            Move this occurrence
+          <Button
+            icon={<FieldTimeOutlined aria-hidden />}
+            block={block}
+            onClick={() => setMoving(true)}
+          >
+            {t('meetings.moveOccurrence')}
           </Button>
         )}
         {changeable && changed && canRestoreOccurrence(occ, now) && (
@@ -235,11 +241,11 @@ export const ManageOccurrence = ({ occurrence: occ, viewerZone, now, onEditSerie
         {/* A moved occurrence can still be skipped (R2 WR-04): the server records `was: move`. */}
         {changeable && occ.status !== 'skipped' && (
           <Button icon={<StopOutlined aria-hidden />} danger block={block} onClick={skip}>
-            Skip this occurrence
+            {t('meetings.skipOccurrence')}
           </Button>
         )}
         <Button icon={<StopOutlined aria-hidden />} danger block={block} onClick={cancel}>
-          Cancel meeting
+          {t('meetings.cancelMeeting')}
         </Button>
       </Flex>
       {moving && (

@@ -1,4 +1,6 @@
 import { formatDayKey, type MeetingOccurrenceDetail } from '@/entities/Meeting'
+import type { Language } from '@/shared/const/languages'
+import { translate } from '@/shared/lib/i18n'
 import { canFormatZone, wallParts, wallToUtc, zoneLabel } from '@/shared/lib/timeZone'
 
 /** The occurrence fields the lead actions read. */
@@ -34,31 +36,43 @@ export const REFRESH_CODES: ReadonlySet<string> = new Set([
   'unknown_occurrence',
 ])
 
-const INCOMPLETE = 'Pick a date and a start time to see when it happens.'
-
 /**
  * The Move preview (UI-SPEC "Move this occurrence"): the new start in the meeting's zone, then the
  * lead's own time when their wall clock differs. The instant uses the server's wall-time rule
  * (`wallToUtc`, A1), so a spring-forward 02:30 previews the 03:30 the server stores. When this
  * browser does not know the meeting's zone (R3 IN-04) the instant can't be worked out here: the
  * line repeats the date and time as typed, named by the meeting's zone, with no zone label and no
- * "Your time" (the server checks the time).
+ * "Your time" (the server checks the time). Only the words translate (13-09); dates, times and
+ * zone names stay verbatim.
  */
 export const movePreview = (
   v: { date: string; time: string },
   tz: string,
   viewerZone: string,
   now: number,
+  language: Language = 'en',
 ): string => {
   const iso = wallToUtc(v.date, v.time, tz)
-  if (iso === null) return INCOMPLETE
+  if (iso === null) return translate(language, 'meetings.pickDateAndTime')
   if (!canFormatZone(tz)) {
-    return `New time: ${formatDayKey(v.date, wallParts(now, viewerZone).year)} ${v.time} (${tz}, as typed).`
+    return translate(language, 'meetings.moveTyped', {
+      day: formatDayKey(v.date, wallParts(now, viewerZone).year),
+      time: v.time,
+      tz,
+    })
   }
   const at = Date.parse(iso)
   const there = wallParts(at, tz)
-  const line = `New time: ${formatDayKey(there.date, wallParts(now, tz).year)} ${there.time} ${zoneLabel(tz, at)}.`
+  const line = translate(language, 'meetings.moveNewTime', {
+    day: formatDayKey(there.date, wallParts(now, tz).year),
+    time: there.time,
+    label: zoneLabel(tz, at),
+  })
   const mine = wallParts(at, viewerZone)
   if (mine.date === there.date && mine.time === there.time) return line
-  return `${line} Your time: ${formatDayKey(mine.date, wallParts(now, viewerZone).year)} ${mine.time}`
+  return translate(language, 'meetings.moveYourTime', {
+    line,
+    day: formatDayKey(mine.date, wallParts(now, viewerZone).year),
+    time: mine.time,
+  })
 }
