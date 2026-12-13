@@ -8,6 +8,18 @@ import { authReducer, setUser, useListUsersQuery, type User } from '@/entities/U
 import { clearAccessToken, rtkApi, setAccessToken, trackerApi } from '@/shared/api'
 import { UnmappedAccountsPanel } from './UnmappedAccountsPanel'
 
+vi.mock('@/shared/lib/language', async () => {
+  const { translate } = await import('@/shared/lib/i18n')
+  return {
+    useLanguageContext: () => ({
+      language: 'en' as const,
+      setLanguage: vi.fn(),
+      t: (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
+        translate('en', key, params),
+    }),
+  }
+})
+
 // AntD's Select / message measure themselves; jsdom has no ResizeObserver.
 class NoopResizeObserver {
   observe() {}

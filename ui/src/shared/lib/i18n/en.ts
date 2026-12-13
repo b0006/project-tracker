@@ -2046,6 +2046,42 @@ export const en = {
   'github.resyncIncomplete':
     'It stopped before checking every ticket; the nightly resync finishes the rest, or run it again.',
   'github.resyncCloseAria': 'Close the resync result',
+
+  // --- GitHub page: unmapped accounts, the map dialog and the resync actions (13-11) -------------------
+  'github.unmappedTitle': 'Unmapped GitHub accounts',
+  'github.unmappedHelper':
+    'These accounts moved tickets, credited to GitHub. Map each one to a teammate so new work is credited to them. Past activity stays credited to GitHub.',
+  'github.lastSeen': 'last seen {day}',
+  'github.noLikelyMatch': 'No likely match.',
+  'github.unmappedLoadFailed': "Couldn't load unmapped GitHub accounts.",
+  'github.reloadUnmapped': 'Reload unmapped accounts',
+  'github.mapTo': 'Map to {name}',
+  'github.mapAria': 'Map @{login} to {name}',
+  'github.someoneElse': 'Someone else…',
+  'github.mapSomeoneElseAria': 'Map @{login} to someone else',
+  'github.mappedToast': '@{login} is now mapped to {name}. Their next GitHub activity is credited to them.',
+  'github.replaceHandleTitle': "Replace {name}'s GitHub handle?",
+  'github.replaceHandleBody': '{name} is mapped to @{old}. Mapping @{login} replaces it.',
+  'github.replaceHandle': 'Replace handle',
+  'github.keepHandle': 'Keep @{login}',
+  'github.dismissAccount': 'Dismiss account',
+  'github.dismissAria': 'Dismiss @{login}',
+  'github.dismissedToast': 'Dismissed @{login}. Its activity keeps moving tickets, credited to GitHub.',
+  'github.resyncAllTickets': 'Resync all tickets',
+  'github.resyncAllConfirmTitle': 'Resync every ticket with GitHub links?',
+  'github.resyncAllConfirmBody':
+    "This can take up to a minute and may move several tickets. Each move shows in the ticket's history, credited to the PR author.",
+  'github.resyncAllOk': 'Resync all',
+  'github.notNow': 'Not now',
+  'github.resyncButton': 'Resync',
+  'github.resyncTicketAria': 'Resync {key} with GitHub',
+  'github.resyncTicketMoved': '{key} resynced with GitHub and moved to {status}.',
+  'github.resyncTicketRecomputed':
+    '{key} recomputed from the GitHub data the tracker already has. Add a GitHub token on the server to fetch fresh data.',
+  'github.resyncTicketUpToDate': '{key} resynced with GitHub. It was already up to date.',
+  'github.resyncHeld': "GitHub doesn't move BLOCKED, WONTFIX, IDEA or DONE tickets.",
+  'github.resyncSchema': 'Resync schema',
+  'github.schemaQueued': 'Schema check queued.',
 } as const
 
 export type TranslationKey = keyof typeof en

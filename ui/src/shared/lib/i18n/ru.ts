@@ -2013,4 +2013,40 @@ export const ru: Record<keyof typeof en, string> = {
   'github.resyncIncomplete':
     'Остановка произошла, не проверив все тикеты; ночной ресинк доделает остальное, или запустите его снова.',
   'github.resyncCloseAria': 'Закрыть результат ресинка',
+
+  // --- Страница GitHub: несопоставленные аккаунты и действия ресинка (13-11) ---------------------------
+  'github.unmappedTitle': 'Несопоставленные аккаунты GitHub',
+  'github.unmappedHelper':
+    'Эти аккаунты двигали тикеты, и засчитывались GitHub. Сопоставьте каждый с участником, чтобы новая работа засчитывалась ему. Прошлая активность останется зачисленной GitHub.',
+  'github.lastSeen': 'был виден {day}',
+  'github.noLikelyMatch': 'Похожих совпадений нет.',
+  'github.unmappedLoadFailed': 'Не удалось загрузить несопоставленные аккаунты GitHub.',
+  'github.reloadUnmapped': 'Загрузить несопоставленные снова',
+  'github.mapTo': 'Сопоставить: {name}',
+  'github.mapAria': 'Сопоставить @{login} с {name}',
+  'github.someoneElse': 'Другой участник…',
+  'github.mapSomeoneElseAria': 'Сопоставить @{login} с другим участником',
+  'github.mappedToast': '@{login} сопоставлен с {name}. Его следующая активность в GitHub будет засчитана ему.',
+  'github.replaceHandleTitle': 'Заменить GitHub-логин для {name}?',
+  'github.replaceHandleBody': '{name} сопоставлен с @{old}. Сопоставление с @{login} заменит его.',
+  'github.replaceHandle': 'Заменить логин',
+  'github.keepHandle': 'Оставить @{login}',
+  'github.dismissAccount': 'Убрать аккаунт',
+  'github.dismissAria': 'Убрать @{login}',
+  'github.dismissedToast': '@{login} убран. Его активность продолжает двигать тикеты и засчитывается GitHub.',
+  'github.resyncAllTickets': 'Ресинк всех тикетов',
+  'github.resyncAllConfirmTitle': 'Сделать ресинк всех тикетов со связями GitHub?',
+  'github.resyncAllConfirmBody':
+    'Это может занять до минуты и подвинуть несколько тикетов. Каждый ход попадёт в историю тикета и будет засчитан автору PR.',
+  'github.resyncAllOk': 'Ресинк всех',
+  'github.notNow': 'Не сейчас',
+  'github.resyncButton': 'Ресинк',
+  'github.resyncTicketAria': 'Ресинк {key} с GitHub',
+  'github.resyncTicketMoved': '{key} сверен с GitHub и переведён в {status}.',
+  'github.resyncTicketRecomputed':
+    '{key} пересчитан по данным GitHub, которые уже есть у трекера. Задайте токен GitHub на сервере, чтобы получать свежие данные.',
+  'github.resyncTicketUpToDate': '{key} сверен с GitHub. Он был актуален.',
+  'github.resyncHeld': 'GitHub не двигает тикеты в BLOCKED, WONTFIX, IDEA или DONE.',
+  'github.resyncSchema': 'Ресинк схемы',
+  'github.schemaQueued': 'Проверка схемы поставлена в очередь.',
 }

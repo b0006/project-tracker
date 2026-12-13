@@ -5,27 +5,35 @@ import { useSelector } from 'react-redux'
 import { useResyncGithubMutation, type ResyncResponse } from '@/entities/GitHub'
 import { selectIsLead } from '@/entities/User'
 import { errorMessage, getErrorCode } from '@/shared/api'
+import type { Language } from '@/shared/const/languages'
+import { translate } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 
 interface Props {
   ticketKey: string
 }
 
-const HELD = "GitHub doesn't move BLOCKED, WONTFIX, IDEA or DONE tickets."
-
 /** The toast for one ticket's resync (UI-SPEC "Resync one ticket"), and whether it is info. */
-const outcome = (ticketKey: string, r: ResyncResponse): { text: string; info: boolean } => {
+const outcome = (
+  ticketKey: string,
+  r: ResyncResponse,
+  language: Language,
+): { text: string; info: boolean } => {
   const move = r.moved.find((m) => m.key === ticketKey) ?? r.moved[0]
   let text: string
   let info = false
   if (move) {
-    text = `${ticketKey} resynced with GitHub and moved to ${move.to_status}.`
+    text = translate(language, 'github.resyncTicketMoved', {
+      key: ticketKey,
+      status: move.to_status,
+    })
   } else if (r.mode === 'recompute_only') {
-    text = `${ticketKey} recomputed from the GitHub data the tracker already has. Add a GitHub token on the server to fetch fresh data.`
+    text = translate(language, 'github.resyncTicketRecomputed', { key: ticketKey })
     info = true
   } else {
-    text = `${ticketKey} resynced with GitHub. It was already up to date.`
+    text = translate(language, 'github.resyncTicketUpToDate', { key: ticketKey })
   }
-  if (r.held.length > 0) text = `${text} ${HELD}`
+  if (r.held.length > 0) text = `${text} ${translate(language, 'github.resyncHeld')}`
   return { text, info }
 }
 
@@ -38,6 +46,7 @@ const outcome = (ticketKey: string, r: ResyncResponse): { text: string; info: bo
 export const ResyncTicketButton = ({ ticketKey }: Props) => {
   const isLead = useSelector(selectIsLead)
   const { message } = App.useApp()
+  const { t, language } = useLanguageContext()
   const screens = Grid.useBreakpoint()
   const [resync] = useResyncGithubMutation()
   const inFlight = useRef(false)
@@ -51,7 +60,7 @@ export const ResyncTicketButton = ({ ticketKey }: Props) => {
     setLoading(true)
     try {
       const r = await resync({ resyncRequest: { ticket: ticketKey } }).unwrap()
-      const { text, info } = outcome(ticketKey, r)
+      const { text, info } = outcome(ticketKey, r, language)
       if (info) message.info(text)
       else message.success(text)
     } catch (e: unknown) {
@@ -69,10 +78,10 @@ export const ResyncTicketButton = ({ ticketKey }: Props) => {
       icon={<CloudSyncOutlined />}
       loading={loading}
       disabled={loading}
-      aria-label={`Resync ${ticketKey} with GitHub`}
+      aria-label={t('github.resyncTicketAria', { key: ticketKey })}
       onClick={() => void run()}
     >
-      Resync
+      {t('github.resyncButton')}
     </Button>
   )
 }

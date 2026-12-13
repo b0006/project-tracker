@@ -3,6 +3,7 @@ import { App, Button } from 'antd'
 import { CloudSyncOutlined } from '@ant-design/icons'
 import { useResyncGithubMutation, type ResyncResponse } from '@/entities/GitHub'
 import { errorMessage, getErrorCode } from '@/shared/api'
+import { useLanguageContext } from '@/shared/lib/language'
 
 interface Props {
   /** Called with the server's answer after a successful run; the caller shows the result. */
@@ -27,6 +28,7 @@ interface Props {
  */
 export const ResyncAllButton = ({ onResult, onStart }: Props) => {
   const { modal, message } = App.useApp()
+  const { t } = useLanguageContext()
   const [resync] = useResyncGithubMutation()
   const busyRef = useRef(false)
   // True from OK until the server answers. AntD keeps "Not now" and Esc live while `onOk`'s
@@ -59,11 +61,10 @@ export const ResyncAllButton = ({ onResult, onStart }: Props) => {
     busyRef.current = true
     setBusy(true)
     modal.confirm({
-      title: 'Resync every ticket with GitHub links?',
-      content:
-        "This can take up to a minute and may move several tickets. Each move shows in the ticket's history, credited to the PR author.",
-      okText: 'Resync all',
-      cancelText: 'Not now',
+      title: t('github.resyncAllConfirmTitle'),
+      content: t('github.resyncAllConfirmBody'),
+      okText: t('github.resyncAllOk'),
+      cancelText: t('github.notNow'),
       onOk: run,
       // Only a cancel before OK frees the button; once the run started, its own end does.
       onCancel: () => {
@@ -74,7 +75,7 @@ export const ResyncAllButton = ({ onResult, onStart }: Props) => {
 
   return (
     <Button type="primary" icon={<CloudSyncOutlined />} onClick={confirm} disabled={busy}>
-      Resync all tickets
+      {t('github.resyncAllTickets')}
     </Button>
   )
 }

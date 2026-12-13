@@ -7,12 +7,10 @@ import {
 } from '@/entities/GitHub'
 import { DismissAccountButton, MapToButtons, MapToSelect } from '@/features/MapGitHubAccount'
 import { formatTeamDay } from '@/shared/lib/formatTeamDay'
+import { useLanguageContext } from '@/shared/lib/language'
 import { UserAvatar } from '@/shared/ui/UserAvatar'
 
 const { Text, Link } = Typography
-
-const HELPER =
-  'These accounts moved tickets, credited to GitHub. Map each one to a teammate so new work is credited to them. Past activity stays credited to GitHub.'
 
 // `en-CA` formats a date as YYYY-MM-DD in the browser's zone, the shape formatTeamDay reads.
 const LOCAL_DAY = new Intl.DateTimeFormat('en-CA', {
@@ -40,12 +38,17 @@ interface RowProps {
  * Below `md` the actions stack under the login line.
  */
 const UnmappedRow = ({ account, first }: RowProps) => {
+  const { t, language } = useLanguageContext()
   const { token } = theme.useToken()
   const phone = Grid.useBreakpoint().md === false
   const [busy, setBusy] = useState(false)
   const handle = `@${account.login}`
   const href = githubProfileUrl(account.login)
-  const meta = [`last seen ${seenDay(account.last_seen)}`, account.sample_ref]
+  // The day label itself comes from the shared team-day helper (13-16); the ref is GitHub data.
+  const meta = [
+    t('github.lastSeen', { day: seenDay(account.last_seen) }),
+    account.sample_ref,
+  ]
     .filter(Boolean)
     .join(' · ')
 
@@ -83,7 +86,7 @@ const UnmappedRow = ({ account, first }: RowProps) => {
             <MapToButtons account={account} disabled={busy} onBusyChange={setBusy} />
           ) : (
             <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-              No likely match.
+              {t('github.noLikelyMatch')}
             </Text>
           )}
           <MapToSelect account={account} disabled={busy} onBusyChange={setBusy} block={phone} />
@@ -102,6 +105,7 @@ const UnmappedRow = ({ account, first }: RowProps) => {
  * that fails shows an error with a reload. A 9-person org yields a handful, so it lists them all.
  */
 export const UnmappedAccountsPanel = () => {
+  const { t } = useLanguageContext()
   const { token } = theme.useToken()
   const { data, isError, isFetching, refetch } = useListUnmappedAccountsQuery()
 
@@ -111,10 +115,10 @@ export const UnmappedAccountsPanel = () => {
       <Alert
         type="error"
         showIcon
-        title="Couldn't load unmapped GitHub accounts."
+        title={t('github.unmappedLoadFailed')}
         action={
           <Button loading={isFetching} onClick={() => void refetch()}>
-            Reload unmapped accounts
+            {t('github.reloadUnmapped')}
           </Button>
         }
         style={{ marginBottom: token.margin }}
@@ -124,9 +128,9 @@ export const UnmappedAccountsPanel = () => {
   if (!data || data.length === 0) return null
 
   return (
-    <Card title="Unmapped GitHub accounts" style={{ marginBottom: token.margin }}>
+    <Card title={t('github.unmappedTitle')} style={{ marginBottom: token.margin }}>
       <Text type="secondary" style={{ display: 'block', marginBottom: token.marginXS }}>
-        {HELPER}
+        {t('github.unmappedHelper')}
       </Text>
       <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
         {data.map((account, i) => (

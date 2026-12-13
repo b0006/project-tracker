@@ -8,6 +8,18 @@ import { authReducer, setUser, type User } from '@/entities/User'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
 import { UsersPage } from './UsersPage'
 
+vi.mock('@/shared/lib/language', async () => {
+  const { translate } = await import('@/shared/lib/i18n')
+  return {
+    useLanguageContext: () => ({
+      language: 'en' as const,
+      setLanguage: vi.fn(),
+      t: (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
+        translate('en', key, params),
+    }),
+  }
+})
+
 const createUser = vi.fn()
 const forgetCreateResult = vi.fn()
 const refetch = vi.fn()

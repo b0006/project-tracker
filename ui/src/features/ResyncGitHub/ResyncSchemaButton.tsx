@@ -3,6 +3,7 @@ import { App, Button } from 'antd'
 import { SyncOutlined } from '@ant-design/icons'
 import { useResyncDbSchemaMutation } from '@/entities/GitHub'
 import { errorMessage, getErrorCode } from '@/shared/api'
+import { useLanguageContext } from '@/shared/lib/language'
 
 interface Props {
   /** The card disables it while the page is off or a check is already pending. */
@@ -19,6 +20,7 @@ interface Props {
  */
 export const ResyncSchemaButton = ({ disabled = false }: Props) => {
   const { message } = App.useApp()
+  const { t } = useLanguageContext()
   const [resync] = useResyncDbSchemaMutation()
   const busyRef = useRef(false)
   const [busy, setBusy] = useState(false)
@@ -30,7 +32,7 @@ export const ResyncSchemaButton = ({ disabled = false }: Props) => {
     void resync()
       .unwrap()
       .then(() => {
-        message.success('Schema check queued.')
+        message.success(t('github.schemaQueued'))
       })
       .catch((e: unknown) => {
         message.error(errorMessage(getErrorCode(e)))
@@ -48,7 +50,7 @@ export const ResyncSchemaButton = ({ disabled = false }: Props) => {
       onClick={ask}
       disabled={disabled || busy}
     >
-      Resync schema
+      {t('github.resyncSchema')}
     </Button>
   )
 }

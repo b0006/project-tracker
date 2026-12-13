@@ -8,6 +8,7 @@ import {
 } from '@/entities/GitHub'
 import { useListUsersQuery } from '@/entities/User'
 import { errorMessage, getErrorCode } from '@/shared/api'
+import { useLanguageContext } from '@/shared/lib/language'
 
 /** The most suggestion buttons a row shows (UI-SPEC "Unmapped GitHub accounts"). */
 const MAX_SUGGESTIONS = 3
@@ -39,6 +40,7 @@ const sameLogin = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
  */
 const useMapAccount = (account: UnmappedAccountRow, onBusyChange?: (busy: boolean) => void) => {
   const { message, modal } = App.useApp()
+  const { t } = useLanguageContext()
   const [mapAccount] = useMapUnmappedAccountMutation()
   const inFlight = useRef(false)
   const [pendingId, setPendingId] = useState<number | null>(null)
@@ -54,7 +56,7 @@ const useMapAccount = (account: UnmappedAccountRow, onBusyChange?: (busy: boolea
         mapUnmappedRequest: { user_id: target.user_id },
       }).unwrap()
       message.success(
-        `@${account.login} is now mapped to ${target.name}. Their next GitHub activity is credited to them.`,
+        t('github.mappedToast', { login: account.login, name: target.name }),
       )
     } catch (e) {
       message.error(errorMessage(getErrorCode(e)))
@@ -72,10 +74,10 @@ const useMapAccount = (account: UnmappedAccountRow, onBusyChange?: (busy: boolea
       return
     }
     modal.confirm({
-      title: `Replace ${target.name}'s GitHub handle?`,
-      content: `${target.name} is mapped to @${old}. Mapping @${account.login} replaces it.`,
-      okText: 'Replace handle',
-      cancelText: `Keep @${old}`,
+      title: t('github.replaceHandleTitle', { name: target.name }),
+      content: t('github.replaceHandleBody', { name: target.name, old, login: account.login }),
+      okText: t('github.replaceHandle'),
+      cancelText: t('github.keepHandle', { login: old }),
       onOk: () => send(target),
     })
   }
@@ -93,6 +95,7 @@ const useRowControlSize = () => (Grid.useBreakpoint().md === false ? 'middle' : 
  */
 export const MapToButtons = ({ account, disabled = false, onBusyChange }: RowProps) => {
   const size = useRowControlSize()
+  const { t } = useLanguageContext()
   const { map, pendingId } = useMapAccount(account, onBusyChange)
 
   return (
@@ -102,12 +105,12 @@ export const MapToButtons = ({ account, disabled = false, onBusyChange }: RowPro
           key={s.user_id}
           size={size}
           icon={<UserSwitchOutlined />}
-          aria-label={`Map @${account.login} to ${s.name}`}
+          aria-label={t('github.mapAria', { login: account.login, name: s.name })}
           loading={pendingId === s.user_id}
           disabled={disabled && pendingId !== s.user_id}
           onClick={() => map(s)}
         >
-          {`Map to ${s.name}`}
+          {t('github.mapTo', { name: s.name })}
         </Button>
       ))}
     </>
@@ -127,6 +130,7 @@ interface SelectProps extends RowProps {
  */
 export const MapToSelect = ({ account, disabled = false, onBusyChange, block }: SelectProps) => {
   const size = useRowControlSize()
+  const { t } = useLanguageContext()
   const { data: users } = useListUsersQuery()
   const { map, pendingId } = useMapAccount(account, onBusyChange)
   const [resetKey, setResetKey] = useState(0)
@@ -142,8 +146,8 @@ export const MapToSelect = ({ account, disabled = false, onBusyChange, block }: 
   return (
     <Select<number>
       key={resetKey}
-      aria-label={`Map @${account.login} to someone else`}
-      placeholder="Someone else…"
+      aria-label={t('github.mapSomeoneElseAria', { login: account.login })}
+      placeholder={t('github.someoneElse')}
       size={size}
       showSearch
       optionFilterProp="label"
@@ -167,6 +171,7 @@ export const MapToSelect = ({ account, disabled = false, onBusyChange, block }: 
  */
 export const DismissAccountButton = ({ account, disabled = false, onBusyChange }: RowProps) => {
   const { message } = App.useApp()
+  const { t } = useLanguageContext()
   const size = useRowControlSize()
   const [dismissAccount, { isLoading }] = useDismissUnmappedAccountMutation()
   const inFlight = useRef(false)
@@ -178,7 +183,7 @@ export const DismissAccountButton = ({ account, disabled = false, onBusyChange }
     try {
       await dismissAccount({ accountId: account.id }).unwrap()
       message.success(
-        `Dismissed @${account.login}. Its activity keeps moving tickets, credited to GitHub.`,
+        t('github.dismissedToast', { login: account.login }),
       )
     } catch (e) {
       message.error(errorMessage(getErrorCode(e)))
@@ -193,12 +198,12 @@ export const DismissAccountButton = ({ account, disabled = false, onBusyChange }
       type="text"
       size={size}
       icon={<StopOutlined />}
-      aria-label={`Dismiss @${account.login}`}
+      aria-label={t('github.dismissAria', { login: account.login })}
       loading={isLoading}
       disabled={disabled && !isLoading}
       onClick={() => void dismiss()}
     >
-      Dismiss account
+      {t('github.dismissAccount')}
     </Button>
   )
 }
