@@ -1,10 +1,14 @@
 import { Affix, Alert, App, Button, Card, Flex, Typography, theme } from 'antd'
 import { formatCycleRange, type Cycle } from '@/entities/Cycle'
 import { HEADER_HEIGHT } from '@/shared/const/layout'
-import { plural } from '@/shared/lib/plural'
+import type { Language } from '@/shared/const/languages'
+import { counted, translate, type TranslationKey } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 import type { PlanIgnored } from './usePlanMode'
 
 const { Text } = Typography
+
+type Translator = (key: TranslationKey, params?: Record<string, string | number>) => string
 
 interface Props {
   cycle: Pick<Cycle, 'key' | 'first_day' | 'last_day'>
@@ -19,28 +23,53 @@ interface Props {
 
 const SHOWN = 5
 const clip = (v: string) => (v.length > 40 ? `${v.slice(0, 40)}…` : v)
-const listOf = (values: string[], quote: boolean) => {
+const listOf = (values: string[], quote: boolean, language: Language) => {
   const shown = values.slice(0, SHOWN).map((v) => (quote ? `“${clip(v)}”` : clip(v)))
   const more = values.length - shown.length
-  return more > 0 ? `${shown.join(', ')} and ${more} more` : shown.join(', ')
+  return more > 0
+    ? translate(language, 'cycles.plan.listAndMore', { list: shown.join(', '), n: more })
+    : shown.join(', ')
 }
 
 // One sentence per kind, plain and short (UI-SPEC voice). The values come from the URL, so they
 // are clipped and rendered as text only.
-const ignoredLines = ({ invalid, conflicts }: PlanIgnored) => {
+const ignoredLines = ({ invalid, conflicts }: PlanIgnored, language: Language): string[] => {
   const lines: string[] = []
-  if (invalid.length === 1) lines.push(`${listOf(invalid, true)} isn't a ticket key.`)
-  else if (invalid.length > 1) lines.push(`${listOf(invalid, true)} aren't ticket keys.`)
+  if (invalid.length === 1) {
+    lines.push(
+      translate(language, 'cycles.plan.ignoredInvalidOne', { list: listOf(invalid, true, language) }),
+    )
+  } else if (invalid.length > 1) {
+    lines.push(
+      translate(language, 'cycles.plan.ignoredInvalidMany', { list: listOf(invalid, true, language) }),
+    )
+  }
   if (conflicts.length === 1) {
-    lines.push(`${listOf(conflicts, false)} was in both the add and the remove list. Pick it again to add or remove it.`)
+    lines.push(
+      translate(language, 'cycles.plan.ignoredConflictOne', {
+        list: listOf(conflicts, false, language),
+      }),
+    )
   } else if (conflicts.length > 1) {
-    lines.push(`${listOf(conflicts, false)} were in both the add and the remove list. Pick them again to add or remove them.`)
+    lines.push(
+      translate(language, 'cycles.plan.ignoredConflictMany', {
+        list: listOf(conflicts, false, language),
+      }),
+    )
   }
   return lines
 }
 
-const countText = (a: number, r: number) =>
-  a + r === 0 ? 'No changes yet' : `${a} to add · ${r} to remove`
+// `1 change` / `2 changes` / `2 изменения` — the counted noun carries the language.
+const CHANGE_FORMS = {
+  one: 'change',
+  ruOne: 'изменение',
+  ruFew: 'изменения',
+  ruMany: 'изменений',
+}
+
+const countText = (a: number, r: number, language: Language, t: Translator) =>
+  a + r === 0 ? t('cycles.plan.noChanges') : t('cycles.plan.pickedCount', { a, r })
 
 /**
  * The pinned Plan-mode bar (UI-SPEC "Plan mode", focal point: Review changes). It stays under the
@@ -57,6 +86,7 @@ export const PlanBar = ({
 }: Props) => {
   const { modal } = App.useApp()
   const { token } = theme.useToken()
+  const { language, t } = useLanguageContext()
   const picks = addCount + removeCount
 
   const exit = () => {
@@ -65,10 +95,12 @@ export const PlanBar = ({
       return
     }
     modal.confirm({
-      title: 'Discard your plan changes?',
-      content: `You picked ${plural(picks, 'change')} that ${picks === 1 ? "hasn't" : "haven't"} been applied.`,
-      okText: 'Discard changes',
-      cancelText: 'Keep planning',
+      title: t('cycles.plan.discardTitle'),
+      content: t(picks === 1 ? 'cycles.plan.discardOne' : 'cycles.plan.discardMany', {
+        n: counted(picks, language, CHANGE_FORMS),
+      }),
+      okText: t('cycles.plan.discardOk'),
+      cancelText: t('cycles.plan.keepPlanning'),
       onOk: onExit,
     })
   }
@@ -79,30 +111,30 @@ export const PlanBar = ({
         <Card size="small" style={{ background: token.colorBgLayout }}>
           <Flex justify="space-between" align="center" gap={8} wrap>
             <Flex align="baseline" gap={8} wrap>
-              <Text strong>Planning {cycle.key}</Text>
-              <Text type="secondary">{formatCycleRange(cycle.first_day, cycle.last_day)}</Text>
-              <Text aria-live="polite">{countText(addCount, removeCount)}</Text>
+              <Text strong>{t('cycles.plan.title', { key: cycle.key })}</Text>
+              <Text type="secondary">{formatCycleRange(cycle.first_day, cycle.last_day, language)}</Text>
+              <Text aria-live="polite">{countText(addCount, removeCount, language, t)}</Text>
             </Flex>
             <Flex gap={8} wrap>
-              <Button onClick={exit}>Exit plan mode</Button>
+              <Button onClick={exit}>{t('cycles.plan.exit')}</Button>
               <Button type="primary" disabled={picks === 0} loading={reviewing} onClick={onReview}>
-                Review changes
+                {t('cycles.plan.review')}
               </Button>
             </Flex>
           </Flex>
         </Card>
       </Affix>
       <Text type="secondary" style={{ display: 'block', marginTop: 8 }}>
-        Pick tickets to add or remove, then review. Nothing changes until you apply.
+        {t('cycles.plan.hint')}
       </Text>
-      {ignored && ignoredLines(ignored).length > 0 && (
+      {ignored && ignoredLines(ignored, language).length > 0 && (
         <Alert
           type="warning"
           showIcon
-          title="Some picks from the link were left out."
+          title={t('cycles.plan.ignoredTitle')}
           description={
             <Flex vertical gap={4}>
-              {ignoredLines(ignored).map((line) => (
+              {ignoredLines(ignored, language).map((line) => (
                 <span key={line}>{line}</span>
               ))}
             </Flex>

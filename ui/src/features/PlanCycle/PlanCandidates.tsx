@@ -12,6 +12,7 @@ import {
   type TicketStatus,
 } from '@/entities/Ticket'
 import { getRouteTicket } from '@/shared/const/router'
+import { useLanguageContext } from '@/shared/lib/language'
 import { PRIORITY_COLOR, STATUS_COLOR } from '@/shared/lib/tickets/display'
 import { useUsersById } from '@/shared/lib/tickets/useUsersById'
 
@@ -23,9 +24,6 @@ const LIMIT = 200
 
 // AntD's getCheckboxProps return type omits aria props, and a bare object fails the weak-type check.
 type LabelledCheckbox = Partial<Omit<CheckboxProps, 'checked' | 'defaultChecked'>> & { 'aria-label'?: string }
-
-// Rows are keyed by `key`, so `t.key` is always set (G-02-18).
-const candidateCheckbox = (t: Ticket): LabelledCheckbox => ({ 'aria-label': `Add ${t.key} to the plan` })
 
 interface Props {
   /** The query runs only in Plan mode. */
@@ -43,6 +41,7 @@ interface Props {
 export const PlanCandidates = ({ active, selected, onChange }: Props) => {
   const [query, setQuery] = useState('')
   const { nameOf } = useUsersById()
+  const { t } = useLanguageContext()
   const { data, isLoading, isError, refetch } = useListTicketsQuery(
     { cycle: 'none', status: OPEN_STATUSES, limit: LIMIT },
     { skip: !active },
@@ -60,26 +59,26 @@ export const PlanCandidates = ({ active, selected, onChange }: Props) => {
   const columns: TableColumnsType<Ticket> = [
     {
       key: 'key',
-      title: 'Key',
+      title: t('list.col.key'),
       width: 96,
-      render: (_, t) => <TicketKey id={t.id} ticketKey={t.key} />,
+      render: (_, t2) => <TicketKey id={t2.id} ticketKey={t2.key} />,
     },
     {
       key: 'title',
-      title: 'Title',
+      title: t('list.col.title'),
       ellipsis: { showTitle: false },
-      render: (_, t) => (
+      render: (_, t2) => (
         <Flex gap={8} align="center" style={{ minWidth: 0 }}>
           <Link
-            to={getRouteTicket(t.key || t.id)}
-            title={t.title}
+            to={getRouteTicket(t2.key || t2.id)}
+            title={t2.title}
             style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
           >
-            {t.title}
+            {t2.title}
           </Link>
-          {selected.includes(t.key) && (
+          {selected.includes(t2.key) && (
             <Tag color="success" variant="outlined">
-              Will add
+              {t('cycles.willAdd')}
             </Tag>
           )}
         </Flex>
@@ -87,24 +86,24 @@ export const PlanCandidates = ({ active, selected, onChange }: Props) => {
     },
     {
       key: 'status',
-      title: 'Status',
+      title: t('list.col.status'),
       width: 128,
-      render: (_, t) => <Tag color={STATUS_COLOR[t.status] ?? 'default'}>{t.status}</Tag>,
+      render: (_, t2) => <Tag color={STATUS_COLOR[t2.status] ?? 'default'}>{t2.status}</Tag>,
     },
     {
       key: 'priority',
-      title: 'Priority',
+      title: t('list.col.priority'),
       width: 104,
-      render: (_, t) => <Tag color={PRIORITY_COLOR[t.priority] ?? 'default'}>{t.priority}</Tag>,
+      render: (_, t2) => <Tag color={PRIORITY_COLOR[t2.priority] ?? 'default'}>{t2.priority}</Tag>,
     },
     {
       key: 'assignees',
-      title: 'Assignees',
+      title: t('list.col.assignees'),
       width: 200,
       ellipsis: true,
-      render: (_, t) =>
-        t.assignees.length ? (
-          t.assignees.map((a) => nameOf(a)).join(', ')
+      render: (_, t2) =>
+        t2.assignees.length ? (
+          t2.assignees.map((a) => nameOf(a)).join(', ')
         ) : (
           <Text type="secondary">—</Text>
         ),
@@ -114,20 +113,20 @@ export const PlanCandidates = ({ active, selected, onChange }: Props) => {
   return (
     <Flex vertical gap={16}>
       <Title level={5} style={{ margin: 0 }}>
-        Add tickets
+        {t('cycles.plan.addTickets')}
       </Title>
       {isError && !data ? (
         <Alert
           type="error"
           showIcon
-          title="Couldn't load tickets to add."
-          action={<Button onClick={() => void refetch()}>Reload tickets</Button>}
+          title={t('cycles.plan.candidatesLoadError')}
+          action={<Button onClick={() => void refetch()}>{t('list.alert.reload')}</Button>}
         />
       ) : (
         <>
           <Input
             prefix={<SearchOutlined />}
-            placeholder="Filter by title or UL-42"
+            placeholder={t('cycles.plan.filter')}
             allowClear
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -145,12 +144,13 @@ export const PlanCandidates = ({ active, selected, onChange }: Props) => {
               selectedRowKeys: selected,
               preserveSelectedRowKeys: true,
               onChange: (keys) => onChange(keys.map(String)),
-              getCheckboxProps: candidateCheckbox,
+              // Rows are keyed by `key`, so `ticket.key` is always set (G-02-18).
+              getCheckboxProps: (ticket: Ticket): LabelledCheckbox => ({
+                'aria-label': t('cycles.plan.addAria', { key: ticket.key }),
+              }),
             }}
             locale={{
-              emptyText: q
-                ? `No tickets match “${q}”. Clear the search to see all open tickets.`
-                : 'No open tickets outside a cycle.',
+              emptyText: q ? t('cycles.plan.noMatch', { q }) : t('cycles.plan.noCandidates'),
             }}
           />
         </>

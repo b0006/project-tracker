@@ -691,6 +691,64 @@ export const ru: Record<keyof typeof en, string> = {
   'cycles.history.colRemoved': 'Убран',
   'cycles.history.loadError': 'Не удалось загрузить историю этого цикла.',
   'cycles.history.reload': 'Перезагрузить историю',
+  'cycles.willAdd': 'Будет добавлен',
+  // Plan mode (features/PlanCycle): the bar, the candidates list and the review modal. Cycle keys,
+  // UL-n keys and ticket titles stay verbatim; IN_PROGRESS and the reason codes are data.
+  'cycles.plan.title': 'Планирование {key}',
+  'cycles.plan.noChanges': 'Пока без изменений',
+  'cycles.plan.pickedCount': 'добавить: {a} · убрать: {r}',
+  'cycles.plan.exit': 'Выйти из режима планирования',
+  'cycles.plan.review': 'Проверить изменения',
+  'cycles.plan.hint':
+    'Выберите тикеты для добавления или удаления, затем проверьте. Ничего не изменится, пока вы не примените.',
+  'cycles.plan.ignoredTitle': 'Часть выборов из ссылки не подошла.',
+  'cycles.plan.ignoredInvalidOne': '{list} — не ключ тикета.',
+  'cycles.plan.ignoredInvalidMany': '{list} — не ключи тикетов.',
+  'cycles.plan.ignoredConflictOne':
+    '{list} был и в списке добавления, и в списке удаления. Выберите его снова, чтобы добавить или убрать.',
+  'cycles.plan.ignoredConflictMany':
+    '{list} были и в списке добавления, и в списке удаления. Выберите их снова, чтобы добавить или убрать.',
+  'cycles.plan.listAndMore': '{list} и ещё {n}',
+  'cycles.plan.discardTitle': 'Отменить изменения плана?',
+  'cycles.plan.discardOne': 'Вы выбрали {n}, которое ещё не применено.',
+  'cycles.plan.discardMany': 'Вы выбрали {n}, которые ещё не применены.',
+  'cycles.plan.discardOk': 'Отменить изменения',
+  'cycles.plan.keepPlanning': 'Продолжить планирование',
+  'cycles.plan.addTickets': 'Добавить тикеты',
+  'cycles.plan.addAria': 'Добавить {key} в план',
+  'cycles.plan.candidatesLoadError': 'Не удалось загрузить тикеты для добавления.',
+  'cycles.plan.filter': 'Фильтр по названию или UL-42',
+  'cycles.plan.noMatch':
+    'Ни один тикет не совпадает с «{q}». Очистите поиск, чтобы увидеть все открытые тикеты.',
+  'cycles.plan.noCandidates': 'Нет открытых тикетов вне циклов.',
+  'cycles.plan.reviewTitle': 'Проверка плана для {key}',
+  'cycles.plan.back': 'Вернуться к правке',
+  'cycles.plan.apply': 'Применить план',
+  'cycles.plan.nothingToApply': 'Применять нечего: каждое изменение пропущено.',
+  'cycles.plan.skippedSection': 'Пропущено',
+  'cycles.plan.addedN': 'добавлено {tickets}',
+  'cycles.plan.removedN': 'убрано {tickets}',
+  'cycles.plan.applied': 'План применён: {parts}.',
+  'cycles.plan.appliedPlain': 'План применён.',
+  'cycles.plan.lateSkipOne':
+    '{n} пропущено, потому что тикет изменился за это время.',
+  'cycles.plan.lateSkipMany':
+    '{n} пропущены, потому что эти тикеты изменились за это время.',
+  // Close cycle (features/CloseCycleButton). Cycle keys stay verbatim; {successor} is the next
+  // cycle key, and the fallback word for the week that follows.
+  'cycles.close.title': 'Закрыть {key} сейчас?',
+  'cycles.close.notOver': 'Неделя ещё не закончилась.',
+  'cycles.close.carry':
+    'Если закрыть сейчас, {n} будет перенесено в {successor}, и она сразу станет этой неделей.',
+  'cycles.close.noCarry': 'Незавершённого нет, поэтому переносить нечего.',
+  'cycles.close.finishedOne': '{n} останется в истории этого цикла.',
+  'cycles.close.finishedMany': '{n} останутся в истории этого цикла.',
+  'cycles.close.reopen': 'Закрытый цикл нельзя открыть снова.',
+  'cycles.close.button': 'Закрыть цикл',
+  'cycles.close.cancel': 'Оставить открытым',
+  'cycles.close.nextWeek': 'следующую неделю',
+  'cycles.close.closed': '{key} закрыт.',
+  'cycles.close.closedCarried': '{key} закрыт. Перенесено {n} в {successor}.',
 
   // --- Ticket lists, the shared filter bar and the four list pages ---
   'list.selectTicket': 'Выбрать {key}',

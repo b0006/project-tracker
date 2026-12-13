@@ -715,6 +715,63 @@ export const en = {
   'cycles.history.colRemoved': 'Removed',
   'cycles.history.loadError': "Couldn't load this cycle's history.",
   'cycles.history.reload': 'Reload history',
+  'cycles.willAdd': 'Will add',
+  // Plan mode (features/PlanCycle): the bar, the candidates list and the review modal. Cycle keys,
+  // UL-n keys and ticket titles stay verbatim; IN_PROGRESS and the reason codes are data.
+  'cycles.plan.title': 'Planning {key}',
+  'cycles.plan.noChanges': 'No changes yet',
+  'cycles.plan.pickedCount': '{a} to add · {r} to remove',
+  'cycles.plan.exit': 'Exit plan mode',
+  'cycles.plan.review': 'Review changes',
+  'cycles.plan.hint':
+    'Pick tickets to add or remove, then review. Nothing changes until you apply.',
+  'cycles.plan.ignoredTitle': 'Some picks from the link were left out.',
+  'cycles.plan.ignoredInvalidOne': "{list} isn't a ticket key.",
+  'cycles.plan.ignoredInvalidMany': "{list} aren't ticket keys.",
+  'cycles.plan.ignoredConflictOne':
+    '{list} was in both the add and the remove list. Pick it again to add or remove it.',
+  'cycles.plan.ignoredConflictMany':
+    '{list} were in both the add and the remove list. Pick them again to add or remove them.',
+  'cycles.plan.listAndMore': '{list} and {n} more',
+  'cycles.plan.discardTitle': 'Discard your plan changes?',
+  'cycles.plan.discardOne': "You picked {n} that hasn't been applied.",
+  'cycles.plan.discardMany': "You picked {n} that haven't been applied.",
+  'cycles.plan.discardOk': 'Discard changes',
+  'cycles.plan.keepPlanning': 'Keep planning',
+  'cycles.plan.addTickets': 'Add tickets',
+  'cycles.plan.addAria': 'Add {key} to the plan',
+  'cycles.plan.candidatesLoadError': "Couldn't load tickets to add.",
+  'cycles.plan.filter': 'Filter by title or UL-42',
+  'cycles.plan.noMatch': 'No tickets match “{q}”. Clear the search to see all open tickets.',
+  'cycles.plan.noCandidates': 'No open tickets outside a cycle.',
+  'cycles.plan.reviewTitle': 'Review plan for {key}',
+  'cycles.plan.back': 'Back to editing',
+  'cycles.plan.apply': 'Apply plan',
+  'cycles.plan.nothingToApply': 'Nothing to apply. Every change was skipped.',
+  'cycles.plan.skippedSection': 'Skipped',
+  // {n} is the plain count, {tickets} the counted noun — English reads `2 added`, Russian uses {tickets}.
+  'cycles.plan.addedN': '{n} added',
+  'cycles.plan.removedN': '{n} removed',
+  'cycles.plan.applied': 'Plan applied: {parts}.',
+  'cycles.plan.appliedPlain': 'Plan applied.',
+  'cycles.plan.lateSkipOne': '{n} was skipped because the ticket changed in the meantime.',
+  'cycles.plan.lateSkipMany':
+    '{n} were skipped because those tickets changed in the meantime.',
+  // Close cycle (features/CloseCycleButton). Cycle keys stay verbatim; {successor} is the next
+  // cycle key, and the fallback word for the week that follows.
+  'cycles.close.title': 'Close {key} now?',
+  'cycles.close.notOver': "The week isn't over yet.",
+  'cycles.close.carry':
+    'Closing now moves {n} to {successor}, and {successor} becomes this week right away.',
+  'cycles.close.noCarry': 'Nothing is unfinished, so nothing carries over.',
+  'cycles.close.finishedOne': "{n} stays in this cycle's history.",
+  'cycles.close.finishedMany': "{n} stay in this cycle's history.",
+  'cycles.close.reopen': "A closed cycle can't be reopened.",
+  'cycles.close.button': 'Close cycle',
+  'cycles.close.cancel': 'Keep it open',
+  'cycles.close.nextWeek': 'next week',
+  'cycles.close.closed': '{key} is closed.',
+  'cycles.close.closedCarried': '{key} is closed. {n} carried over to {successor}.',
 
   // --- Ticket lists, the shared filter bar and the four list pages ------------------------------
   'list.selectTicket': 'Select {key}',
