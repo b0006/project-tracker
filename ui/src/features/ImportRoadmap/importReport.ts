@@ -1,4 +1,6 @@
 import type { ImportReport } from '@/entities/Phase'
+import type { Language } from '@/shared/const/languages'
+import { translate, type TranslationKey } from '@/shared/lib/i18n'
 
 // Pure helpers for the import report, kept out of the component files (Fast Refresh needs files
 // that export only components).
@@ -22,21 +24,21 @@ export const skipsAnything = (r: ImportReport) =>
   0
 
 // The file's field names → the words the lead reads (UI-SPEC "Details"); an unknown one as sent.
-const FIELD_WORD: Record<string, string> = {
-  num: 'number',
-  title: 'title',
-  area: 'area',
-  status: 'status',
-  goal: 'goal',
-  success_criteria: 'success criteria',
-  schedule: 'schedule',
-  optional: 'optional',
-  spec_labels: 'spec labels',
-  notes_md: 'notes',
+const FIELD_KEYS: Record<string, TranslationKey> = {
+  num: 'roadmap.import.field.num',
+  title: 'roadmap.import.field.title',
+  area: 'roadmap.import.field.area',
+  status: 'roadmap.import.field.status',
+  goal: 'roadmap.import.field.goal',
+  success_criteria: 'roadmap.import.field.success_criteria',
+  schedule: 'roadmap.import.field.schedule',
+  optional: 'roadmap.import.field.optional',
+  spec_labels: 'roadmap.import.field.spec_labels',
+  notes_md: 'roadmap.import.field.notes_md',
 }
 
-export const fieldWord = (field: string) =>
-  Object.hasOwn(FIELD_WORD, field) ? FIELD_WORD[field] : field
+export const fieldWord = (field: string, language: Language = 'en'): string =>
+  Object.hasOwn(FIELD_KEYS, field) ? translate(language, FIELD_KEYS[field]) : field
 
 /** One problem the server found in the file (`invalid_roadmap_file`, `extra.errors`). */
 export interface ImportProblem {

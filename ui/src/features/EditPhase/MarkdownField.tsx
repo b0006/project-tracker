@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Flex, Input, Segmented, Typography, theme } from 'antd'
+import { useLanguageContext } from '@/shared/lib/language'
 import { Markdown } from '@/shared/ui/Markdown'
 
 const { Text } = Typography
@@ -24,16 +25,17 @@ interface Props {
  */
 export const MarkdownField = ({ id, value = '', onChange, label, minRows, placeholder }: Props) => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   const [tab, setTab] = useState<Tab>('write')
   return (
     <Flex vertical gap={8} style={{ minWidth: 0 }}>
       <Segmented<Tab>
-        aria-label={`${label}: write or preview`}
+        aria-label={t('phase.writePreviewAria', { label })}
         value={tab}
         onChange={setTab}
         options={[
-          { label: 'Write', value: 'write' },
-          { label: 'Preview', value: 'preview' },
+          { label: t('phase.tabWrite'), value: 'write' },
+          { label: t('phase.tabPreview'), value: 'preview' },
         ]}
         style={{ alignSelf: 'flex-start' }}
       />
@@ -48,7 +50,7 @@ export const MarkdownField = ({ id, value = '', onChange, label, minRows, placeh
       ) : (
         <div
           role="region"
-          aria-label={`${label} preview`}
+          aria-label={t('phase.previewAria', { label })}
           style={{
             minWidth: 0,
             overflowWrap: 'anywhere',
@@ -59,7 +61,7 @@ export const MarkdownField = ({ id, value = '', onChange, label, minRows, placeh
           {value.trim() ? (
             <Markdown>{value}</Markdown>
           ) : (
-            <Text type="secondary">Nothing to preview yet.</Text>
+            <Text type="secondary">{t('phase.nothingToPreview')}</Text>
           )}
         </div>
       )}

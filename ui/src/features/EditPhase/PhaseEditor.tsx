@@ -15,7 +15,6 @@ import {
 } from 'antd'
 import { useNavigate } from 'react-router-dom'
 import {
-  PHASE_STATUS_WORD,
   isBacklogNum,
   phaseStatusWord,
   sortByNum,
@@ -31,11 +30,12 @@ import {
 import { AREAS, useListLabelsQuery } from '@/entities/Ticket'
 import { GENERIC_ERROR, errorMessage, getErrorCode, getErrorExtra } from '@/shared/api'
 import { getRoutePhase } from '@/shared/const/router'
+import type { TranslationKey } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 import { CriteriaListEditor } from './CriteriaListEditor'
 import { MarkdownField } from './MarkdownField'
 import { markDoneConfirm, needsMarkDoneConfirm } from './markDoneConfirm'
 import {
-  COPY,
   bodyDiff,
   changedFields,
   composeTitle,
@@ -56,32 +56,22 @@ import {
 
 const { Text } = Typography
 
-const STATUS_OPTIONS = ['TODO', 'IN_PROGRESS', 'DONE'].map((value) => ({
-  value,
-  label: PHASE_STATUS_WORD[value],
-}))
 const AREA_OPTIONS = AREAS.map((value) => ({ value, label: value }))
-const NUM_EXTRA = 'Digits separated by dots, like 5, 5.2 or 999.4. 999.x numbers are the backlog.'
-const RENUMBER_EXTRA =
-  "Renumbering keeps the phase's tickets and dependencies. Other phases show the new number."
-const SAVE_FAILED = "Couldn't save the phase. Try again."
-const SPLIT_NOTICE =
-  'A numbered phase needs a theme and a scope. Split the title into the two fields.'
-const BACKLOG_NOTICE = 'Backlog items stay To do. Renumber it to schedule it again.'
 
 type Notice = 'split' | 'backlog' | null
 
 /**
- * Server `invalid_phase` `field` → the form field it lands on and its line. The length fields
- * reuse the client rule's copy (the server's limits are the same); the rest use the code's line.
+ * Server `invalid_phase` `field` → the form field it lands on and the message key. The length
+ * fields reuse the client rule's copy (the server's limits are the same); the rest use the code's
+ * line.
  */
-const INVALID_FIELD: Record<string, { name: keyof PhaseFormValues; text?: string }> = {
-  goal: { name: 'goal', text: COPY.goalTooLong },
-  notes_md: { name: 'notes_md', text: COPY.notesTooLong },
-  schedule: { name: 'schedule', text: COPY.scheduleTooLong },
-  start_date: { name: 'start_date', text: COPY.datesRule },
-  due_date: { name: 'due_date', text: COPY.datesRule },
-  area: { name: 'area', text: COPY.areaRequired },
+const INVALID_FIELD: Record<string, { name: keyof PhaseFormValues; key?: TranslationKey }> = {
+  goal: { name: 'goal', key: 'phase.goalTooLong' },
+  notes_md: { name: 'notes_md', key: 'phase.notesTooLong' },
+  schedule: { name: 'schedule', key: 'phase.scheduleTooLong' },
+  start_date: { name: 'start_date', key: 'phase.datesRule' },
+  due_date: { name: 'due_date', key: 'phase.datesRule' },
+  area: { name: 'area', key: 'phase.areaRequired' },
   success_criteria: { name: 'success_criteria' },
   status: { name: 'status' },
   optional: { name: 'optional' },
@@ -141,6 +131,11 @@ const EditorDrawer = ({ mode, phase, phases: seed = [], open, onClose }: Props) 
   const { token } = theme.useToken()
   const screens = Grid.useBreakpoint()
   const navigate = useNavigate()
+  const { language, t } = useLanguageContext()
+  const STATUS_OPTIONS = ['TODO', 'IN_PROGRESS', 'DONE'].map((value) => ({
+    value,
+    label: phaseStatusWord(value, language),
+  }))
   const [form] = Form.useForm<PhaseFormValues>()
   const [createPhase, { isLoading: creating }] = useCreatePhaseMutation()
   const [updatePhase, { isLoading: updating }] = useUpdatePhaseMutation()
@@ -206,7 +201,7 @@ const EditorDrawer = ({ mode, phase, phases: seed = [], open, onClose }: Props) 
   /** A Form rule that shows the shared validator's message for one field. */
   const rule = (field: keyof PhaseFieldErrors) => ({
     validator: async () => {
-      const text = validatePhaseForm(readValues(), check)[field]
+      const text = validatePhaseForm(readValues(), check, language)[field]
       if (text) throw new Error(text)
     },
   })
@@ -259,11 +254,11 @@ const EditorDrawer = ({ mode, phase, phases: seed = [], open, onClose }: Props) 
     }
     asking.current = true
     modal.confirm({
-      title: 'Discard your changes?',
-      content: 'What you typed in this phase is lost.',
-      okText: 'Discard changes',
+      title: t('phase.discardTitle'),
+      content: t('phase.discardBody'),
+      okText: t('phase.discardOk'),
       okButtonProps: { danger: true },
-      cancelText: 'Keep editing',
+      cancelText: t('phase.keepEditing'),
       onOk: () => {
         asking.current = false
         onClose()
@@ -284,7 +279,7 @@ const EditorDrawer = ({ mode, phase, phases: seed = [], open, onClose }: Props) 
         setStale(true)
         return
       case 'phase_num_taken':
-        setError('num', `Phase ${num} already exists. Pick another number.`)
+        setError('num', t('phase.numTaken', { num }))
         return
       case 'invalid_phase_num':
         setError('num', errorMessage(code))
@@ -294,16 +289,14 @@ const EditorDrawer = ({ mode, phase, phases: seed = [], open, onClose }: Props) 
         return
       case 'phase_cycle': {
         const path = stringList(extra.path)
-        setError('depends_on', path ? loopMessage(path) : errorMessage(code))
+        setError('depends_on', path ? loopMessage(path, language) : errorMessage(code))
         return
       }
       case 'unknown_phases': {
         const nums = stringList(extra.nums)
         setError(
           'depends_on',
-          nums
-            ? `These phases don't exist anymore: ${nums.join(', ')}. Remove them and save again.`
-            : errorMessage(code),
+          nums ? t('phase.unknownPhases', { list: nums.join(', ') }) : errorMessage(code),
         )
         return
       }
@@ -319,14 +312,14 @@ const EditorDrawer = ({ mode, phase, phases: seed = [], open, onClose }: Props) 
             : undefined
         // Status is hidden for a 999.x number, so its error stays a toast there.
         if (target && !(target.name === 'status' && isBacklogNum(num))) {
-          setError(target.name, target.text ?? errorMessage(code))
+          setError(target.name, target.key ? t(target.key) : errorMessage(code))
           return
         }
         break
       }
     }
     const copy = errorMessage(code)
-    message.error(copy === GENERIC_ERROR ? SAVE_FAILED : copy)
+    message.error(copy === GENERIC_ERROR ? t('phase.saveFailed') : copy)
   }
 
   const create = async (values: PhaseFormValues) => {
@@ -334,7 +327,7 @@ const EditorDrawer = ({ mode, phase, phases: seed = [], open, onClose }: Props) 
       const created = await createPhase({ phaseCreate: toCreateBody(values) }).unwrap()
       onClose()
       navigate(getRoutePhase(created.num))
-      message.success(`Created phase ${created.num}.`)
+      message.success(t('phase.createdToast', { num: created.num }))
     } catch (error) {
       showServerError(error, values)
     }
@@ -349,9 +342,9 @@ const EditorDrawer = ({ mode, phase, phases: seed = [], open, onClose }: Props) 
       onClose()
       if (changed.num !== undefined && saved.num !== loaded.num) {
         navigate(getRoutePhase(saved.num), { replace: true })
-        message.success(`Saved phase ${saved.num} (was ${loaded.num}).`)
+        message.success(t('phase.savedRenumbered', { num: saved.num, was: loaded.num }))
       } else {
-        message.success(`Saved phase ${loaded.num}.`)
+        message.success(t('phase.savedToast', { num: loaded.num }))
       }
     } catch (error) {
       showServerError(error, values)
@@ -368,7 +361,7 @@ const EditorDrawer = ({ mode, phase, phases: seed = [], open, onClose }: Props) 
         return
       }
       const values = readValues()
-      const errors = validatePhaseForm(values, check)
+      const errors = validatePhaseForm(values, check, language)
       if (Object.keys(errors).length > 0) {
         form.setFields(
           Object.entries(errors).map(([name, text]) => ({
@@ -384,7 +377,7 @@ const EditorDrawer = ({ mode, phase, phases: seed = [], open, onClose }: Props) 
       }
       const changed = changedFields(base, values)
       if (Object.keys(changed).length === 0) {
-        message.info('No changes to save.')
+        message.info(t('phase.noChanges'))
         onClose()
         return
       }
@@ -392,7 +385,7 @@ const EditorDrawer = ({ mode, phase, phases: seed = [], open, onClose }: Props) 
         // Keep phase open leaves the Drawer open with the form as it is (D-06).
         await new Promise<void>((resolve) => {
           modal.confirm({
-            ...markDoneConfirm(base.num, base.progress.open_tickets),
+            ...markDoneConfirm(base.num, base.progress.open_tickets, language),
             onOk: async () => {
               await update(base, changed, values)
               resolve()
@@ -447,14 +440,14 @@ const EditorDrawer = ({ mode, phase, phases: seed = [], open, onClose }: Props) 
       keyboard={!saving}
       mask={{ closable: !saving }}
       destroyOnHidden
-      title={editing && base ? `Edit phase ${base.num}` : 'New phase'}
+      title={editing && base ? t('phase.editTitle', { num: base.num }) : t('roadmap.newPhase')}
       footer={
         <Flex gap={8} justify="flex-end" wrap>
           <Button onClick={requestClose} disabled={saving}>
-            {editing ? 'Stop editing' : 'Discard draft'}
+            {editing ? t('phase.stopEditing') : t('phase.discardDraft')}
           </Button>
           <Button type="primary" loading={saving} onClick={() => void submit()}>
-            {editing ? 'Save phase' : 'Create phase'}
+            {editing ? t('phase.savePhase') : t('phase.createPhase')}
           </Button>
         </Flex>
       }
@@ -464,13 +457,17 @@ const EditorDrawer = ({ mode, phase, phases: seed = [], open, onClose }: Props) 
           <Alert
             type="warning"
             showIcon
-            title="Someone else changed this phase."
-            description="Reload to see their version. Your edits are still in the form; copy anything you want to keep first."
-            action={<Button onClick={() => void reload()}>Reload phase</Button>}
+            title={t('phase.staleTitle')}
+            description={t('phase.staleBody')}
+            action={<Button onClick={() => void reload()}>{t('phase.reload')}</Button>}
           />
         )}
         {notice && (
-          <Alert type="info" showIcon title={notice === 'split' ? SPLIT_NOTICE : BACKLOG_NOTICE} />
+          <Alert
+            type="info"
+            showIcon
+            title={notice === 'split' ? t('phase.splitNotice') : t('phase.backlogNotice')}
+          />
         )}
       </Flex>
       <Form
@@ -487,13 +484,13 @@ const EditorDrawer = ({ mode, phase, phases: seed = [], open, onClose }: Props) 
         }}
       >
         <Form.Item
-          label="Number"
+          label={t('phase.fieldNum')}
           name="num"
-          extra={renumbering ? RENUMBER_EXTRA : NUM_EXTRA}
+          extra={renumbering ? t('phase.renumberHelp') : t('phase.numHelp')}
           rules={[
             {
               validator: async (_, value: string | undefined) => {
-                const text = numError(value)
+                const text = numError(value, language)
                 if (text) throw new Error(text)
               },
             },
@@ -517,62 +514,62 @@ const EditorDrawer = ({ mode, phase, phases: seed = [], open, onClose }: Props) 
               onNumChange(num)
             }}
           >
-            Park it in the backlog instead ({nextBacklogNum(all)})
+            {t('phase.parkButton', { num: nextBacklogNum(all) })}
           </Button>
         )}
 
         {backlog ? (
           <Form.Item
-            label="Title"
+            label={t('list.col.title')}
             name="title"
-            extra="Backlog items can have any title."
+            extra={t('phase.titleHelp')}
             rules={[rule('title')]}
           >
-            <Input placeholder="PWA and an offline message queue" />
+            <Input placeholder={t('phase.titlePlaceholder')} />
           </Form.Item>
         ) : (
           <>
-            <Form.Item label="Theme" name="theme" rules={[rule('theme')]}>
-              <Input placeholder="Files" />
+            <Form.Item label={t('phase.themeField')} name="theme" rules={[rule('theme')]}>
+              <Input placeholder={t('phase.themePlaceholder')} />
             </Form.Item>
             <Form.Item
-              label="Scope"
+              label={t('phase.scopeField')}
               name="scope"
-              extra="What the phase covers, separated by commas. The title becomes Theme — scope."
+              extra={t('phase.scopeHelp')}
               rules={[rule('scope')]}
               dependencies={['theme']}
               style={{ marginBottom: 8 }}
             >
-              <Input placeholder="upload, previews, private downloads, limits" />
+              <Input placeholder={t('phase.scopePlaceholder')} />
             </Form.Item>
             <Text
               type="secondary"
               style={{ ...small, display: 'block', marginBottom: 24, overflowWrap: 'anywhere' }}
               data-testid="title-preview"
             >
-              Title: {composeTitle(themeValue, scope)}
+              {t('phase.titlePreview', { title: composeTitle(themeValue, scope) })}
             </Text>
           </>
         )}
 
-        <Form.Item label="Area" name="area" rules={[rule('area')]}>
+        <Form.Item label={t('list.col.area')} name="area" rules={[rule('area')]}>
           <Select options={AREA_OPTIONS} />
         </Form.Item>
 
         {backlog ? (
           <Text type="secondary" style={{ ...small, display: 'block', marginBottom: 24 }}>
-            Status: To do (backlog items stay To do).
+            {t('phase.backlogStatusLine')}
           </Text>
         ) : (
-          <Form.Item label="Status" name="status">
+          <Form.Item label={t('phase.fieldStatus')} name="status">
             <Select options={STATUS_OPTIONS} />
           </Form.Item>
         )}
 
         <Form.Item
-          label="Schedule (optional)"
+          label={t('phase.scheduleOptional')}
           name="schedule"
-          extra="Free text, like W3–W4 or W10–W11."
+          extra={t('phase.scheduleHelp')}
           rules={[rule('schedule')]}
         >
           <Input placeholder="W3–W4" />
@@ -582,7 +579,7 @@ const EditorDrawer = ({ mode, phase, phases: seed = [], open, onClose }: Props) 
             or neither; clearing both removes the phase's bar from the timeline. */}
         <Flex gap={16} wrap>
           <Form.Item
-            label="Start date (optional)"
+            label={t('phase.startOptional')}
             name="start_date"
             dependencies={['due_date']}
             rules={[rule('start_date')]}
@@ -591,11 +588,11 @@ const EditorDrawer = ({ mode, phase, phases: seed = [], open, onClose }: Props) 
             <Input type="date" allowClear />
           </Form.Item>
           <Form.Item
-            label="Due date (optional)"
+            label={t('phase.dueOptional')}
             name="due_date"
             dependencies={['start_date']}
             rules={[rule('due_date')]}
-            extra="The timeline draws the phase between these dates."
+            extra={t('phase.datesHelp')}
             style={{ flex: '1 1 160px' }}
           >
             <Input type="date" allowClear />
@@ -605,46 +602,46 @@ const EditorDrawer = ({ mode, phase, phases: seed = [], open, onClose }: Props) 
         <Form.Item
           name="optional"
           valuePropName="checked"
-          extra="Shown with a star. The team does it only if there's time."
+          extra={t('phase.optionalHelp')}
         >
-          <Checkbox>Optional phase</Checkbox>
+          <Checkbox>{t('phase.optionalCheck')}</Checkbox>
         </Form.Item>
 
         <Form.Item
-          label={backlog ? 'Goal (optional)' : 'Goal'}
+          label={backlog ? t('phase.goalOptional') : t('phase.goal')}
           name="goal"
-          extra="Markdown works."
+          extra={t('phase.markdownHelp')}
           rules={[rule('goal')]}
         >
           <MarkdownField
-            label="Goal"
+            label={t('phase.goal')}
             minRows={4}
-            placeholder="What a teammate can do when this phase is done…"
+            placeholder={t('phase.goalPlaceholder')}
           />
         </Form.Item>
 
-        <Form.Item label="Success criteria (optional)" required={false}>
+        <Form.Item label={t('phase.criteriaOptional')} required={false}>
           <CriteriaListEditor />
         </Form.Item>
 
         <Form.Item
-          label="Depends on (optional)"
+          label={t('phase.dependsOptional')}
           name="depends_on"
           extra={
             listError && !list ? (
               <>
-                Couldn't load the phases to pick from.{' '}
+                {t('phase.phasesLoadFailed')}{' '}
                 <Button
                   type="link"
                   size="small"
                   style={{ padding: 0, height: 'auto' }}
                   onClick={() => void refetchList()}
                 >
-                  Reload phases
+                  {t('ticket.reloadPhases')}
                 </Button>
               </>
             ) : (
-              'This phase starts when these are done.'
+              t('phase.dependsHelp')
             )
           }
           rules={[rule('depends_on')]}
@@ -656,7 +653,7 @@ const EditorDrawer = ({ mode, phase, phases: seed = [], open, onClose }: Props) 
             showSearch={{ optionFilterProp: 'search' }}
             allowClear
             maxTagCount="responsive"
-            placeholder="No dependencies"
+            placeholder={t('phase.noDepsPlaceholder')}
             options={dependencyOptions}
             optionRender={(option) => (
               <Flex gap={8} justify="space-between" style={{ minWidth: 0 }}>
@@ -664,7 +661,7 @@ const EditorDrawer = ({ mode, phase, phases: seed = [], open, onClose }: Props) 
                   {option.data.label}
                 </span>
                 <Text type="secondary" style={{ ...small, flex: 'none' }}>
-                  {phaseStatusWord(option.data.status)}
+                  {phaseStatusWord(option.data.status, language)}
                 </Text>
               </Flex>
             )}
@@ -676,15 +673,15 @@ const EditorDrawer = ({ mode, phase, phases: seed = [], open, onClose }: Props) 
             style={{ ...small, display: 'block', marginBottom: 24, overflowWrap: 'anywhere' }}
           >
             {blocks.length > 0
-              ? `Blocks: ${blocks.join(', ')}. Change it on those phases.`
-              : 'Blocks: no phase yet.'}
+              ? t('phase.blocksLine', { list: blocks.join(', ') })
+              : t('phase.blocksNone')}
           </Text>
         )}
 
         <Form.Item
-          label="Spec labels (optional)"
+          label={t('phase.specLabelsOptional')}
           name="spec_labels"
-          extra="Like spec:messaging. Typing messaging adds spec:messaging."
+          extra={t('phase.specLabelsHelp')}
           rules={[rule('spec_labels')]}
           normalize={(next: string[] | undefined) => [
             ...new Set((next ?? []).map(normaliseSpecLabel).filter((l) => l !== 'spec:')),
@@ -694,11 +691,14 @@ const EditorDrawer = ({ mode, phase, phases: seed = [], open, onClose }: Props) 
         </Form.Item>
 
         <Form.Item
-          label={backlog ? 'Why deferred (optional)' : 'Notes (optional)'}
+          label={backlog ? t('phase.whyDeferredOptional') : t('phase.notesOptional')}
           name="notes_md"
           rules={[rule('notes_md')]}
         >
-          <MarkdownField label={backlog ? 'Why deferred' : 'Notes'} minRows={3} />
+          <MarkdownField
+            label={backlog ? t('phase.whyDeferred') : t('phase.notes')}
+            minRows={3}
+          />
         </Form.Item>
       </Form>
     </Drawer>

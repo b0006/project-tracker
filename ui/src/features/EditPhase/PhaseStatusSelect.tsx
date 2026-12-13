@@ -1,14 +1,15 @@
 import { useState } from 'react'
 import { App, Grid, Select } from 'antd'
-import { PHASE_STATUS_WORD, useUpdatePhaseMutation, type PhaseDetail } from '@/entities/Phase'
+import {
+  phaseStatusWord,
+  useUpdatePhaseMutation,
+  type PhaseDetail,
+} from '@/entities/Phase'
 import { errorMessage, getErrorCode } from '@/shared/api'
+import { useLanguageContext } from '@/shared/lib/language'
 import { markDoneConfirm, needsMarkDoneConfirm } from './markDoneConfirm'
 
 const STATUSES = ['TODO', 'IN_PROGRESS', 'DONE'] as const
-const OPTIONS = STATUSES.map((value) => ({ value, label: PHASE_STATUS_WORD[value] }))
-
-const STALE =
-  "Someone else changed this phase. It's reloaded; set the status again if you still need to."
 
 interface Props {
   phase: PhaseDetail
@@ -29,6 +30,8 @@ interface Props {
 export const PhaseStatusSelect = ({ phase }: Props) => {
   const { message, modal } = App.useApp()
   const screens = Grid.useBreakpoint()
+  const { language, t } = useLanguageContext()
+  const OPTIONS = STATUSES.map((value) => ({ value, label: phaseStatusWord(value, language) }))
   const [updatePhase, { isLoading }] = useUpdatePhaseMutation()
   // The status on its way to the server, shown while the request runs.
   const [sending, setSending] = useState<string | null>(null)
@@ -40,11 +43,13 @@ export const PhaseStatusSelect = ({ phase }: Props) => {
     try {
       await updatePhase({ num, phasePatch: { status, revision } }).unwrap()
       message.success(
-        status === 'DONE' ? `Phase ${num} is done.` : `Phase ${num} is now ${PHASE_STATUS_WORD[status]}.`,
+        status === 'DONE'
+          ? t('phase.statusToastDone', { num })
+          : t('phase.statusToastNow', { num, word: phaseStatusWord(status, language) }),
       )
     } catch (error) {
       const code = getErrorCode(error)
-      if (code === 'stale_phase') message.warning(STALE)
+      if (code === 'stale_phase') message.warning(t('phase.selectStale'))
       else message.error(errorMessage(code))
     } finally {
       setSending(null)
@@ -55,7 +60,7 @@ export const PhaseStatusSelect = ({ phase }: Props) => {
     // The confirm reads the status the Select shows, not an older one (05.2 ui R2 WR-02).
     if (needsMarkDoneConfirm({ ...phase, status: value }, status)) {
       modal.confirm({
-        ...markDoneConfirm(num, phase.progress.open_tickets),
+        ...markDoneConfirm(num, phase.progress.open_tickets, language),
         onOk: () => {
           void send('DONE')
         },
@@ -67,7 +72,7 @@ export const PhaseStatusSelect = ({ phase }: Props) => {
 
   return (
     <Select
-      aria-label="Phase status"
+      aria-label={t('phase.statusAria')}
       value={value}
       options={OPTIONS}
       onChange={onChange}

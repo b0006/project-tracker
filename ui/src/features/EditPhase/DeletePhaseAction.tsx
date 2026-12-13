@@ -5,7 +5,10 @@ import { useNavigate } from 'react-router-dom'
 import { useDeletePhaseMutation, type PhaseDetail } from '@/entities/Phase'
 import { errorMessage, getErrorCode, getErrorExtra } from '@/shared/api'
 import { getRouteRoadmap } from '@/shared/const/router'
-import { plural } from '@/shared/lib/plural'
+import { counted, type CountForms } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
+
+const TICKET_FORMS: CountForms = { one: 'ticket', ruOne: 'тикет', ruFew: 'тикета', ruMany: 'тикетов' }
 
 interface Props {
   phase: PhaseDetail
@@ -27,6 +30,7 @@ const countOf = (error: unknown): number | undefined => {
 export const DeletePhaseAction = ({ phase }: Props) => {
   const { message, modal } = App.useApp()
   const navigate = useNavigate()
+  const { language, t } = useLanguageContext()
   const [deletePhase] = useDeletePhaseMutation()
   const { num } = phase
   const ticketCount = phase.tickets.length
@@ -35,7 +39,7 @@ export const DeletePhaseAction = ({ phase }: Props) => {
   const remove = async () => {
     try {
       await deletePhase({ num }).unwrap()
-      message.success(`Deleted phase ${num}.`)
+      message.success(t('phase.deletedToast', { num }))
       navigate(getRouteRoadmap(), { replace: true })
     } catch (error) {
       const code = getErrorCode(error)
@@ -43,7 +47,7 @@ export const DeletePhaseAction = ({ phase }: Props) => {
       // The count is a checked number rendered as text; the static line itself never changes.
       message.error(
         count !== undefined
-          ? `This phase has ${plural(count, 'ticket')} now. Move them or set their Phase to None, then delete it.`
+          ? t('phase.deleteHasTickets', { count: counted(count, language, TICKET_FORMS) })
           : errorMessage(code),
       )
     }
@@ -51,12 +55,11 @@ export const DeletePhaseAction = ({ phase }: Props) => {
 
   const confirmDelete = () => {
     modal.confirm({
-      title: `Delete phase ${num}?`,
-      content:
-        "It leaves the roadmap, and phases that depended on it stop waiting for it. This can't be undone.",
-      okText: 'Delete phase',
+      title: t('phase.deleteTitle', { num }),
+      content: t('phase.deleteContent'),
+      okText: t('phase.deleteOk'),
       okButtonProps: { danger: true },
-      cancelText: 'Keep phase',
+      cancelText: t('phase.deleteCancel'),
       onOk: remove,
     })
   }
@@ -69,12 +72,14 @@ export const DeletePhaseAction = ({ phase }: Props) => {
       disabled: blocked,
       label: blocked ? (
         <Tooltip
-          title={`Move its ${plural(ticketCount, 'ticket')} to another phase or set their Phase to None first. Only an empty phase can be deleted.`}
+          title={t('phase.deleteBlockedTip', {
+            count: counted(ticketCount, language, TICKET_FORMS),
+          })}
         >
-          <span>Delete phase</span>
+          <span>{t('phase.deleteOk')}</span>
         </Tooltip>
       ) : (
-        'Delete phase'
+        t('phase.deleteOk')
       ),
     },
   ]
@@ -85,7 +90,7 @@ export const DeletePhaseAction = ({ phase }: Props) => {
 
   return (
     <Dropdown trigger={['click']} menu={{ items, onClick }}>
-      <Button icon={<EllipsisOutlined />} aria-label={`More actions for phase ${num}`} />
+      <Button icon={<EllipsisOutlined />} aria-label={t('phase.moreAria', { num })} />
     </Dropdown>
   )
 }

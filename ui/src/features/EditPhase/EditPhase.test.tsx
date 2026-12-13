@@ -9,6 +9,18 @@ import { useGetPhaseQuery, type PhaseDetail } from '@/entities/Phase'
 import { clearAccessToken, rtkApi, setAccessToken, type TicketResponse } from '@/shared/api'
 import { DeletePhaseAction, PhaseStatusSelect } from './index'
 
+vi.mock('@/shared/lib/language', async () => {
+  const { translate } = await import('@/shared/lib/i18n')
+  return {
+    useLanguageContext: () => ({
+      language: 'en' as const,
+      setLanguage: vi.fn(),
+      t: (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
+        translate('en', key, params),
+    }),
+  }
+})
+
 // AntD's Select, Dropdown and Tooltip measure themselves; jsdom has no ResizeObserver.
 class NoopResizeObserver {
   observe() {}

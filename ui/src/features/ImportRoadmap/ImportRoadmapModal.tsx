@@ -3,6 +3,8 @@ import { Alert, Button, Flex, Modal, Skeleton, Typography, Upload, theme } from 
 import { ImportOutlined, InboxOutlined } from '@ant-design/icons'
 import { useImportRoadmapMutation, type ImportReport } from '@/entities/Phase'
 import { GENERIC_ERROR, errorMessage, getErrorCode, getErrorExtra } from '@/shared/api'
+import type { TranslationKey } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 import { ImportPreview, ImportProblems, ImportResult } from './ImportPreview'
 import {
   isJsonObject,
@@ -43,22 +45,13 @@ type Step =
 
 type FileProblem = 'too_large' | 'invalid_json'
 
-const FILE_PROBLEM_COPY: Record<FileProblem, string> = {
-  too_large: 'This file is larger than 2 MB. Pick the roadmap .json file.',
-  invalid_json: "This file isn't valid JSON. Pick the roadmap .json file.",
+/** Why the last file was refused, per problem (the 2 MB cap and the JSON parse). */
+const FILE_PROBLEM_KEYS: Record<FileProblem, TranslationKey> = {
+  too_large: 'roadmap.import.tooLarge',
+  invalid_json: 'roadmap.import.invalidJson',
 }
 
 const PICK: Step = { kind: 'pick' }
-
-/**
- * Why an Apply failed, after "Nothing was changed.": the code's line when it has one (a lead
- * demoted since the preview, 413), else the connection hint, since a retry may then work.
- */
-const applyErrorLine = (code: string | undefined): string => {
-  if (code === 'payload_too_large') return FILE_PROBLEM_COPY.too_large
-  const copy = errorMessage(code)
-  return copy === GENERIC_ERROR ? 'Check your connection and try again.' : copy
-}
 
 /** The `invalid_roadmap_file` step from the error body's `errors` (untrusted). */
 const invalidStep = (error: unknown): Step => {
@@ -78,11 +71,22 @@ export interface ImportRoadmapModalProps {
  */
 export const ImportRoadmapModal = ({ open, onClose }: ImportRoadmapModalProps) => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   const [importRoadmap] = useImportRoadmapMutation()
   const [step, setStep] = useState<Step>(PICK)
   // Each pick, Choose another file and close bumps this, so a late answer for an old pick is
   // dropped instead of replacing what the lead sees now.
   const run = useRef(0)
+
+  /**
+   * Why an Apply failed, after "Nothing was changed.": the code's line when it has one (a lead
+   * demoted since the preview, 413), else the connection hint, since a retry may then work.
+   */
+  const applyErrorLine = (code: string | undefined): string => {
+    if (code === 'payload_too_large') return t('roadmap.import.tooLarge')
+    const copy = errorMessage(code)
+    return copy === GENERIC_ERROR ? t('roadmap.checkConnection') : copy
+  }
 
   // A reopened Modal starts over at the picker.
   const [wasOpen, setWasOpen] = useState(open)
@@ -170,12 +174,8 @@ export const ImportRoadmapModal = ({ open, onClose }: ImportRoadmapModalProps) =
   if (step.kind === 'pick') {
     body = (
       <Flex vertical gap={16}>
-        {step.problem && <Alert type="error" showIcon title={FILE_PROBLEM_COPY[step.problem]} />}
-        <Paragraph style={{ margin: 0 }}>
-          Load phases, backlog items and tickets from a roadmap file, like
-          slack-analog-roadmap.json. Nothing changes until you apply. Phases and tickets that
-          already exist are never overwritten.
-        </Paragraph>
+        {step.problem && <Alert type="error" showIcon title={t(FILE_PROBLEM_KEYS[step.problem])} />}
+        <Paragraph style={{ margin: 0 }}>{t('roadmap.import.intro')}</Paragraph>
         <Upload.Dragger
           accept=".json,application/json"
           maxCount={1}
@@ -190,22 +190,22 @@ export const ImportRoadmapModal = ({ open, onClose }: ImportRoadmapModalProps) =
           <p className="ant-upload-drag-icon">
             <InboxOutlined aria-hidden />
           </p>
-          <p className="ant-upload-text">Choose a roadmap file</p>
+          <p className="ant-upload-text">{t('roadmap.import.chooseFile')}</p>
           <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-            Click or drop a .json file here, up to 2 MB.
+            {t('roadmap.import.dropHint')}
           </Text>
         </Upload.Dragger>
       </Flex>
     )
-    footer = <Button onClick={close}>Cancel import</Button>
+    footer = <Button onClick={close}>{t('roadmap.import.cancel')}</Button>
   } else if (step.kind === 'checking') {
     body = (
       <Flex vertical gap={16}>
-        <Text style={{ overflowWrap: 'anywhere' }}>Checking {step.filename}…</Text>
+        <Text style={{ overflowWrap: 'anywhere' }}>{t('roadmap.import.checking', { filename: step.filename })}</Text>
         <Skeleton active title={false} paragraph={{ rows: 4 }} />
       </Flex>
     )
-    footer = <Button onClick={close}>Cancel import</Button>
+    footer = <Button onClick={close}>{t('roadmap.import.cancel')}</Button>
   } else if (step.kind === 'preview' || step.kind === 'applying') {
     body = (
       <Flex vertical gap={16}>
@@ -213,8 +213,8 @@ export const ImportRoadmapModal = ({ open, onClose }: ImportRoadmapModalProps) =
           <Alert
             type="error"
             showIcon
-            title="Couldn't apply the import."
-            description={`Nothing was changed. ${step.applyError}`}
+            title={t('roadmap.import.applyErrorTitle')}
+            description={t('roadmap.import.nothingChanged', { reason: step.applyError })}
           />
         )}
         <ImportPreview report={step.report} filename={step.filename} />
@@ -223,10 +223,10 @@ export const ImportRoadmapModal = ({ open, onClose }: ImportRoadmapModalProps) =
     footer = (
       <Flex justify="flex-end" gap={8} wrap>
         <Button type="text" disabled={applying} onClick={close}>
-          Cancel import
+          {t('roadmap.import.cancel')}
         </Button>
         <Button disabled={applying} onClick={chooseAnother}>
-          Choose another file
+          {t('roadmap.import.anotherFile')}
         </Button>
         <Button
           type="primary"
@@ -234,7 +234,7 @@ export const ImportRoadmapModal = ({ open, onClose }: ImportRoadmapModalProps) =
           disabled={isNothingNew(step.report)}
           onClick={() => void apply()}
         >
-          Apply import
+          {t('roadmap.import.apply')}
         </Button>
       </Flex>
     )
@@ -248,8 +248,8 @@ export const ImportRoadmapModal = ({ open, onClose }: ImportRoadmapModalProps) =
           <Alert
             type="error"
             showIcon
-            title="Couldn't check the file."
-            description="Check your connection and try again."
+            title={t('roadmap.import.checkFailedTitle')}
+            description={t('roadmap.checkConnection')}
           />
         ) : (
           <Alert type="error" showIcon title={copy} />
@@ -258,16 +258,16 @@ export const ImportRoadmapModal = ({ open, onClose }: ImportRoadmapModalProps) =
     footer = (
       <Flex justify="flex-end" gap={8} wrap>
         <Button type="text" onClick={close}>
-          Cancel import
+          {t('roadmap.import.cancel')}
         </Button>
-        <Button onClick={chooseAnother}>Choose another file</Button>
+        <Button onClick={chooseAnother}>{t('roadmap.import.anotherFile')}</Button>
       </Flex>
     )
   } else {
     body = <ImportResult report={step.report} onNavigate={close} />
     footer = (
       <Button type="primary" onClick={close}>
-        Back to roadmap
+        {t('roadmap.import.backToRoadmap')}
       </Button>
     )
   }
@@ -275,7 +275,7 @@ export const ImportRoadmapModal = ({ open, onClose }: ImportRoadmapModalProps) =
   return (
     <Modal
       open={open}
-      title="Import roadmap"
+      title={t('roadmap.import.title')}
       width={{ md: 640 }}
       onCancel={close}
       closable={!applying}
@@ -302,13 +302,14 @@ export interface ImportRoadmapButtonProps {
 /** The lead's trigger: default in the overview header, primary in the empty roadmap (UI-SPEC). */
 export const ImportRoadmapButton = ({ primary = false, onOpen }: ImportRoadmapButtonProps) => {
   const [open, setOpen] = useState(false)
+  const { t } = useLanguageContext()
   const button = (
     <Button
       type={primary ? 'primary' : 'default'}
       icon={<ImportOutlined />}
       onClick={() => (onOpen ? onOpen() : setOpen(true))}
     >
-      Import roadmap
+      {t('roadmap.import.title')}
     </Button>
   )
   if (onOpen) return button

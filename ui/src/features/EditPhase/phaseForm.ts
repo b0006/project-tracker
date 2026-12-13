@@ -1,8 +1,11 @@
 // The phase editor's pure half (D-02, D-03, UI-SPEC U17, U33): the form values, the title rule
 // «Theme — scope», the default numbers and the request body. No React, no request: the Drawer
-// (PhaseEditor) reads and writes these values, and every rule here is unit-tested.
+// (PhaseEditor) reads and writes these values, and every rule here is unit-tested. The validation
+// copy comes from the i18n dictionaries; English stays exactly the old literals.
 import { comparePhaseNum, isBacklogNum, isValidPhaseNum, numKey } from '@/entities/Phase'
 import type { PhaseCreate, PhaseDetail, PhasePatch } from '@/entities/Phase'
+import type { Language } from '@/shared/const/languages'
+import { translate, type TranslationKey } from '@/shared/lib/i18n'
 
 /** One space, an em dash (U+2014), one space: the server's `TITLE_SEP`. */
 export const TITLE_SEP = ' — '
@@ -150,42 +153,54 @@ export type PhaseFieldErrors = Partial<
   >
 >
 
-export const COPY = {
-  numRequired: 'Give the phase a number.',
-  numRule: 'Use digits separated by dots, like 5, 5.2 or 999.4, with no leading zeros.',
-  themeRequired: 'Give the phase a theme.',
-  themeDash: 'Put the dash between the theme and the scope, not inside the theme.',
-  scopeRequired: 'List what the phase covers.',
-  titleTooLong: 'Keep the theme and scope under 200 characters together.',
-  backlogTitleRequired: 'Give the item a title.',
-  backlogTitleTooLong: 'Keep the title under 200 characters.',
-  areaRequired: 'Pick an area.',
-  criteriaMax: 'A phase can have up to 20 success criteria.',
-  criterionTooLong: 'Keep each criterion under 500 characters.',
-  goalTooLong: 'Keep the goal under 4,000 characters.',
-  notesTooLong: 'Keep the notes under 4,000 characters.',
-  scheduleTooLong: 'Keep the schedule under 100 characters.',
-  datesBoth: 'Set both dates, or clear both.',
-  datesOrder: "The due date can't be before the start date.",
-  datesRule: 'Pick a start date and a due date, the start first.',
-  specLabelRule:
-    'Spec labels use lowercase letters, numbers and dashes after spec:, like spec:login.',
-  specLabelsMax: 'A phase can have up to 10 spec labels.',
-} as const
+/** The validation message of each check, as an i18n key (`en` is the source of truth). */
+export const COPY_KEYS = {
+  numRequired: 'phase.numRequired',
+  numRule: 'phase.numRule',
+  themeRequired: 'phase.themeRequired',
+  themeDash: 'phase.themeDash',
+  scopeRequired: 'phase.scopeRequired',
+  titleTooLong: 'phase.titleTooLong',
+  backlogTitleRequired: 'phase.backlogTitleRequired',
+  backlogTitleTooLong: 'phase.backlogTitleTooLong',
+  areaRequired: 'phase.areaRequired',
+  criteriaMax: 'phase.criteriaMax',
+  criterionTooLong: 'phase.criterionTooLong',
+  goalTooLong: 'phase.goalTooLong',
+  notesTooLong: 'phase.notesTooLong',
+  scheduleTooLong: 'phase.scheduleTooLong',
+  datesBoth: 'phase.datesBoth',
+  datesOrder: 'phase.datesOrder',
+  datesRule: 'phase.datesRule',
+  specLabelRule: 'phase.specLabelRule',
+  specLabelsMax: 'phase.specLabelsMax',
+} as const satisfies Record<string, TranslationKey>
+
+export type PhaseCopy = Record<keyof typeof COPY_KEYS, string>
+
+/** The rule copy in one language, read once per validate call. */
+const copyOf = (language: Language): PhaseCopy =>
+  Object.fromEntries(
+    Object.entries(COPY_KEYS).map(([field, key]) => [field, translate(language, key)]),
+  ) as PhaseCopy
 
 /** `That makes a loop: 5 → 6 → 5. …` from the numbers of a loop (server `phase_cycle` path). */
-export const loopMessage = (path: readonly string[]) =>
-  `That makes a loop: ${path.join(' → ')}. Remove one of these dependencies.`
+export const loopMessage = (path: readonly string[], language: Language = 'en'): string =>
+  translate(language, 'phase.loopMessage', { path: path.join(' → ') })
 
 /** One criterion's message, or undefined. A blank row is fine: it is dropped on save. */
-export const criterionError = (text: string | undefined): string | undefined =>
-  size((text ?? '').trim()) > LIMITS.criterion ? COPY.criterionTooLong : undefined
+export const criterionError = (
+  text: string | undefined,
+  language: Language = 'en',
+): string | undefined =>
+  size((text ?? '').trim()) > LIMITS.criterion ? copyOf(language).criterionTooLong : undefined
 
 /** The number rule's message, or undefined. */
-export const numError = (num: string | undefined): string | undefined => {
+export const numError = (num: string | undefined, language: Language = 'en'): string | undefined => {
   const v = (num ?? '').trim()
-  if (!v) return COPY.numRequired
-  return isValidPhaseNum(v) ? undefined : COPY.numRule
+  const copy = copyOf(language)
+  if (!v) return copy.numRequired
+  return isValidPhaseNum(v) ? undefined : copy.numRule
 }
 
 /**
@@ -198,54 +213,58 @@ export const numError = (num: string | undefined): string | undefined => {
 export const validatePhaseForm = (
   values: PhaseFormValues,
   { selfNum }: { mode: 'create' | 'edit'; selfNum?: string },
+  language: Language = 'en',
 ): PhaseFieldErrors => {
+  const copy = copyOf(language)
   const errors: PhaseFieldErrors = {}
   const num = values.num.trim()
-  const numMessage = numError(num)
+  const numMessage = numError(num, language)
   if (numMessage) errors.num = numMessage
 
   if (isBacklogNum(num)) {
     const title = values.title.trim()
-    if (!title) errors.title = COPY.backlogTitleRequired
-    else if (size(title) > LIMITS.title) errors.title = COPY.backlogTitleTooLong
+    if (!title) errors.title = copy.backlogTitleRequired
+    else if (size(title) > LIMITS.title) errors.title = copy.backlogTitleTooLong
   } else {
     const theme = values.theme.trim()
     const scope = values.scope.trim()
-    if (!theme) errors.theme = COPY.themeRequired
-    else if (theme.includes(TITLE_SEP)) errors.theme = COPY.themeDash
+    if (!theme) errors.theme = copy.themeRequired
+    else if (theme.includes(TITLE_SEP)) errors.theme = copy.themeDash
     if (!scope || scope.split(',').every((item) => !item.trim())) {
-      errors.scope = COPY.scopeRequired
+      errors.scope = copy.scopeRequired
     } else if (theme && size(composeTitle(theme, scope)) > LIMITS.title) {
-      errors.scope = COPY.titleTooLong
+      errors.scope = copy.titleTooLong
     }
   }
 
-  if (!values.area) errors.area = COPY.areaRequired
+  if (!values.area) errors.area = copy.areaRequired
 
   const criteria = cleanCriteria(values.success_criteria)
-  if (criteria.length > LIMITS.criteria) errors.success_criteria = COPY.criteriaMax
-  else if (criteria.some((c) => criterionError(c))) errors.success_criteria = COPY.criterionTooLong
+  if (criteria.length > LIMITS.criteria) errors.success_criteria = copy.criteriaMax
+  else if (criteria.some((c) => criterionError(c, language))) {
+    errors.success_criteria = copy.criterionTooLong
+  }
 
-  if (size(values.goal.trim()) > LIMITS.goal) errors.goal = COPY.goalTooLong
-  if (size(values.notes_md) > LIMITS.notes) errors.notes_md = COPY.notesTooLong
-  if (size(values.schedule.trim()) > LIMITS.schedule) errors.schedule = COPY.scheduleTooLong
+  if (size(values.goal.trim()) > LIMITS.goal) errors.goal = copy.goalTooLong
+  if (size(values.notes_md) > LIMITS.notes) errors.notes_md = copy.notesTooLong
+  if (size(values.schedule.trim()) > LIMITS.schedule) errors.schedule = copy.scheduleTooLong
 
   // Both dates or neither, the start first (`core/phase_track.check_window`). `YYYY-MM-DD`
   // strings compare as dates. The message lands on the empty field, or on the due date.
   const start = values.start_date
   const due = values.due_date
-  if (start && !due) errors.due_date = COPY.datesBoth
-  else if (!start && due) errors.start_date = COPY.datesBoth
-  else if (start && due && start > due) errors.due_date = COPY.datesOrder
+  if (start && !due) errors.due_date = copy.datesBoth
+  else if (!start && due) errors.start_date = copy.datesBoth
+  else if (start && due && start > due) errors.due_date = copy.datesOrder
 
   if (values.spec_labels.some((label) => !SPEC_LABEL_RE.test(label))) {
-    errors.spec_labels = COPY.specLabelRule
+    errors.spec_labels = copy.specLabelRule
   } else if (values.spec_labels.length > LIMITS.specLabels) {
-    errors.spec_labels = COPY.specLabelsMax
+    errors.spec_labels = copy.specLabelsMax
   }
 
   const self = [selfNum, num].find((n) => n && values.depends_on.includes(n))
-  if (self) errors.depends_on = loopMessage([self, self])
+  if (self) errors.depends_on = loopMessage([self, self], language)
 
   return errors
 }

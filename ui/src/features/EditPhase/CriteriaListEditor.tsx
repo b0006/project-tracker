@@ -6,7 +6,8 @@ import {
   MinusCircleOutlined,
   PlusOutlined,
 } from '@ant-design/icons'
-import { COPY, LIMITS, cleanCriteria, criterionError } from './phaseForm'
+import { useLanguageContext } from '@/shared/lib/language'
+import { LIMITS, cleanCriteria, criterionError } from './phaseForm'
 
 const { Text } = Typography
 
@@ -23,6 +24,7 @@ type Part = 'text' | 'up' | 'down' | 'add'
 export const CriteriaListEditor = () => {
   const { token } = theme.useToken()
   const screens = Grid.useBreakpoint()
+  const { language, t } = useLanguageContext()
   const box = useRef<HTMLDivElement>(null)
   // 24px buttons from md, 32px below (Phase 2 touch rule).
   const size = screens.md ? 'small' : 'middle'
@@ -46,7 +48,7 @@ export const CriteriaListEditor = () => {
       rules={[
         {
           validator: async (_, rows: string[] | undefined) => {
-            if (cleanCriteria(rows ?? []).length > LIMITS.criteria) throw new Error(COPY.criteriaMax)
+            if (cleanCriteria(rows ?? []).length > LIMITS.criteria) throw new Error(t('phase.criteriaMax'))
           },
         },
       ]}
@@ -66,7 +68,7 @@ export const CriteriaListEditor = () => {
                   rules={[
                     {
                       validator: async (_, text: string | undefined) => {
-                        const message = criterionError(text)
+                        const message = criterionError(text, language)
                         if (message) throw new Error(message)
                       },
                     },
@@ -75,7 +77,7 @@ export const CriteriaListEditor = () => {
                 >
                   <Input.TextArea
                     autoSize={{ minRows: 1, maxRows: 4 }}
-                    aria-label={`Criterion ${i + 1}`}
+                    aria-label={t('phase.criterionAria', { n: i + 1 })}
                     data-row={i}
                     data-part="text"
                   />
@@ -83,7 +85,7 @@ export const CriteriaListEditor = () => {
                 <Button
                   size={size}
                   icon={<ArrowUpOutlined aria-hidden />}
-                  aria-label={`Move criterion ${i + 1} up`}
+                  aria-label={t('phase.criterionUpAria', { n: i + 1 })}
                   disabled={i === 0}
                   data-row={i}
                   data-part="up"
@@ -95,7 +97,7 @@ export const CriteriaListEditor = () => {
                 <Button
                   size={size}
                   icon={<ArrowDownOutlined aria-hidden />}
-                  aria-label={`Move criterion ${i + 1} down`}
+                  aria-label={t('phase.criterionDownAria', { n: i + 1 })}
                   disabled={i === last}
                   data-row={i}
                   data-part="down"
@@ -107,7 +109,7 @@ export const CriteriaListEditor = () => {
                 <Button
                   size={size}
                   icon={<MinusCircleOutlined aria-hidden />}
-                  aria-label={`Remove criterion ${i + 1}`}
+                  aria-label={t('phase.criterionRemoveAria', { n: i + 1 })}
                   onClick={() => {
                     remove(i)
                     // The next row now has this index; after the last row, Add criterion.
@@ -127,11 +129,11 @@ export const CriteriaListEditor = () => {
               }}
               style={{ alignSelf: 'flex-start' }}
             >
-              Add criterion
+              {t('phase.addCriterion')}
             </Button>
             {full && (
               <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-                {COPY.criteriaMax}
+                {t('phase.criteriaMax')}
               </Text>
             )}
             <Form.ErrorList errors={errors} />

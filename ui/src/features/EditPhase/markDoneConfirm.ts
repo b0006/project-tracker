@@ -1,5 +1,6 @@
-import type { PhaseDetail } from '@/entities/Phase'
-import { plural } from '@/shared/lib/plural'
+import { OPEN_TICKET_FORMS, type PhaseDetail } from '@/entities/Phase'
+import type { Language } from '@/shared/const/languages'
+import { counted, translate } from '@/shared/lib/i18n'
 
 /**
  * The mark-done confirm (D-06, UI-SPEC "Status change"), shared by the status Select and the
@@ -13,9 +14,12 @@ export const needsMarkDoneConfirm = (
   nextStatus === 'DONE' && loaded.status !== 'DONE' && loaded.progress.open_tickets > 0
 
 /** The confirm's copy for `modal.confirm`; the caller adds `onOk` (and `onCancel`). */
-export const markDoneConfirm = (num: string, openTickets: number) => ({
-  title: `Mark phase ${num} done with ${plural(openTickets, 'open ticket')}?`,
-  content: `They stay in phase ${num} with their current status. Move them to a later phase or close them when you can.`,
-  okText: 'Mark phase done',
-  cancelText: 'Keep phase open',
+export const markDoneConfirm = (num: string, openTickets: number, language: Language = 'en') => ({
+  title: translate(language, 'phase.markDoneTitle', {
+    num,
+    count: counted(openTickets, language, OPEN_TICKET_FORMS),
+  }),
+  content: translate(language, 'phase.markDoneContent', { num }),
+  okText: translate(language, 'phase.markDoneOk'),
+  cancelText: translate(language, 'phase.markDoneCancel'),
 })
