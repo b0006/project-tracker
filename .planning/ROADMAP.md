@@ -889,7 +889,7 @@ Plans:
 - [x] 13-03-PLAN.md — Wave 3: Team
 - [x] 13-04-PLAN.md — Wave 4: Board + ticket lists + Quick open + list actions
 - [x] 13-05-PLAN.md — Wave 5: Ticket page + Ticket entity + comments/attachments/activity
-- [ ] 13-06-PLAN.md — Wave 6: Report (my + team)
+- [x] 13-06-PLAN.md — Wave 6: Report (my + team)
 - [ ] 13-07-PLAN.md — Wave 7: Roadmap + Phase
 - [ ] 13-08-PLAN.md — Wave 8: ТЗ coverage
 - [ ] 13-09-PLAN.md — Wave 9: Meetings
