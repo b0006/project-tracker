@@ -15,6 +15,8 @@ import {
 import { getRouteTicket } from '@/shared/const/router'
 import { DIFFICULTY_COLOR, difficultyOf } from '@/shared/lib/tickets/difficulty'
 import { PRIORITY_COLOR, STATUS_COLOR } from '@/shared/lib/tickets/display'
+import { translate } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 import { useUsersById } from '@/shared/lib/tickets/useUsersById'
 import { UserAvatar } from '@/shared/ui/UserAvatar'
 import { byStatusThenPriority, type CycleTableTicket } from './sortTickets'
@@ -61,17 +63,22 @@ const RemoveToggle = ({
   onToggle: (key: string) => void
 }) => {
   const screens = Grid.useBreakpoint()
+  const { language } = useLanguageContext()
   return (
     <Button
       size={screens.md ? 'small' : 'middle'}
       icon={pressed ? <UndoOutlined /> : <MinusCircleOutlined />}
       aria-pressed={pressed}
       aria-label={
-        pressed ? `Undo removing ${ticket.key}: ${ticket.title}` : `Remove ${ticket.key}: ${ticket.title}`
+        pressed
+          ? translate(language, 'cycles.undoAria', { key: ticket.key, title: ticket.title })
+          : translate(language, 'cycles.removeAria', { key: ticket.key, title: ticket.title })
       }
       onClick={() => onToggle(ticket.key)}
     >
-      {pressed ? 'Undo' : 'Remove'}
+      {pressed
+        ? translate(language, 'cycles.undo')
+        : translate(language, 'cycles.remove')}
     </Button>
   )
 }
@@ -82,19 +89,20 @@ const RemoveToggle = ({
  * follow the title link.
  */
 export const CycleTicketTable = ({ tickets, loading = false, planRemove, onToggleRemove }: Props) => {
+  const { language } = useLanguageContext()
   const rows = useMemo(() => [...tickets].sort(byStatusThenPriority), [tickets])
   const willRemove = (t: CycleTableTicket) => !!planRemove?.includes(t.key)
 
   const columns: TableColumnsType<CycleTableTicket> = [
     {
       key: 'key',
-      title: 'Key',
+      title: translate(language, 'list.col.key'),
       width: 96,
       render: (_, t) => <TicketKey id={t.id} ticketKey={t.key} />,
     },
     {
       key: 'title',
-      title: 'Title',
+      title: translate(language, 'list.col.title'),
       ellipsis: { showTitle: false },
       render: (_, t) => {
         const removing = willRemove(t)
@@ -113,14 +121,16 @@ export const CycleTicketTable = ({ tickets, loading = false, planRemove, onToggl
               {removing ? <Text type="secondary">{t.title}</Text> : t.title}
             </Link>
             <TicketBadges ticket={t} />
-            {removing && <Tag icon={<MinusCircleOutlined />}>Will remove</Tag>}
+            {removing && (
+              <Tag icon={<MinusCircleOutlined />}>{translate(language, 'cycles.willRemove')}</Tag>
+            )}
           </Flex>
         )
       },
     },
     {
       key: 'status',
-      title: 'Status',
+      title: translate(language, 'list.col.status'),
       width: 128,
       render: (_, t) => (
         <Tag color={STATUS_COLOR[t.status as TicketStatus] ?? 'default'}>{t.status}</Tag>
@@ -130,7 +140,7 @@ export const CycleTicketTable = ({ tickets, loading = false, planRemove, onToggl
     // carries; a dash when no tag applies (a closed ticket, a started one with nothing open).
     {
       key: 'readiness',
-      title: 'Readiness',
+      title: translate(language, 'cycles.col.readiness'),
       width: 200,
       render: (_, t) =>
         isReadinessEmpty(readinessView(t.status, t.readiness)) ? (
@@ -141,7 +151,7 @@ export const CycleTicketTable = ({ tickets, loading = false, planRemove, onToggl
     },
     {
       key: 'priority',
-      title: 'Priority',
+      title: translate(language, 'list.col.priority'),
       width: 104,
       render: (_, t) => (
         <Tag color={PRIORITY_COLOR[t.priority as TicketPriority] ?? 'default'}>{t.priority}</Tag>
@@ -149,7 +159,7 @@ export const CycleTicketTable = ({ tickets, loading = false, planRemove, onToggl
     },
     {
       key: 'difficulty',
-      title: 'Difficulty',
+      title: translate(language, 'cycles.col.difficulty'),
       width: 104,
       render: (_, t) => {
         const d = difficultyOf(t.labels)
@@ -158,7 +168,7 @@ export const CycleTicketTable = ({ tickets, loading = false, planRemove, onToggl
     },
     {
       key: 'assignees',
-      title: 'Assignees',
+      title: translate(language, 'list.col.assignees'),
       width: 220,
       render: (_, t) => <AssigneeList ids={t.assignees} />,
     },

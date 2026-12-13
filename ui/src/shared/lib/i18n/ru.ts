@@ -635,6 +635,62 @@ export const ru: Record<keyof typeof en, string> = {
   'cycles.skip.inCurrent':
     'В цикле этой недели: если неделя закроется незавершённой, тикет перенесётся сам.',
   'cycles.skip.notFound': 'Нет такого тикета.',
+  // The Cycles page (headings, tags, count line, empty and error states, the Past select).
+  'cycles.status.active': 'Активен',
+  'cycles.status.planned': 'Запланирован',
+  'cycles.status.closed': 'Закрыт',
+  'cycles.count.done': '{n} выполнено',
+  'cycles.count.unassigned': '{n} без исполнителя',
+  'cycles.closedOn': 'Закрыт {date}',
+  'cycles.closedEarly': ' · закрыт досрочно',
+  'cycles.empty.current.heading': 'В этом цикле пока ничего нет',
+  'cycles.empty.current.lead':
+    'Спланируйте неделю, чтобы добавить тикеты. Любой тикет, переведённый в IN_PROGRESS, присоединится сам.',
+  'cycles.empty.current.member':
+    'Неделю планирует лид. Любой тикет, который вы переведёте в IN_PROGRESS, присоединится сам.',
+  'cycles.empty.next.heading': 'На следующую неделю пока ничего не запланировано',
+  'cycles.empty.next.lead':
+    'Запланируйте её сейчас или дайте наполниться самой: незавершённая работа этой недели переносится, когда неделя заканчивается.',
+  'cycles.empty.next.member':
+    'Незавершённая работа этой недели перенесётся сюда, когда неделя закончится.',
+  'cycles.notFound.title': 'Цикл не найден',
+  'cycles.notFound.body':
+    'Цикла «{key}» не существует. Есть только эта неделя, следующая и прошедшие, а ключи выглядят как 2026-W46.',
+  'cycles.notFound.go': 'Перейти на эту неделю',
+  'cycles.loadError': 'Не удалось загрузить этот цикл.',
+  'cycles.reload': 'Перезагрузить цикл',
+  'cycles.pastSelect': 'Прошедшие циклы',
+  'cycles.noPast': 'Прошедших циклов пока нет.',
+  'cycles.planButton': 'Спланировать цикл',
+  // The cycle ticket table (its own columns; the shared ones reuse `list.col.*`).
+  'cycles.col.readiness': 'Готовность',
+  'cycles.col.difficulty': 'Сложность',
+  'cycles.willRemove': 'Будет убран',
+  'cycles.remove': 'Убрать',
+  'cycles.undo': 'Отменить',
+  'cycles.removeAria': 'Убрать {key}: {title}',
+  'cycles.undoAria': 'Отменить удаление {key}: {title}',
+  // Unassigned in this cycle (widgets/UnassignedPanel).
+  'cycles.unassignedTitle': 'Без исполнителя в этом цикле',
+  'cycles.unassignedLoadError': 'Не удалось загрузить тикеты без исполнителя.',
+  'cycles.unassignedReload': 'Перезагрузить тикеты без исполнителя',
+  'cycles.unassignedEmpty': 'У всех тикетов этого цикла есть исполнитель.',
+  // Closed-cycle history (widgets/CycleHistory).
+  'cycles.history.tabPlanned': 'Запланированные',
+  'cycles.history.tabAdded': 'Добавлены в процессе',
+  'cycles.history.tabDone': 'Выполненные',
+  'cycles.history.tabSlipped': 'Сдвинутые',
+  'cycles.history.tabRemoved': 'Убранные',
+  'cycles.history.emptyPlanned': 'До начала цикла ничего не планировали.',
+  'cycles.history.emptyAdded': 'В процессе цикла ничего не добавляли.',
+  'cycles.history.emptyDone': 'В этом цикле ничего не доделали.',
+  'cycles.history.emptySlipped': 'Ничего не сдвинулось: всё запланированное либо доделали, либо убрали.',
+  'cycles.history.emptyRemoved': 'Ничего не убирали.',
+  'cycles.history.colStatusNow': 'Статус сейчас',
+  'cycles.history.colCarriedTo': 'Перенесён в',
+  'cycles.history.colRemoved': 'Убран',
+  'cycles.history.loadError': 'Не удалось загрузить историю этого цикла.',
+  'cycles.history.reload': 'Перезагрузить историю',
 
   // --- Ticket lists, the shared filter bar and the four list pages ---
   'list.selectTicket': 'Выбрать {key}',

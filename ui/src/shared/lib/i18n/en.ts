@@ -659,6 +659,62 @@ export const en = {
   'cycles.skip.inCurrent':
     "In this week's cycle. It carries over on its own if it's unfinished.",
   'cycles.skip.notFound': 'No such ticket.',
+  // The Cycles page (headings, tags, count line, empty and error states, the Past select).
+  'cycles.status.active': 'Active',
+  'cycles.status.planned': 'Planned',
+  'cycles.status.closed': 'Closed',
+  'cycles.count.done': '{n} done',
+  'cycles.count.unassigned': '{n} unassigned',
+  'cycles.closedOn': 'Closed {date}',
+  'cycles.closedEarly': ' · closed early',
+  'cycles.empty.current.heading': 'Nothing in this cycle yet',
+  'cycles.empty.current.lead':
+    'Plan the week to add tickets. Anything someone moves to IN_PROGRESS joins on its own.',
+  'cycles.empty.current.member':
+    'Your lead plans the week. Anything you move to IN_PROGRESS joins it on its own.',
+  'cycles.empty.next.heading': 'Nothing planned for next week yet',
+  'cycles.empty.next.lead':
+    'Plan it now, or let it fill on its own: unfinished work from this week carries over when the week ends.',
+  'cycles.empty.next.member':
+    'Unfinished work from this week carries over here when the week ends.',
+  'cycles.notFound.title': 'Cycle not found',
+  'cycles.notFound.body':
+    "There's no cycle “{key}”. Only this week, next week and past cycles exist, and keys look like 2026-W46.",
+  'cycles.notFound.go': 'Go to this week',
+  'cycles.loadError': "Couldn't load this cycle.",
+  'cycles.reload': 'Reload cycle',
+  'cycles.pastSelect': 'Past cycles',
+  'cycles.noPast': 'No past cycles yet.',
+  'cycles.planButton': 'Plan cycle',
+  // The cycle ticket table (its own columns; the shared ones reuse `list.col.*`).
+  'cycles.col.readiness': 'Readiness',
+  'cycles.col.difficulty': 'Difficulty',
+  'cycles.willRemove': 'Will remove',
+  'cycles.remove': 'Remove',
+  'cycles.undo': 'Undo',
+  'cycles.removeAria': 'Remove {key}: {title}',
+  'cycles.undoAria': 'Undo removing {key}: {title}',
+  // Unassigned in this cycle (widgets/UnassignedPanel).
+  'cycles.unassignedTitle': 'Unassigned in this cycle',
+  'cycles.unassignedLoadError': "Couldn't load unassigned tickets.",
+  'cycles.unassignedReload': 'Reload unassigned tickets',
+  'cycles.unassignedEmpty': 'Everything in this cycle has an owner.',
+  // Closed-cycle history (widgets/CycleHistory).
+  'cycles.history.tabPlanned': 'Planned',
+  'cycles.history.tabAdded': 'Added mid-cycle',
+  'cycles.history.tabDone': 'Done',
+  'cycles.history.tabSlipped': 'Slipped',
+  'cycles.history.tabRemoved': 'Removed',
+  'cycles.history.emptyPlanned': 'Nothing was planned before the cycle started.',
+  'cycles.history.emptyAdded': 'Nothing was added mid-cycle.',
+  'cycles.history.emptyDone': 'Nothing was finished in this cycle.',
+  'cycles.history.emptySlipped': 'Nothing slipped. Everything planned was finished or removed.',
+  'cycles.history.emptyRemoved': 'Nothing was removed.',
+  'cycles.history.colStatusNow': 'Status now',
+  'cycles.history.colCarriedTo': 'Carried to',
+  'cycles.history.colRemoved': 'Removed',
+  'cycles.history.loadError': "Couldn't load this cycle's history.",
+  'cycles.history.reload': 'Reload history',
 
   // --- Ticket lists, the shared filter bar and the four list pages ------------------------------
   'list.selectTicket': 'Select {key}',

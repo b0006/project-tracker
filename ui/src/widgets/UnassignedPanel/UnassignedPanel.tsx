@@ -4,6 +4,7 @@ import { useCycleUnassignedQuery } from '@/entities/Cycle'
 import { TicketKey, type TicketPriority } from '@/entities/Ticket'
 import { TakeButton } from '@/features/TakeTicket'
 import { getRouteTicket } from '@/shared/const/router'
+import { useLanguageContext } from '@/shared/lib/language'
 import { PRIORITY_COLOR } from '@/shared/lib/tickets/display'
 
 const { Text } = Typography
@@ -19,6 +20,7 @@ interface Props {
  */
 export const UnassignedPanel = ({ cycleKey }: Props) => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   const { data, isLoading, isError, refetch } = useCycleUnassignedQuery({ cycle: cycleKey })
   const items = data?.items ?? []
 
@@ -28,8 +30,8 @@ export const UnassignedPanel = ({ cycleKey }: Props) => {
       <Alert
         type="error"
         showIcon
-        title="Couldn't load unassigned tickets."
-        action={<Button onClick={() => void refetch()}>Reload unassigned tickets</Button>}
+        title={t('cycles.unassignedLoadError')}
+        action={<Button onClick={() => void refetch()}>{t('cycles.unassignedReload')}</Button>}
       />
     )
   } else if (isLoading) {
@@ -40,10 +42,7 @@ export const UnassignedPanel = ({ cycleKey }: Props) => {
     )
   } else if (items.length === 0) {
     body = (
-      <Empty
-        image={Empty.PRESENTED_IMAGE_SIMPLE}
-        description="Everything in this cycle has an owner."
-      />
+      <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('cycles.unassignedEmpty')} />
     )
   } else {
     body = (
@@ -85,7 +84,7 @@ export const UnassignedPanel = ({ cycleKey }: Props) => {
     <Card
       title={
         <Flex gap={8} align="baseline">
-          <span>Unassigned in this cycle</span>
+          <span>{t('cycles.unassignedTitle')}</span>
           {data && <Text type="secondary">({items.length})</Text>}
         </Flex>
       }

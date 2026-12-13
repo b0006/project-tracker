@@ -16,6 +16,7 @@ import { CalendarOutlined, HistoryOutlined } from '@ant-design/icons'
 import { useSelector } from 'react-redux'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
+  formatCycleDate,
   formatCycleRange,
   parseCycleRef,
   useCycleLabels,
@@ -39,7 +40,9 @@ import {
 } from '@/features/PlanCycle'
 import { errorMessage, getErrorCode } from '@/shared/api'
 import { getRouteCycle, getRouteCycles } from '@/shared/const/router'
-import { plural } from '@/shared/lib/plural'
+import type { Language } from '@/shared/const/languages'
+import { counted, translate, type TranslationKey } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 
 const { Title, Text } = Typography
 
@@ -47,17 +50,14 @@ type Kind = 'current' | 'next' | 'past'
 
 const kindOf = (c: Cycle): Kind => (c.is_current ? 'current' : c.is_next ? 'next' : 'past')
 
-const STATUS_LABEL: Record<string, string> = {
-  active: 'Active',
-  planned: 'Planned',
-  closed: 'Closed',
+const STATUS_KEYS: Record<string, TranslationKey> = {
+  active: 'cycles.status.active',
+  planned: 'cycles.status.planned',
+  closed: 'cycles.status.closed',
 }
 
-const TITLE: Record<Kind, (c: Cycle) => string> = {
-  current: () => 'This week',
-  next: () => 'Next week',
-  past: (c) => c.key,
-}
+// Tickets counted on the count line (`4 tickets` / `4 тикета`).
+const TICKET_FORMS = { one: 'ticket', ruOne: 'тикет', ruFew: 'тикета', ruMany: 'тикетов' }
 
 const isMissingCycle = (error: unknown) => {
   const code = getErrorCode(error)
@@ -67,36 +67,36 @@ const isMissingCycle = (error: unknown) => {
   return status === 404 || status === 422
 }
 
-const countLine = (counts: CycleCounts, kind: Kind) => {
-  const parts = [plural(counts.tickets, 'ticket'), `${counts.done} done`]
-  if (kind === 'current') parts.push(`${counts.unassigned} unassigned`)
+const countLine = (counts: CycleCounts, kind: Kind, language: Language, t: (key: TranslationKey, params?: Record<string, string | number>) => string) => {
+  const parts = [
+    counted(counts.tickets, language, TICKET_FORMS),
+    t('cycles.count.done', { n: counts.done }),
+  ]
+  if (kind === 'current') parts.push(t('cycles.count.unassigned', { n: counts.unassigned }))
   return parts.join(' · ')
 }
 
 // "Closed Nov 6, 2026", plus " · closed early" when a lead closed it before its window ended.
-const closedLine = (c: Cycle) => {
+// Under `ru` the same line reads "Закрыт 6 нояб. 2026 г. · закрыт досрочно".
+const closedLine = (c: Cycle, language: Language): string | null => {
   if (!c.closed_at) return null
-  const date = new Date(c.closed_at).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  })
+  const date = formatCycleDate(new Date(c.closed_at), language)
   const early = new Date(c.closed_at).getTime() < new Date(c.ends_at).getTime()
-  return `Closed ${date}${early ? ' · closed early' : ''}`
+  return `${translate(language, 'cycles.closedOn', { date })}${early ? translate(language, 'cycles.closedEarly') : ''}`
 }
 
 const PAST_LIMIT = 20
 
-const EMPTY_COPY: Record<'current' | 'next', { heading: string; lead: string; member: string }> = {
+const EMPTY_KEYS: Record<'current' | 'next', { heading: TranslationKey; lead: TranslationKey; member: TranslationKey }> = {
   current: {
-    heading: 'Nothing in this cycle yet',
-    lead: 'Plan the week to add tickets. Anything someone moves to IN_PROGRESS joins on its own.',
-    member: 'Your lead plans the week. Anything you move to IN_PROGRESS joins it on its own.',
+    heading: 'cycles.empty.current.heading',
+    lead: 'cycles.empty.current.lead',
+    member: 'cycles.empty.current.member',
   },
   next: {
-    heading: 'Nothing planned for next week yet',
-    lead: 'Plan it now, or let it fill on its own: unfinished work from this week carries over when the week ends.',
-    member: 'Unfinished work from this week carries over here when the week ends.',
+    heading: 'cycles.empty.next.heading',
+    lead: 'cycles.empty.next.lead',
+    member: 'cycles.empty.next.member',
   },
 }
 
@@ -109,13 +109,14 @@ const CycleEmpty = ({
   isLead: boolean
   action?: ReactNode
 }) => {
-  const copy = EMPTY_COPY[kind]
+  const { t } = useLanguageContext()
+  const copy = EMPTY_KEYS[kind]
   return (
     <Empty
       description={
         <Flex vertical gap={4} align="center">
-          <Text strong>{copy.heading}</Text>
-          <Text type="secondary">{isLead ? copy.lead : copy.member}</Text>
+          <Text strong>{t(copy.heading)}</Text>
+          <Text type="secondary">{t(isLead ? copy.lead : copy.member)}</Text>
         </Flex>
       }
     >
@@ -124,20 +125,17 @@ const CycleEmpty = ({
   )
 }
 
-// UI-SPEC "Cycles page": an unknown or invalid key.
+// UI-SPEC "Cycles page": an unknown or invalid key. The cycle key in the body stays verbatim.
 const CycleNotFound = ({ refKey }: { refKey: string }) => {
   const navigate = useNavigate()
+  const { t } = useLanguageContext()
   return (
     <Result
       status="404"
-      title="Cycle not found"
-      subTitle={`There's no cycle “${refKey}”. Only this week, next week and past cycles exist, and keys look like 2026-W46.`}
+      title={t('cycles.notFound.title')}
+      subTitle={t('cycles.notFound.body', { key: refKey })}
       style={{ paddingTop: 48 }}
-      extra={
-        <Button type="primary" onClick={() => navigate(getRouteCycles())}>
-          Go to this week
-        </Button>
-      }
+      extra={<Button type="primary" onClick={() => navigate(getRouteCycles())}>{t('cycles.notFound.go')}</Button>}
     />
   )
 }
@@ -162,6 +160,7 @@ export const CyclesPage = () => {
 const CycleWeek = ({ cycleRef: ref }: { cycleRef: string }) => {
   const navigate = useNavigate()
   const isLead = useSelector(selectIsLead)
+  const { language, t } = useLanguageContext()
   // `currentData` belongs to this key only, so switching weeks never shows the previous week
   // under the new title; a background refetch of the same key keeps it.
   const { currentData, error, isError, isLoading, refetch } = useGetCycleQuery({ cycle: ref })
@@ -195,9 +194,9 @@ const CycleWeek = ({ cycleRef: ref }: { cycleRef: string }) => {
       <Alert
         type="error"
         showIcon
-        title="Couldn't load this cycle."
-        description="Check your connection and try again."
-        action={<Button onClick={() => void refetch()}>Reload cycle</Button>}
+        title={t('cycles.loadError')}
+        description={t('list.alert.retryDesc')}
+        action={<Button onClick={() => void refetch()}>{t('cycles.reload')}</Button>}
       />
     )
   }
@@ -212,17 +211,23 @@ const CycleWeek = ({ cycleRef: ref }: { cycleRef: string }) => {
 
   const { cycle, tickets, counts } = currentData
   const kind = kindOf(cycle)
-  const range = formatCycleRange(cycle.first_day, cycle.last_day)
+  const range = formatCycleRange(cycle.first_day, cycle.last_day, language)
   const meta = kind === 'past' ? range : `${cycle.key} · ${range}`
+  const titleOf = (c: Cycle): string =>
+    kindOf(c) === 'current'
+      ? t('list.filter.thisWeek')
+      : kindOf(c) === 'next'
+        ? t('list.filter.nextWeek')
+        : c.key
   const tooltipOf = (c: Cycle | undefined) =>
-    c ? `${c.key} · ${formatCycleRange(c.first_day, c.last_day)}` : undefined
+    c ? `${c.key} · ${formatCycleRange(c.first_day, c.last_day, language)}` : undefined
   // Only this week and next week can be planned; `usePlanMode` is already false for members.
   const planning = plan.active && kind !== 'past'
   const canPlan = isLead && kind !== 'past'
 
   const planButton = (
     <Button type="primary" icon={<CalendarOutlined />} onClick={() => plan.enter()}>
-      Plan cycle
+      {t('cycles.planButton')}
     </Button>
   )
 
@@ -253,11 +258,11 @@ const CycleWeek = ({ cycleRef: ref }: { cycleRef: string }) => {
         <Flex justify="space-between" align="center" gap={8} wrap>
           <Flex align="baseline" gap={8} wrap>
             <Title level={3} style={{ margin: 0 }}>
-              {TITLE[kind](cycle)}
+              {titleOf(cycle)}
             </Title>
             <Text type="secondary">{meta}</Text>
             <Tag color={cycle.status === 'active' ? 'success' : undefined}>
-              {STATUS_LABEL[cycle.status] ?? cycle.status}
+              {STATUS_KEYS[cycle.status] ? t(STATUS_KEYS[cycle.status]) : cycle.status}
             </Tag>
           </Flex>
           {/* Lead buttons are hidden, not disabled, for members (UI-SPEC §1), and hide in Plan
@@ -272,37 +277,37 @@ const CycleWeek = ({ cycleRef: ref }: { cycleRef: string }) => {
         </Flex>
         {kind !== 'past' && counts.tickets > 0 && (
           <Text type="secondary" style={{ display: 'block', marginTop: 4 }}>
-            {countLine(counts, kind)}
+            {countLine(counts, kind, language, t)}
           </Text>
         )}
-        {kind === 'past' && closedLine(cycle) && (
+        {kind === 'past' && closedLine(cycle, language) && (
           <Text type="secondary" style={{ display: 'block', marginTop: 4 }}>
-            {closedLine(cycle)}
+            {closedLine(cycle, language)}
           </Text>
         )}
       </div>
 
       <Flex gap={8} wrap align="center">
         <Segmented
-          aria-label="Cycle"
+          aria-label={t('list.filter.cycle')}
           value={kind === 'past' ? '' : kind}
           options={[
-            { label: 'This week', value: 'current', tooltip: tooltipOf(labels.current) },
-            { label: 'Next week', value: 'next', tooltip: tooltipOf(labels.next) },
+            { label: t('list.filter.thisWeek'), value: 'current', tooltip: tooltipOf(labels.current) },
+            { label: t('list.filter.nextWeek'), value: 'next', tooltip: tooltipOf(labels.next) },
           ]}
           onChange={(v) => navigate(v === 'next' ? getRouteCycle('next') : getRouteCycles())}
         />
         <Select
-          aria-label="Past cycles"
+          aria-label={t('cycles.pastSelect')}
           prefix={<HistoryOutlined />}
-          placeholder="Past cycles"
+          placeholder={t('cycles.pastSelect')}
           style={{ minWidth: 220 }}
           value={kind === 'past' ? cycle.key : undefined}
           loading={pastLoading}
-          notFoundContent="No past cycles yet."
+          notFoundContent={t('cycles.noPast')}
           options={(past?.items ?? []).map((c) => ({
             value: c.key,
-            label: `${c.key} · ${formatCycleRange(c.first_day, c.last_day)}`,
+            label: `${c.key} · ${formatCycleRange(c.first_day, c.last_day, language)}`,
           }))}
           onChange={(key: string) => navigate(getRouteCycle(key))}
         />
