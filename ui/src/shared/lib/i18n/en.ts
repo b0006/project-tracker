@@ -645,6 +645,21 @@ export const en = {
   'cycle.addedThisWeek': 'Added to this week.',
   'cycle.addedMidCycle': 'Added to this week as mid-cycle work.',
 
+  // --- Cycles surface: the page, the table, history, plan and close (13-15) ----------------------
+  // The Monday–Friday range words (formatCycleRange): month words come from Intl per language,
+  // the connectors and the token order come from these keys. Cycle keys stay verbatim.
+  'cycles.rangeSameMonth': '{month} {start}–{end}',
+  'cycles.rangeAcrossMonths': '{startMonth} {start} – {endMonth} {end}',
+  // Plan-preview skip reasons (planSkipReasonCopy). The reason CODES are data; these are only the
+  // human sentences shown for them.
+  'cycles.skipped': 'Skipped.',
+  'cycles.skip.closed': 'Already closed.',
+  'cycles.skip.alreadyIn': 'Already in this cycle.',
+  'cycles.skip.notIn': 'Not in this cycle.',
+  'cycles.skip.inCurrent':
+    "In this week's cycle. It carries over on its own if it's unfinished.",
+  'cycles.skip.notFound': 'No such ticket.',
+
   // --- Ticket lists, the shared filter bar and the four list pages ------------------------------
   'list.selectTicket': 'Select {key}',
   'list.col.key': 'Key',

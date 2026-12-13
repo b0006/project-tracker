@@ -621,6 +621,21 @@ export const ru: Record<keyof typeof en, string> = {
   'cycle.addedThisWeek': 'Добавлен на эту неделю.',
   'cycle.addedMidCycle': 'Добавлен на эту неделю как внеплановый тикет.',
 
+  // --- Cycles surface: the page, the table, history, plan and close (13-15) ---
+  // The Monday–Friday range words (formatCycleRange): month words come from Intl per language,
+  // the connectors and the token order come from these keys. Cycle keys stay verbatim.
+  'cycles.rangeSameMonth': '{start}–{end} {month}',
+  'cycles.rangeAcrossMonths': '{start} {startMonth} – {end} {endMonth}',
+  // Plan-preview skip reasons (planSkipReasonCopy). The reason CODES are data; these are only the
+  // human sentences shown for them.
+  'cycles.skipped': 'Пропущен.',
+  'cycles.skip.closed': 'Уже закрыт.',
+  'cycles.skip.alreadyIn': 'Уже в этом цикле.',
+  'cycles.skip.notIn': 'Не в этом цикле.',
+  'cycles.skip.inCurrent':
+    'В цикле этой недели: если неделя закроется незавершённой, тикет перенесётся сам.',
+  'cycles.skip.notFound': 'Нет такого тикета.',
+
   // --- Ticket lists, the shared filter bar and the four list pages ---
   'list.selectTicket': 'Выбрать {key}',
   'list.col.key': 'Ключ',

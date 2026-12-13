@@ -1,12 +1,23 @@
+import type { Language } from '@/shared/const/languages'
+import type { TranslationKey } from '@/shared/lib/i18n'
+import { translate } from '@/shared/lib/i18n'
+
 // Why the plan preview skipped a ticket (UI-SPEC "Skip reason map"). 1:1 with the reasons
-// `cycle_service.plan_cycle` returns; an unknown reason still reads as a plain "Skipped.".
-const SKIP_REASON_COPY: Record<string, string> = {
-  ticket_closed: 'Already closed.',
-  already_in_cycle: 'Already in this cycle.',
-  not_in_cycle: 'Not in this cycle.',
-  in_current_cycle: "In this week's cycle. It carries over on its own if it's unfinished.",
-  not_found: 'No such ticket.',
+// `cycle_service.plan_cycle` returns; the codes themselves are never shown. An unknown reason
+// still reads as a plain "Skipped." in the reader's language.
+const SKIP_REASON_KEY: Record<string, TranslationKey> = {
+  ticket_closed: 'cycles.skip.closed',
+  already_in_cycle: 'cycles.skip.alreadyIn',
+  not_in_cycle: 'cycles.skip.notIn',
+  in_current_cycle: 'cycles.skip.inCurrent',
+  not_found: 'cycles.skip.notFound',
 }
 
-export const planSkipReasonCopy = (reason: string | null | undefined): string =>
-  reason && Object.hasOwn(SKIP_REASON_COPY, reason) ? SKIP_REASON_COPY[reason] : 'Skipped.'
+export const planSkipReasonCopy = (
+  reason: string | null | undefined,
+  language: Language = 'en',
+): string => {
+  const key =
+    reason && Object.hasOwn(SKIP_REASON_KEY, reason) ? SKIP_REASON_KEY[reason] : 'cycles.skipped'
+  return translate(language, key)
+}
