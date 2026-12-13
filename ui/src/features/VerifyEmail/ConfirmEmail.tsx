@@ -5,6 +5,7 @@ import { useVerifyEmailMutation } from '@/entities/User'
 import { errorMessage, getErrorCode } from '@/shared/api'
 import { getRouteRoot } from '@/shared/const/router'
 import { APP_NAME } from '@/shared/const/app'
+import { useLanguageContext } from '@/shared/lib/language'
 
 const { Paragraph } = Typography
 
@@ -25,6 +26,7 @@ interface ConfirmEmailProps {
  * sign-in link (U12). A rate limit or a network error keeps Confirm email for a retry.
  */
 export const ConfirmEmail = ({ token }: ConfirmEmailProps) => {
+  const { t } = useLanguageContext()
   const [verify, { isLoading }] = useVerifyEmailMutation()
   const navigate = useNavigate()
   const [error, setError] = useState<string | null>(null)
@@ -55,11 +57,11 @@ export const ConfirmEmail = ({ token }: ConfirmEmailProps) => {
     return (
       <Result
         status="success"
-        title="Email confirmed"
-        subTitle="You can now use this address to sign in, by password or by email link."
+        title={t('auth.emailConfirmedTitle')}
+        subTitle={t('auth.emailConfirmedSub')}
         extra={
           <Button type="primary" autoFocus onClick={goHome}>
-            Go to the tracker
+            {t('auth.goToTracker')}
           </Button>
         }
       />
@@ -69,7 +71,7 @@ export const ConfirmEmail = ({ token }: ConfirmEmailProps) => {
   // Its own key: a fresh button, not the Confirm email one with its leaving loading icon.
   const goHomeButton = (
     <Button key="home" type="primary" size="large" block autoFocus onClick={goHome}>
-      Go to the tracker
+      {t('auth.goToTracker')}
     </Button>
   )
 
@@ -79,14 +81,8 @@ export const ConfirmEmail = ({ token }: ConfirmEmailProps) => {
         <Alert
           type="error"
           showIcon
-          title={
-            token
-              ? 'This confirmation link is invalid or has expired.'
-              : 'This confirmation link is incomplete.'
-          }
-          description={
-            token ? 'Sign in and send a new one from Settings.' : 'Open it from the email again.'
-          }
+          title={token ? t('auth.confirmLinkInvalidTitle') : t('auth.confirmLinkIncompleteTitle')}
+          description={token ? t('auth.confirmLinkInvalidBody') : t('auth.confirmLinkIncompleteBody')}
           style={{ marginBottom: 16 }}
         />
         {goHomeButton}
@@ -96,7 +92,7 @@ export const ConfirmEmail = ({ token }: ConfirmEmailProps) => {
 
   return (
     <>
-      <Paragraph>Press the button to confirm this address for your {APP_NAME} account.</Paragraph>
+      <Paragraph>{t('auth.pressToConfirm', { app: APP_NAME })}</Paragraph>
       {error && <Alert type="error" showIcon title={error} style={{ marginBottom: 16 }} />}
       <Button
         key="confirm"
@@ -107,7 +103,7 @@ export const ConfirmEmail = ({ token }: ConfirmEmailProps) => {
         loading={isLoading}
         onClick={confirm}
       >
-        Confirm email
+        {t('auth.confirmEmailButton')}
       </Button>
     </>
   )

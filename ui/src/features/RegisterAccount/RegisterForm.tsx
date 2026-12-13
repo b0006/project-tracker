@@ -3,24 +3,18 @@ import { Alert, App, Button, Form, Input, Space, Typography, theme } from 'antd'
 import { GithubOutlined, MailOutlined } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
 import {
-  EMAIL_INVALID,
   EMAIL_MAX,
   isValidTelegram,
   normalizeTelegram,
   startSession,
-  TELEGRAM_INVALID,
   useRegisterMutation,
 } from '@/entities/User'
 import { useMinuteClock } from '@/entities/Daily'
 import { isValidGithubHandle, normalizeGithubHandle } from '@/entities/GitHub'
-import {
-  TimeZoneNowLine,
-  TimeZoneSelect,
-  useTimeZoneOptions,
-  ZONE_LIST_FAILED,
-} from '@/entities/TimeZone'
+import { TimeZoneNowLine, TimeZoneSelect, useTimeZoneOptions } from '@/entities/TimeZone'
 import { errorMessage, getErrorCode } from '@/shared/api'
 import { useAppDispatch } from '@/shared/lib/hooks'
+import { useLanguageContext } from '@/shared/lib/language'
 import { getRouteLogin } from '@/shared/const/router'
 import { teamZoneLabel, zoneOffsetLabel } from '@/shared/lib/timeZone'
 
@@ -44,9 +38,6 @@ const NAME_MAX = 200
 const PASSWORD_MIN = 10
 // The schema limit (RegisterRequest max_length); the input stops there.
 const PASSWORD_MAX = 200
-
-const GITHUB_EXTRA =
-  'Your GitHub account must be a member of the ulbi-project-group-12 organization on GitHub. We check this when you create the account. A leading @ is fine.'
 
 const reject = (text: string) => Promise.reject(new Error(text))
 
@@ -79,6 +70,7 @@ interface RegisterFormProps {
  * form state only; the mutation result is read once and dropped from the cache.
  */
 export const RegisterForm = ({ onRegistered }: RegisterFormProps) => {
+  const { t } = useLanguageContext()
   const { message } = App.useApp()
   const { token } = theme.useToken()
   const dispatch = useAppDispatch()
@@ -142,7 +134,7 @@ export const RegisterForm = ({ onRegistered }: RegisterFormProps) => {
       // the mutation cache, success or failure.
       const res = await req.unwrap().finally(() => req.reset())
       startSession(dispatch, res)
-      message.success(`Welcome to the team, ${res.user.name}.`)
+      message.success(t('auth.welcomeToast', { name: res.user.name }))
       onRegistered()
     } catch (e: unknown) {
       const code = getErrorCode(e)
@@ -179,15 +171,16 @@ export const RegisterForm = ({ onRegistered }: RegisterFormProps) => {
         </div>
       )}
       <Form.Item
-        label="GitHub username"
+        label={t('auth.githubLabel')}
         name="github_login"
-        extra={GITHUB_EXTRA}
+        extra={t('auth.githubExtra')}
         validateFirst
         validateStatus={githubTaken ? 'error' : undefined}
         help={
           githubTaken ? (
             <>
-              {errorMessage('github_account_taken')} <Link to={getRouteLogin()}>Sign in</Link>
+              {errorMessage('github_account_taken')}{' '}
+              <Link to={getRouteLogin()}>{t('auth.signIn')}</Link>
             </>
           ) : undefined
         }
@@ -195,7 +188,7 @@ export const RegisterForm = ({ onRegistered }: RegisterFormProps) => {
           {
             validator: (_, value: string | undefined) => {
               const handle = normalizeGithubHandle(value)
-              if (!handle) return reject('Enter your GitHub username.')
+              if (!handle) return reject(t('auth.githubRequired'))
               if (!isValidGithubHandle(handle)) return reject(errorMessage('github_login_invalid'))
               return Promise.resolve()
             },
@@ -215,15 +208,15 @@ export const RegisterForm = ({ onRegistered }: RegisterFormProps) => {
         />
       </Form.Item>
       <Form.Item
-        label="Username"
+        label={t('profile.username')}
         name="username"
-        extra="You'll sign in with it. 2–32 letters, numbers, dots, dashes or underscores."
+        extra={t('auth.usernameExtra')}
         validateFirst
         rules={[
           {
             validator: (_, value: string | undefined) => {
               const trimmed = (value ?? '').trim()
-              if (!trimmed) return reject('Enter a username.')
+              if (!trimmed) return reject(t('profile.usernameRequired'))
               if (!USERNAME_RE.test(trimmed)) return reject(errorMessage('username_invalid'))
               return Promise.resolve()
             },
@@ -240,16 +233,16 @@ export const RegisterForm = ({ onRegistered }: RegisterFormProps) => {
         />
       </Form.Item>
       <Form.Item
-        label="Your name"
+        label={t('auth.nameLabel')}
         name="name"
-        extra="How teammates see you in the tracker."
+        extra={t('auth.nameExtra')}
         validateFirst
         rules={[
           {
             validator: (_, value: string | undefined) => {
               const trimmed = (value ?? '').trim()
-              if (!trimmed) return reject('Enter your name.')
-              if (trimmed.length > NAME_MAX) return reject('Use at most 200 characters.')
+              if (!trimmed) return reject(t('auth.nameRequired'))
+              if (trimmed.length > NAME_MAX) return reject(t('profile.displayNameMax'))
               return Promise.resolve()
             },
           },
@@ -258,14 +251,14 @@ export const RegisterForm = ({ onRegistered }: RegisterFormProps) => {
         <Input size="large" placeholder="Ivan Petrov" autoComplete="name" />
       </Form.Item>
       <Form.Item
-        label="Email"
+        label={t('profile.email')}
         name="email"
-        extra="We'll send a link to confirm it. You can also sign in with it."
+        extra={t('auth.emailExtra')}
         validateFirst
         rules={[
-          { required: true, whitespace: true, message: 'Enter your email address.' },
-          { type: 'email', transform: (v?: string) => v?.trim(), message: EMAIL_INVALID },
-          { max: EMAIL_MAX, transform: (v?: string) => v?.trim(), message: EMAIL_INVALID },
+          { required: true, whitespace: true, message: t('auth.emailRequired') },
+          { type: 'email', transform: (v?: string) => v?.trim(), message: t('profile.emailInvalid') },
+          { max: EMAIL_MAX, transform: (v?: string) => v?.trim(), message: t('profile.emailInvalid') },
         ]}
       >
         {/* inputMode, not type="email": the native check would block the submit before the
@@ -282,14 +275,14 @@ export const RegisterForm = ({ onRegistered }: RegisterFormProps) => {
         />
       </Form.Item>
       <Form.Item
-        label="Password"
+        label={t('auth.passwordLabel')}
         name="password"
-        extra="At least 10 characters. It can't be your username."
+        extra={t('auth.passwordExtra')}
         // The rule reads the username, so a username edit re-checks the password.
         dependencies={['username']}
         validateFirst
         rules={[
-          { required: true, message: 'Enter a password.' },
+          { required: true, message: t('auth.enterPassword') },
           ({ getFieldValue }) => ({
             validator: (_, value: string | undefined) => {
               const password = value ?? ''
@@ -306,7 +299,7 @@ export const RegisterForm = ({ onRegistered }: RegisterFormProps) => {
         <Input.Password size="large" autoComplete="new-password" maxLength={PASSWORD_MAX} />
       </Form.Item>
       <Form.Item
-        label="Confirm password"
+        label={t('auth.confirmPasswordLabel')}
         name="confirm_password"
         dependencies={['password']}
         validateFirst
@@ -315,23 +308,23 @@ export const RegisterForm = ({ onRegistered }: RegisterFormProps) => {
             validator: (_, value: string | undefined) =>
               (value ?? '') === (getFieldValue('password') ?? '')
                 ? Promise.resolve()
-                : reject("Passwords don't match."),
+                : reject(t('password.mismatch')),
           }),
         ]}
       >
         <Input.Password size="large" autoComplete="new-password" maxLength={PASSWORD_MAX} />
       </Form.Item>
       <Form.Item
-        label="Telegram"
+        label={t('profile.telegram')}
         name="telegram_handle"
-        extra="Your Telegram username, from Telegram → Settings. A leading @ is fine."
+        extra={t('auth.telegramExtra')}
         validateFirst
         rules={[
           {
             validator: (_, value: string | undefined) => {
               const handle = normalizeTelegram(value)
-              if (handle === null) return reject('Enter your Telegram username.')
-              if (!isValidTelegram(handle)) return reject(TELEGRAM_INVALID)
+              if (handle === null) return reject(t('auth.telegramRequired'))
+              if (!isValidTelegram(handle)) return reject(t('profile.telegramInvalid'))
               return Promise.resolve()
             },
           },
@@ -347,16 +340,19 @@ export const RegisterForm = ({ onRegistered }: RegisterFormProps) => {
         />
       </Form.Item>
       <Form.Item
-        label="Time zone"
+        label={t('profile.timeZone')}
         name="timezone"
         extra={
           zonesFailed ? (
-            ZONE_LIST_FAILED
+            t('timeZone.zoneListFailed')
           ) : (
             <Space orientation="vertical" size={4} style={{ display: 'flex', marginTop: token.marginXXS }}>
               <span>
-                Meeting times and reminders use this zone. Team deadlines stay on{' '}
-                {teamTimezone ? `${teamZoneLabel(teamTimezone)} time` : 'team time'}.
+                {t('auth.zonePurpose', {
+                  team: teamTimezone
+                    ? t('timeZone.teamTime', { label: teamZoneLabel(teamTimezone) })
+                    : t('timeZone.teamTimeDefault'),
+                })}
               </span>
               {shownZone && <TimeZoneNowLine zone={shownZone} now={now} />}
             </Space>
@@ -368,14 +364,17 @@ export const RegisterForm = ({ onRegistered }: RegisterFormProps) => {
           allowClear
           placeholder={
             teamTimezone
-              ? `Team default: ${teamTimezone} (${zoneOffsetLabel(teamTimezone, now)})`
-              : 'Team default'
+              ? t('timeZone.teamDefaultWithOffset', {
+                  zone: teamTimezone,
+                  offset: zoneOffsetLabel(teamTimezone, now),
+                })
+              : t('timeZone.teamDefault')
           }
         />
       </Form.Item>
       <Form.Item style={{ marginBottom: token.marginMD }}>
         <Button type="primary" htmlType="submit" size="large" block loading={isLoading}>
-          Create account
+          {t('auth.createAccount')}
         </Button>
         {/* A polite live region that exists before the line appears, so it is announced. */}
         <div aria-live="polite">
@@ -384,13 +383,13 @@ export const RegisterForm = ({ onRegistered }: RegisterFormProps) => {
               type="secondary"
               style={{ display: 'block', fontSize: token.fontSizeSM, marginTop: token.marginXS }}
             >
-              Checking your GitHub membership…
+              {t('auth.checkingGithub')}
             </Text>
           )}
         </div>
       </Form.Item>
       <Text type="secondary" style={{ display: 'block', textAlign: 'center' }}>
-        Already have an account? <Link to={getRouteLogin()}>Sign in</Link>
+        {t('auth.haveAccount')} <Link to={getRouteLogin()}>{t('auth.signIn')}</Link>
       </Text>
     </Form>
   )

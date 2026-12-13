@@ -8,6 +8,7 @@ import { useLinkSession } from '@/shared/api'
 import { APP_NAME } from '@/shared/const/app'
 import { getRouteRoot } from '@/shared/const/router'
 import { AuthLayout } from '@/shared/ui/AuthLayout'
+import { useLanguageContext } from '@/shared/lib/language'
 
 const { Title, Text } = Typography
 
@@ -24,6 +25,7 @@ interface LocationState {
  * fresh-link window the temporary password is not asked for (D-10, D-11).
  */
 export const ChangePasswordPage = () => {
+  const { t } = useLanguageContext()
   const { message } = App.useApp()
   const { token } = theme.useToken()
   const user = useSelector(selectUser)
@@ -37,7 +39,7 @@ export const ChangePasswordPage = () => {
   const target = from?.pathname ? `${from.pathname}${from.search ?? ''}` : getRouteRoot()
 
   const handleSuccess = () => {
-    message.success(`Password set. Welcome to ${APP_NAME}!`)
+    message.success(t('auth.passwordSetToast', { app: APP_NAME }))
     navigate(target, { replace: true })
   }
 
@@ -46,15 +48,13 @@ export const ChangePasswordPage = () => {
   return (
     <AuthLayout>
       <Title level={3} style={{ marginBottom: 4 }}>
-        Set your password
+        {t('auth.setPasswordTitle')}
       </Title>
       <Text type="secondary" style={{ display: 'block', marginBottom: 4 }}>
-        {link
-          ? 'You signed in with a one-time link. Set your own password to continue.'
-          : 'You logged in with a temporary password. Set your own password to continue.'}
+        {link ? t('auth.changeLinkSubtitle') : t('auth.changeTempSubtitle')}
       </Text>
       <Text type="secondary" style={{ display: 'block', marginBottom: 24, fontSize: token.fontSizeSM }}>
-        Logged in as @{user.username}
+        {t('auth.loggedInAs', { username: user.username })}
       </Text>
       <ChangePasswordForm
         mode="forced"
@@ -64,7 +64,7 @@ export const ChangePasswordPage = () => {
       />
       <div style={{ textAlign: 'center' }}>
         <Button type="link" onClick={handleLogout}>
-          Log out
+          {t('header.logOut')}
         </Button>
       </div>
     </AuthLayout>

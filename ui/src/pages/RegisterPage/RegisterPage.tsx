@@ -5,6 +5,7 @@ import { useGetAuthOptionsQuery } from '@/entities/User'
 import { AuthLayout } from '@/shared/ui/AuthLayout'
 import { getRouteLogin, getRouteRoot } from '@/shared/const/router'
 import { APP_NAME } from '@/shared/const/app'
+import { useLanguageContext } from '@/shared/lib/language'
 
 const { Title, Text } = Typography
 
@@ -15,6 +16,7 @@ const { Title, Text } = Typography
  * is advisory and the server still fails closed on submit (U15).
  */
 export const RegisterPage = () => {
+  const { t } = useLanguageContext()
   const navigate = useNavigate()
   const { token } = theme.useToken()
   const { data: options, isError, refetch } = useGetAuthOptionsQuery()
@@ -27,9 +29,9 @@ export const RegisterPage = () => {
       return (
         <Result
           status="warning"
-          title="Registration is temporarily unavailable."
-          subTitle="Try again later or ask your team lead."
-          extra={<Button onClick={() => navigate(getRouteLogin())}>Go to sign in</Button>}
+          title={t('auth.registrationUnavailableTitle')}
+          subTitle={t('auth.registrationUnavailableSub')}
+          extra={<Button onClick={() => navigate(getRouteLogin())}>{t('auth.goToSignIn')}</Button>}
         />
       )
     }
@@ -37,12 +39,12 @@ export const RegisterPage = () => {
       return (
         <Alert
           type="error"
-          title="Couldn't load the registration form."
+          title={t('auth.formLoadFailed')}
           description={
             <>
-              <div>Check your connection and try again.</div>
+              <div>{t('auth.checkConnection')}</div>
               <Button style={{ marginTop: token.marginSM }} onClick={() => void refetch()}>
-                Reload registration form
+                {t('auth.reloadForm')}
               </Button>
             </>
           }
@@ -55,10 +57,10 @@ export const RegisterPage = () => {
   return (
     <AuthLayout maxWidth={480}>
       <Title level={3} style={{ marginBottom: 4 }}>
-        Join {APP_NAME}
+        {t('auth.joinTitle', { app: APP_NAME })}
       </Title>
       <Text type="secondary" style={{ display: 'block', marginBottom: 24 }}>
-        Create your account. You'll join the team as a member.
+        {t('auth.joinSubtitle')}
       </Text>
       {body()}
     </AuthLayout>

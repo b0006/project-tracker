@@ -2368,6 +2368,56 @@ export const en = {
   'auth.finishSignIn': 'Finish signing in',
   'auth.linkIncompleteTitle': 'This sign-in link is incomplete.',
   'auth.linkIncompleteBody': 'Open the link from the email again, or ask for a new one.',
+
+  // Registration (/group12), the verify-email page and the forced-change page (13-14). The org
+  // name, sample logins and emails, and APP_NAME stay verbatim inside the translations.
+  'auth.joinTitle': 'Join {app}',
+  'auth.joinSubtitle': "Create your account. You'll join the team as a member.",
+  'auth.registrationUnavailableTitle': 'Registration is temporarily unavailable.',
+  'auth.registrationUnavailableSub': 'Try again later or ask your team lead.',
+  'auth.goToSignIn': 'Go to sign in',
+  'auth.formLoadFailed': "Couldn't load the registration form.",
+  'auth.checkConnection': 'Check your connection and try again.',
+  'auth.reloadForm': 'Reload registration form',
+  'auth.githubLabel': 'GitHub username',
+  'auth.githubExtra':
+    'Your GitHub account must be a member of the ulbi-project-group-12 organization on GitHub. We check this when you create the account. A leading @ is fine.',
+  'auth.githubRequired': 'Enter your GitHub username.',
+  'auth.usernameExtra':
+    "You'll sign in with it. 2–32 letters, numbers, dots, dashes or underscores.",
+  'auth.nameLabel': 'Your name',
+  'auth.nameExtra': 'How teammates see you in the tracker.',
+  'auth.nameRequired': 'Enter your name.',
+  'auth.emailExtra': "We'll send a link to confirm it. You can also sign in with it.",
+  'auth.passwordExtra': "At least 10 characters. It can't be your username.",
+  'auth.enterPassword': 'Enter a password.',
+  'auth.confirmPasswordLabel': 'Confirm password',
+  'auth.telegramExtra': 'Your Telegram username, from Telegram → Settings. A leading @ is fine.',
+  'auth.telegramRequired': 'Enter your Telegram username.',
+  'auth.zonePurpose':
+    'Meeting times and reminders use this zone. Team deadlines stay on {team}.',
+  'auth.createAccount': 'Create account',
+  'auth.checkingGithub': 'Checking your GitHub membership…',
+  'auth.welcomeToast': 'Welcome to the team, {name}.',
+  'auth.haveAccount': 'Already have an account?',
+  'auth.confirmEmailTitle': 'Confirm your email',
+  'auth.pressToConfirm': 'Press the button to confirm this address for your {app} account.',
+  'auth.emailConfirmedTitle': 'Email confirmed',
+  'auth.emailConfirmedSub': 'You can now use this address to sign in, by password or by email link.',
+  'auth.goToTracker': 'Go to the tracker',
+  'auth.confirmLinkInvalidTitle': 'This confirmation link is invalid or has expired.',
+  'auth.confirmLinkIncompleteTitle': 'This confirmation link is incomplete.',
+  'auth.confirmLinkInvalidBody': 'Sign in and send a new one from Settings.',
+  'auth.confirmLinkIncompleteBody': 'Open it from the email again.',
+  'auth.confirmEmailButton': 'Confirm email',
+  'auth.resendConfirmation': 'Resend confirmation',
+  'auth.resendSentToast': 'Confirmation link sent to {email}. It works for 48 hours.',
+  'auth.setPasswordTitle': 'Set your password',
+  'auth.changeLinkSubtitle': 'You signed in with a one-time link. Set your own password to continue.',
+  'auth.changeTempSubtitle':
+    'You logged in with a temporary password. Set your own password to continue.',
+  'auth.loggedInAs': 'Logged in as @{username}',
+  'auth.passwordSetToast': 'Password set. Welcome to {app}!',
 } as const
 
 export type TranslationKey = keyof typeof en

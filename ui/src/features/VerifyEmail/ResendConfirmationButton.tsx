@@ -3,6 +3,7 @@ import { App, Button, type ButtonProps } from 'antd'
 import { SendOutlined } from '@ant-design/icons'
 import { useResendVerificationMutation } from '@/entities/User'
 import { errorMessage, getErrorCode } from '@/shared/api'
+import { useLanguageContext } from '@/shared/lib/language'
 
 interface ResendConfirmationButtonProps {
   /** The saved address the link goes to, named in the success toast. */
@@ -22,6 +23,7 @@ export const ResendConfirmationButton = ({
   size,
   type = 'default',
 }: ResendConfirmationButtonProps) => {
+  const { t } = useLanguageContext()
   const { message } = App.useApp()
   const [resend, { isLoading }] = useResendVerificationMutation()
   // A second press while the request runs does nothing.
@@ -33,7 +35,7 @@ export const ResendConfirmationButton = ({
     try {
       const req = resend()
       await req.unwrap().finally(() => req.reset())
-      message.success(`Confirmation link sent to ${email}. It works for 48 hours.`)
+      message.success(t('auth.resendSentToast', { email }))
     } catch (e: unknown) {
       message.error(errorMessage(getErrorCode(e)))
     } finally {
@@ -43,7 +45,7 @@ export const ResendConfirmationButton = ({
 
   return (
     <Button size={size} type={type} icon={<SendOutlined />} loading={isLoading} onClick={onClick}>
-      Resend confirmation
+      {t('auth.resendConfirmation')}
     </Button>
   )
 }
