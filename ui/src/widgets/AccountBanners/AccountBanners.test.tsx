@@ -8,6 +8,18 @@ import { authReducer, setUser, type User } from '@/entities/User'
 import { clearAccessToken, rtkApi, setAccessToken } from '@/shared/api'
 import { AccountBanners } from './index'
 
+vi.mock('@/shared/lib/language', async () => {
+  const { translate } = await import('@/shared/lib/i18n')
+  return {
+    useLanguageContext: () => ({
+      language: 'en' as const,
+      setLanguage: vi.fn(),
+      t: (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
+        translate('en', key, params),
+    }),
+  }
+})
+
 const EMAIL = 'ivan@example.com'
 const LINK_TITLE = 'Signed in with an email link. Set a new password?'
 const CONFIRM_TITLE = `Check ${EMAIL} to confirm your address.`

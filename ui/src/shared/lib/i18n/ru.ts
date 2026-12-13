@@ -2359,4 +2359,11 @@ export const ru: Record<keyof typeof en, string> = {
     'Вы вошли по временному паролю. Задайте свой пароль, чтобы продолжить.',
   'auth.loggedInAs': 'Вы вошли как @{username}',
   'auth.passwordSetToast': 'Пароль установлен. Добро пожаловать в {app}!',
+
+  // Баннеры аккаунта над содержимым страницы (widgets/AccountBanners). Адрес — данные.
+  'auth.bannerLinkTitle': 'Вы вошли по ссылке из письма. Задать новый пароль?',
+  'auth.bannerLinkAction': 'Задать новый пароль',
+  'auth.bannerConfirmTitle': 'Проверьте {email}, чтобы подтвердить адрес.',
+  'auth.bannerConfirmBody': 'Подтверждение нужно, чтобы ссылки для входа доходили до вас.',
+  'auth.bannerDismiss': 'Закрыть',
 }

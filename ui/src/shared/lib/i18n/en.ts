@@ -2418,6 +2418,13 @@ export const en = {
     'You logged in with a temporary password. Set your own password to continue.',
   'auth.loggedInAs': 'Logged in as @{username}',
   'auth.passwordSetToast': 'Password set. Welcome to {app}!',
+
+  // Account banners above the page content (widgets/AccountBanners). The address is data.
+  'auth.bannerLinkTitle': 'Signed in with an email link. Set a new password?',
+  'auth.bannerLinkAction': 'Set a new password',
+  'auth.bannerConfirmTitle': 'Check {email} to confirm your address.',
+  'auth.bannerConfirmBody': 'Confirming makes sure sign-in links reach you.',
+  'auth.bannerDismiss': 'Dismiss',
 } as const
 
 export type TranslationKey = keyof typeof en

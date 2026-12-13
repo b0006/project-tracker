@@ -7,6 +7,7 @@ import { ResendConfirmationButton } from '@/features/VerifyEmail'
 import { useLinkSession } from '@/shared/api'
 import { getRouteSettings } from '@/shared/const/router'
 import { STORAGE_KEYS } from '@/shared/const/storageKeys'
+import { useLanguageContext } from '@/shared/lib/language'
 
 // sessionStorage can throw (storage disabled); a banner that cannot remember its dismissal just
 // shows again, which is harmless.
@@ -35,6 +36,7 @@ interface BannerProps {
 }
 
 const Banner = ({ title, body, action, narrow, onClose }: BannerProps) => {
+  const { t } = useLanguageContext()
   const { token } = theme.useToken()
   const description = narrow ? (
     <>
@@ -51,7 +53,7 @@ const Banner = ({ title, body, action, narrow, onClose }: BannerProps) => {
       description={description}
       action={narrow ? undefined : action}
       // An object without closeIcon renders no close button in this AntD version.
-      closable={{ closeIcon: true, onClose, 'aria-label': 'Dismiss' }}
+      closable={{ closeIcon: true, onClose, 'aria-label': t('auth.bannerDismiss') }}
     />
   )
 }
@@ -65,6 +67,7 @@ const Banner = ({ title, body, action, narrow, onClose }: BannerProps) => {
  *   this session and this address (`sessionStorage`, the address only); a new address shows it again.
  */
 export const AccountBanners = () => {
+  const { t } = useLanguageContext()
   const { token } = theme.useToken()
   const me = useSelector(selectUser)
   const link = useLinkSession()
@@ -93,20 +96,20 @@ export const AccountBanners = () => {
     >
       {showLink && (
         <Banner
-          title="Signed in with an email link. Set a new password?"
+          title={t('auth.bannerLinkTitle')}
           narrow={narrow}
           onClose={() => setLinkClosedFor(linkUntil)}
           action={
             <Button size="small" onClick={() => navigate(getRouteSettings('password'))}>
-              Set a new password
+              {t('auth.bannerLinkAction')}
             </Button>
           }
         />
       )}
       {showConfirm && (
         <Banner
-          title={`Check ${email} to confirm your address.`}
-          body="Confirming makes sure sign-in links reach you."
+          title={t('auth.bannerConfirmTitle', { email })}
+          body={t('auth.bannerConfirmBody')}
           narrow={narrow}
           onClose={() => {
             writeDismissedEmail(email)
