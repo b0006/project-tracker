@@ -20,19 +20,9 @@ import { UnmappedAccountsPanel } from '@/widgets/UnmappedAccountsPanel'
 import { UserAvatar } from '@/shared/ui/UserAvatar'
 import { getRouteRegister } from '@/shared/const/router'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
+import { useLanguageContext } from '@/shared/lib/language'
 
 const { Title, Text, Link } = Typography
-
-const NOT_SEEN_YET =
-  "GitHub hasn't sent any activity from this handle yet. The account is matched by GitHub's numeric id the first time it shows up, so check the spelling if this stays."
-const UNCONFIRMED_TIP = 'Not confirmed yet. Signing in with an email link sent to it confirms it.'
-const LINKED_TIP = "Gets Telegram messages from the tracker's bot."
-const SUB_LEAD_TIP = 'A member who can assign tickets to anyone. Only a lead can change this.'
-const SYSTEM_FOOTNOTE =
-  "Work from GitHub accounts that aren't mapped to anyone is credited to the built-in GitHub account. It can't log in and isn't listed here."
-const ONBOARDING_HINT =
-  'Send your team the registration link. Anyone in the ulbi-project-group-12 GitHub organization can register there and joins as a member. You can also create accounts for them.'
-const COPY_REGISTRATION_LINK = 'Copy registration link'
 
 // formatTimestamp drops the date on the same local day ("16:20"), which would read
 // "Registered themselves on 16:20". An epoch `now` never shares a day, so the date always shows.
@@ -53,6 +43,7 @@ const byActiveThenName = (a: User, b: User) =>
  */
 export const UsersPage = () => {
   const me = useSelector(selectUser)
+  const { t } = useLanguageContext()
   const { token } = theme.useToken()
   const { message } = App.useApp()
   const screens = Grid.useBreakpoint()
@@ -84,9 +75,9 @@ export const UsersPage = () => {
   const copyRegistrationLink = async () => {
     try {
       await navigator.clipboard.writeText(registrationUrl)
-      message.success('Registration link copied')
+      message.success(t('users.registrationLinkCopied'))
     } catch {
-      message.error("Couldn't copy. Select the link and copy it by hand.")
+      message.error(t('users.copyLinkFailed'))
     }
   }
 
@@ -99,7 +90,7 @@ export const UsersPage = () => {
     },
     {
       key: 'name',
-      title: 'Name',
+      title: t('users.colName'),
       ellipsis: { showTitle: true },
       render: (_, u) => (
         <>
@@ -109,7 +100,7 @@ export const UsersPage = () => {
             </Text>
             {u.id === me?.id && (
               <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-                {' (you)'}
+                {' '}({t('users.you')})
               </Text>
             )}
           </span>
@@ -119,7 +110,7 @@ export const UsersPage = () => {
               type="secondary"
               style={{ display: 'block', fontSize: token.fontSizeSM, marginTop: token.marginXXS }}
             >
-              {`Registered themselves on ${formatTimestamp(u.self_registered_at, ALWAYS_WITH_DATE)}`}
+              {t('users.registeredThemselves', { when: formatTimestamp(u.self_registered_at, ALWAYS_WITH_DATE) })}
             </Text>
           )}
         </>
@@ -127,7 +118,7 @@ export const UsersPage = () => {
     },
     {
       key: 'username',
-      title: 'Username',
+      title: t('profile.username'),
       dataIndex: 'username',
       ellipsis: { showTitle: true },
     },
@@ -135,7 +126,7 @@ export const UsersPage = () => {
       // U25: one line with ellipsis and the full address as the title; a lead-set or not yet
       // confirmed address carries the `unconfirmed` tag (U28).
       key: 'email',
-      title: 'Email',
+      title: t('profile.email'),
       width: 240,
       render: (_, u) => {
         if (!u.email) return <Text type="secondary">—</Text>
@@ -145,9 +136,9 @@ export const UsersPage = () => {
               {u.email}
             </Text>
             {!u.email_verified && (
-              <Tooltip title={UNCONFIRMED_TIP}>
+              <Tooltip title={t('users.unconfirmedTip')}>
                 <Tag color="warning" style={{ marginInlineEnd: 0, flexShrink: 0 }}>
-                  unconfirmed
+                  {t('profile.emailUnconfirmed')}
                 </Tag>
               </Tooltip>
             )}
@@ -161,14 +152,14 @@ export const UsersPage = () => {
       // neutral `linked` tag after the handle, or alone without one. The handle keeps its
       // ellipsis; the tag never ellipsizes and wraps to the next line in the 190 px column.
       key: 'telegram',
-      title: 'Telegram',
+      title: t('profile.telegram'),
       width: 190,
       ellipsis: { showTitle: true },
       render: (_, u) => {
         const tag = u.telegram_linked ? (
-          <Tooltip title={LINKED_TIP}>
+          <Tooltip title={t('users.linkedTip')}>
             <Tag icon={<SendOutlined />} style={{ marginInlineEnd: 0, flexShrink: 0 }}>
-              linked
+              {t('users.telegramLinked')}
             </Tag>
           </Tooltip>
         ) : null
@@ -221,7 +212,7 @@ export const UsersPage = () => {
       // U18: the handle links to the profile only after GitHub's rule and the shared link guard
       // (T-04-44); "not seen yet" until the first delivery binds GitHub's numeric id (D-19).
       key: 'github',
-      title: 'GitHub',
+      title: t('users.colGitHub'),
       width: 160,
       render: (_, u) => {
         if (!u.github_login) return <Text type="secondary">—</Text>
@@ -237,12 +228,12 @@ export const UsersPage = () => {
               <Text>{handle}</Text>
             )}
             {!u.github_linked && (
-              <Tooltip title={NOT_SEEN_YET}>
+              <Tooltip title={t('users.notSeenYetTip')}>
                 <Text
                   type="secondary"
                   style={{ fontSize: token.fontSizeSM, marginInlineStart: token.marginXXS }}
                 >
-                  · not seen yet
+                  {t('users.notSeenYet')}
                 </Text>
               </Tooltip>
             )}
@@ -252,14 +243,14 @@ export const UsersPage = () => {
     },
     {
       key: 'role',
-      title: 'Role',
+      title: t('users.colRole'),
       width: 96,
       // One tag per row: lead / sub-lead / member. Only here does sub-lead explain itself (UI-SPEC §2);
       // the span takes the Tooltip's hover handlers, which RoleTag does not forward.
       render: (_, u) => {
         const tag = <RoleTag isLead={isLeadUser(u)} subLead={isSubLead(u)} />
         return isSubLead(u) ? (
-          <Tooltip title={SUB_LEAD_TIP}>
+          <Tooltip title={t('users.subLeadTip')}>
             <span>{tag}</span>
           </Tooltip>
         ) : (
@@ -269,20 +260,20 @@ export const UsersPage = () => {
     },
     {
       key: 'status',
-      title: 'Status',
+      title: t('users.colStatus'),
       width: 200,
       render: (_, u) =>
         u.is_active ? (
           <Space size={4}>
-            <Tag color="success">active</Tag>
+            <Tag color="success">{t('users.statusActive')}</Tag>
             {u.must_change_password && (
-              <Tooltip title="Hasn't set their own password yet. They'll be asked to on next login.">
-                <Tag color="warning">temp password</Tag>
+              <Tooltip title={t('users.tempPasswordTip')}>
+                <Tag color="warning">{t('users.tempPasswordTag')}</Tag>
               </Tooltip>
             )}
           </Space>
         ) : (
-          <Tag>deactivated</Tag>
+          <Tag>{t('users.statusDeactivated')}</Tag>
         ),
     },
     {
@@ -298,10 +289,10 @@ export const UsersPage = () => {
     <div>
       <Flex justify="space-between" align="center" gap={16} style={{ marginBottom: token.margin }}>
         <Title level={3} style={{ margin: 0 }}>
-          Users
+          {t('users.title')}
         </Title>
         <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
-          Create account
+          {t('users.createAccount')}
         </Button>
       </Flex>
 
@@ -312,9 +303,9 @@ export const UsersPage = () => {
         <Alert
           type="error"
           showIcon
-          title="Couldn't load users."
-          description="Check your connection and try again."
-          action={<Button onClick={() => void refetch()}>Retry</Button>}
+          title={t('users.loadFailed')}
+          description={t('users.loadFailedHint')}
+          action={<Button onClick={() => void refetch()}>{t('users.retry')}</Button>}
         />
       ) : (
         <>
@@ -322,9 +313,9 @@ export const UsersPage = () => {
             <Alert
               type="warning"
               showIcon
-              title="Couldn't refresh users."
-              description="Showing the last loaded list. Check your connection and try again."
-              action={<Button onClick={() => void refetch()}>Retry</Button>}
+              title={t('users.refreshFailed')}
+              description={t('users.refreshFailedHint')}
+              action={<Button onClick={() => void refetch()}>{t('users.retry')}</Button>}
               style={{ marginBottom: token.margin }}
             />
           )}
@@ -334,11 +325,11 @@ export const UsersPage = () => {
             <Alert
               type="info"
               showIcon
-              title="You're the only one here"
-              description={ONBOARDING_HINT}
+              title={t('users.onlyOneTitle')}
+              description={t('users.onboardingHint')}
               action={
                 <Button size="small" icon={<CopyOutlined />} onClick={() => void copyRegistrationLink()}>
-                  {COPY_REGISTRATION_LINK}
+                  {t('users.copyRegistrationLink')}
                 </Button>
               }
               style={{ marginBottom: token.margin }}
@@ -364,7 +355,7 @@ export const UsersPage = () => {
             type="secondary"
             style={{ display: 'block', fontSize: token.fontSizeSM, marginTop: token.marginXS }}
           >
-            {SYSTEM_FOOTNOTE}
+            {t('users.systemFootnote')}
           </Text>
           {/* U18: the registration link, always. Below sm the URL wraps and the button gets its
               own line, so the page never scrolls sideways. */}
@@ -373,7 +364,7 @@ export const UsersPage = () => {
             style={{ fontSize: token.fontSizeSM, marginTop: token.marginXS }}
           >
             <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-              Teammates in the ulbi-project-group-12 GitHub organization can register themselves at{' '}
+              {t('users.registrationFootnote')}{' '}
             </Text>
             <Text code style={{ fontSize: token.fontSizeSM, overflowWrap: 'anywhere' }}>
               {registrationUrl}
@@ -385,7 +376,7 @@ export const UsersPage = () => {
                 icon={<CopyOutlined />}
                 onClick={() => void copyRegistrationLink()}
               >
-                {COPY_REGISTRATION_LINK}
+                {t('users.copyRegistrationLink')}
               </Button>
             </span>
           </div>

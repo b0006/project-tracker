@@ -2090,6 +2090,100 @@ export const en = {
   'users.loginMessageUsername': 'Username: {username}',
   'users.loginMessageTempPassword': 'Temporary password: {password}',
   'users.loginMessageForceChange': "You'll be asked to set your own password after you log in.",
+
+  // --- Users page: the table, header, alerts and footnotes (13-12) ---------------------------------
+  'users.title': 'Users',
+  'users.createAccount': 'Create account',
+  'users.colName': 'Name',
+  'users.you': 'you',
+  'users.colGitHub': 'GitHub',
+  'users.colRole': 'Role',
+  'users.colStatus': 'Status',
+  'users.registeredThemselves': 'Registered themselves on {when}',
+  'users.unconfirmedTip': 'Not confirmed yet. Signing in with an email link sent to it confirms it.',
+  'users.linkedTip': "Gets Telegram messages from the tracker's bot.",
+  'users.telegramLinked': 'linked',
+  'users.notSeenYet': '· not seen yet',
+  'users.notSeenYetTip':
+    "GitHub hasn't sent any activity from this handle yet. The account is matched by GitHub's numeric id the first time it shows up, so check the spelling if this stays.",
+  'users.subLeadTip': 'A member who can assign tickets to anyone. Only a lead can change this.',
+  'users.statusActive': 'active',
+  'users.tempPasswordTag': 'temp password',
+  'users.tempPasswordTip': "Hasn't set their own password yet. They'll be asked to on next login.",
+  'users.statusDeactivated': 'deactivated',
+  'users.loadFailed': "Couldn't load users.",
+  'users.loadFailedHint': 'Check your connection and try again.',
+  'users.retry': 'Retry',
+  'users.refreshFailed': "Couldn't refresh users.",
+  'users.refreshFailedHint': 'Showing the last loaded list. Check your connection and try again.',
+  'users.onlyOneTitle': "You're the only one here",
+  'users.onboardingHint':
+    'Send your team the registration link. Anyone in the ulbi-project-group-12 GitHub organization can register there and joins as a member. You can also create accounts for them.',
+  'users.copyRegistrationLink': 'Copy registration link',
+  'users.registrationLinkCopied': 'Registration link copied',
+  'users.copyLinkFailed': "Couldn't copy. Select the link and copy it by hand.",
+  'users.systemFootnote':
+    "Work from GitHub accounts that aren't mapped to anyone is credited to the built-in GitHub account. It can't log in and isn't listed here.",
+  'users.registrationFootnote':
+    'Teammates in the ulbi-project-group-12 GitHub organization can register themselves at',
+
+  // --- Users row actions: the menu, confirms and reveals (13-12) -----------------------------------
+  'users.actionsAria': 'Actions for {name}',
+  'users.githubHandle': 'GitHub handle',
+  'users.emailAndTelegram': 'Email and Telegram',
+  'users.copySignInLink': 'Copy sign-in link',
+  'users.resetOk': 'Reset password',
+  'users.resetConfirmTitle': 'Reset password for {name}?',
+  'users.resetConfirmBody':
+    "They'll be logged out everywhere, and their current password stops working. All their API tokens are revoked too, so their MCP clients stop working until they issue new tokens. You'll get a temporary password to send them.",
+  'users.resetRevealTitle': 'Password reset for {name}',
+  'users.savedPassword': "I've saved the password",
+  'users.copyPasswordNow': "Copy this password now. It's shown only once.",
+  'users.resetRevealBody':
+    '{name} has been logged out everywhere, and their API tokens are revoked, so their MCP clients stop working too. They must change this password at their next login, then issue new API tokens in Settings.',
+  'users.copyPassword': 'Copy password',
+  'users.passwordCopied': 'Password copied',
+  'users.copyPasswordFailed': "Couldn't copy. Select the password and copy it by hand.",
+  'users.copyLoginMessage': 'Copy login message',
+  'users.loginMessageCopied': 'Login message copied',
+  'users.linkConfirmTitle': 'Create a sign-in link for {name}?',
+  'users.linkConfirmBody':
+    'Anyone who opens it signs in as {name}, once, within 24 hours. An earlier link you made for them stops working.',
+  'users.linkCreateOk': 'Create link',
+  'users.linkNotNow': 'Not now',
+  'users.linkAccountDeactivated': 'This account is deactivated. Reactivate it first.',
+  'users.selfDemoteTitle': 'Make yourself a member?',
+  'users.selfDemoteBody':
+    "You'll lose access to this page right away. Another lead will have to make you a lead again.",
+  'users.selfDemoteOk': 'Make me a member',
+  'users.promoteTitle': 'Make {name} a lead?',
+  'users.promoteBody': 'Leads can manage users, cycles and labels, and post the team report.',
+  'users.promoteOk': 'Make lead',
+  'users.demoteTitle': 'Make {name} a member?',
+  'users.demoteBody':
+    "They'll lose access to user management, cycle planning, labels and posting the team report.",
+  'users.demoteStaysSubLead': ' They stay a sub-lead, so they can still assign tickets to other people.',
+  'users.demoteOk': 'Make member',
+  'users.nowLead': '{name} is now a lead',
+  'users.nowMember': '{name} is now a member',
+  'users.subLeadOnTitle': 'Make {name} a sub-lead?',
+  'users.subLeadOnBody':
+    "Sub-leads can assign tickets to anyone, like a lead. They can't manage users, cycles, the roadmap, the ТЗ or meetings.",
+  'users.subLeadOnOk': 'Make sub-lead',
+  'users.subLeadOffTitle': 'Remove {name} as a sub-lead?',
+  'users.subLeadOffBody':
+    "They'll only be able to assign or unassign themselves. Tickets already assigned stay as they are.",
+  'users.subLeadOffOk': 'Remove sub-lead',
+  'users.nowSubLead': '{name} is now a sub-lead.',
+  'users.noLongerSubLead': '{name} is no longer a sub-lead.',
+  'users.deactivateTitle': 'Deactivate {name}?',
+  'users.deactivateBody':
+    "They'll be logged out everywhere, and their API tokens and MCP access stop working. Their tickets, comments and history stay. You can reactivate them later.",
+  'users.deactivateOk': 'Deactivate',
+  'users.deactivatedToast': '{name} is deactivated',
+  'users.reactivate': 'Reactivate',
+  'users.reactivatedToast': '{name} is active again. They can log in with their existing password.',
+  'users.lastLeadGuard': 'The team needs at least one lead. Make someone else a lead first.',
 } as const
 
 export type TranslationKey = keyof typeof en

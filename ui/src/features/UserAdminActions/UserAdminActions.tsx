@@ -27,7 +27,10 @@ import {
   type User,
 } from '@/entities/User'
 import { errorMessage, getErrorCode } from '@/shared/api'
+import type { Language } from '@/shared/const/languages'
 import { getRouteRoot } from '@/shared/const/router'
+import { translate } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 import { OneTimeSecret } from '@/shared/ui/OneTimeSecret'
 import { ContactDetailsModal } from './ContactDetailsModal'
 import { GitHubHandleModal } from './GitHubHandleModal'
@@ -36,13 +39,11 @@ import { TimeZoneModal } from './TimeZoneModal'
 
 const { Text } = Typography
 
-const LAST_LEAD = 'The team needs at least one lead. Make someone else a lead first.'
-const STAYS_SUB_LEAD = ' They stay a sub-lead, so they can still assign tickets to other people.'
-
 // The sign-in link refusals read differently from the caller's own account_deactivated line.
-const SIGNIN_LINK_ERRORS: Record<string, string> = {
-  account_deactivated: 'This account is deactivated. Reactivate it first.',
-}
+// The codes stay English identifiers; only the copy is language-aware (13-12).
+const SIGNIN_LINK_ERRORS = (language: Language): Record<string, string> => ({
+  account_deactivated: translate(language, 'users.linkAccountDeactivated'),
+})
 
 interface Props {
   user: User
@@ -67,6 +68,7 @@ interface Reveal {
  * server's `last_lead` guard stays authoritative for races.
  */
 export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
+  const { t, language } = useLanguageContext()
   const { message, modal } = App.useApp()
   const navigate = useNavigate()
   const screens = Grid.useBreakpoint()
@@ -116,10 +118,9 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
 
   const confirmReset = () =>
     modal.confirm({
-      title: `Reset password for ${name}?`,
-      content:
-        "They'll be logged out everywhere, and their current password stops working. All their API tokens are revoked too, so their MCP clients stop working until they issue new tokens. You'll get a temporary password to send them.",
-      okText: 'Reset password',
+      title: t('users.resetConfirmTitle', { name }),
+      content: t('users.resetConfirmBody'),
+      okText: t('users.resetOk'),
       onOk: run(async () => {
         const req = resetPassword({ userId: user.id })
         // Read the result once, then drop it from the mutation cache. Reset through the request's
@@ -133,10 +134,10 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
   const confirmSignInLink = () => {
     if (creatingLinkRef.current) return
     modal.confirm({
-      title: `Create a sign-in link for ${name}?`,
-      content: `Anyone who opens it signs in as ${name}, once, within 24 hours. An earlier link you made for them stops working.`,
-      okText: 'Create link',
-      cancelText: 'Not now',
+      title: t('users.linkConfirmTitle', { name }),
+      content: t('users.linkConfirmBody', { name }),
+      okText: t('users.linkCreateOk'),
+      cancelText: t('users.linkNotNow'),
       onOk: run(async () => {
         if (creatingLinkRef.current) return
         creatingLinkRef.current = true
@@ -151,7 +152,7 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
           creatingLinkRef.current = false
           setCreatingLink(false)
         }
-      }, SIGNIN_LINK_ERRORS),
+      }, SIGNIN_LINK_ERRORS(language)),
     })
   }
 
@@ -161,35 +162,32 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
     modal.confirm({
       ...(selfDemotion
         ? {
-            title: 'Make yourself a member?',
-            content:
-              "You'll lose access to this page right away. Another lead will have to make you a lead again.",
-            okText: 'Make me a member',
+            title: t('users.selfDemoteTitle'),
+            content: t('users.selfDemoteBody'),
+            okText: t('users.selfDemoteOk'),
           }
         : role === 'lead'
           ? {
-              title: `Make ${name} a lead?`,
-              content: 'Leads can manage users, cycles and labels, and post the team report.',
-              okText: 'Make lead',
+              title: t('users.promoteTitle', { name }),
+              content: t('users.promoteBody'),
+              okText: t('users.promoteOk'),
             }
           : {
-              title: `Make ${name} a member?`,
+              title: t('users.demoteTitle', { name }),
               // D-11: demotion keeps the sub-lead flag, so the lead hears it before the tag appears.
-              content: `They'll lose access to user management, cycle planning, labels and posting the team report.${
-                user.can_assign ? STAYS_SUB_LEAD : ''
-              }`,
-              okText: 'Make member',
+              content: t('users.demoteBody') + (user.can_assign ? t('users.demoteStaysSubLead') : ''),
+              okText: t('users.demoteOk'),
             }),
       onOk: run(async () => {
         await setUserRole({ userId: user.id, roleChangeRequest: { role } }).unwrap()
         if (selfDemotion) {
           // The auth slice picks up the refetched /auth/me, so the nav and guards follow.
           await fetchMe().unwrap().catch(() => undefined)
-          message.success(`${name} is now a member`)
+          message.success(t('users.nowMember', { name }))
           navigate(getRouteRoot(), { replace: true })
           return
         }
-        message.success(role === 'lead' ? `${name} is now a lead` : `${name} is now a member`)
+        message.success(role === 'lead' ? t('users.nowLead', { name }) : t('users.nowMember', { name }))
       }),
     })
   }
@@ -201,34 +199,31 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
     modal.confirm({
       ...(on
         ? {
-            title: `Make ${name} a sub-lead?`,
-            content:
-              "Sub-leads can assign tickets to anyone, like a lead. They can't manage users, cycles, the roadmap, the ТЗ or meetings.",
-            okText: 'Make sub-lead',
+            title: t('users.subLeadOnTitle', { name }),
+            content: t('users.subLeadOnBody'),
+            okText: t('users.subLeadOnOk'),
           }
         : {
-            title: `Remove ${name} as a sub-lead?`,
-            content:
-              "They'll only be able to assign or unassign themselves. Tickets already assigned stay as they are.",
-            okText: 'Remove sub-lead',
+            title: t('users.subLeadOffTitle', { name }),
+            content: t('users.subLeadOffBody'),
+            okText: t('users.subLeadOffOk'),
           }),
       onOk: run(async () => {
         await patchUser({ userId: user.id, userPatchRequest: { can_assign: !user.can_assign } }).unwrap()
-        message.success(on ? `${name} is now a sub-lead.` : `${name} is no longer a sub-lead.`)
+        message.success(on ? t('users.nowSubLead', { name }) : t('users.noLongerSubLead', { name }))
       }),
     })
   }
 
   const confirmDeactivate = () =>
     modal.confirm({
-      title: `Deactivate ${name}?`,
-      content:
-        "They'll be logged out everywhere, and their API tokens and MCP access stop working. Their tickets, comments and history stay. You can reactivate them later.",
-      okText: 'Deactivate',
+      title: t('users.deactivateTitle', { name }),
+      content: t('users.deactivateBody'),
+      okText: t('users.deactivateOk'),
       okButtonProps: { danger: true },
       onOk: run(async () => {
         await deactivateUser({ userId: user.id }).unwrap()
-        message.success(`${name} is deactivated`)
+        message.success(t('users.deactivatedToast', { name }))
       }),
     })
 
@@ -240,7 +235,7 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
     try {
       await run(async () => {
         await reactivateUser({ userId: user.id }).unwrap()
-        message.success(`${name} is active again. They can log in with their existing password.`)
+        message.success(t('users.reactivatedToast', { name }))
       })()
     } finally {
       reactivatingRef.current = false
@@ -250,7 +245,7 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
 
   const guarded = (label: string) =>
     isLastLead ? (
-      <Tooltip title={LAST_LEAD}>
+      <Tooltip title={t('users.lastLeadGuard')}>
         <span>{label}</span>
       </Tooltip>
     ) : (
@@ -260,7 +255,7 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
   const roleItem = {
     key: 'role',
     icon: <UserSwitchOutlined />,
-    label: guarded(isLead ? 'Make member' : 'Make lead'),
+    label: guarded(isLead ? t('users.demoteOk') : t('users.promoteOk')),
     disabled: isLead && isLastLead,
   }
 
@@ -268,14 +263,14 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
   const subLeadItem = {
     key: 'sub-lead',
     icon: <TeamOutlined />,
-    label: user.can_assign ? 'Remove sub-lead' : 'Make sub-lead',
+    label: user.can_assign ? t('users.subLeadOffOk') : t('users.subLeadOnOk'),
   }
 
-  const githubItem = { key: 'github', icon: <GithubOutlined />, label: 'GitHub handle' }
+  const githubItem = { key: 'github', icon: <GithubOutlined />, label: t('users.githubHandle') }
   // U24: every active user, the lead included.
-  const contactItem = { key: 'contact', icon: <MailOutlined />, label: 'Email and Telegram' }
+  const contactItem = { key: 'contact', icon: <MailOutlined />, label: t('users.emailAndTelegram') }
   // U42: its own modal, right after Email and Telegram, for every active user, the lead included.
-  const zoneItem = { key: 'timezone', icon: <GlobalOutlined />, label: 'Time zone' }
+  const zoneItem = { key: 'timezone', icon: <GlobalOutlined />, label: t('profile.timeZone') }
 
   let items: MenuProps['items']
   if (!user.is_active) {
@@ -283,7 +278,7 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
       {
         key: 'reactivate',
         icon: <CheckCircleOutlined />,
-        label: 'Reactivate',
+        label: t('users.reactivate'),
         disabled: reactivating,
       },
     ]
@@ -300,17 +295,17 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
       {
         key: 'signin-link',
         icon: <LinkOutlined />,
-        label: 'Copy sign-in link',
+        label: t('users.copySignInLink'),
         disabled: creatingLink,
       },
-      { key: 'reset', icon: <KeyOutlined />, label: 'Reset password' },
+      { key: 'reset', icon: <KeyOutlined />, label: t('users.resetOk') },
       ...(isLead ? [] : [subLeadItem]),
       roleItem,
       { type: 'divider' },
       {
         key: 'deactivate',
         icon: <StopOutlined />,
-        label: guarded('Deactivate'),
+        label: guarded(t('users.deactivateOk')),
         danger: true,
         disabled: isLastLead,
       },
@@ -337,7 +332,7 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
         <Button
           size={screens.md ? 'small' : undefined}
           icon={<MoreOutlined />}
-          aria-label={`Actions for ${name}`}
+          aria-label={t('users.actionsAria', { name })}
           loading={reactivating}
         />
       </Dropdown>
@@ -361,7 +356,7 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
       />
       <Modal
         open={revealOpen}
-        title={reveal ? `Password reset for ${reveal.name}` : undefined}
+        title={reveal ? t('users.resetRevealTitle', { name: reveal.name }) : undefined}
         closable={false}
         maskClosable={false}
         keyboard={false}
@@ -369,25 +364,29 @@ export const UserAdminActions = ({ user, me, activeLeadCount }: Props) => {
         afterClose={() => setReveal(null)}
         footer={
           <Button type="primary" onClick={() => setRevealOpen(false)}>
-            I've saved the password
+            {t('users.savedPassword')}
           </Button>
         }
       >
         {reveal && (
           <OneTimeSecret
             value={reveal.password}
-            label="Temporary password"
-            warningTitle="Copy this password now. It's shown only once."
-            warningBody={`${reveal.name} has been logged out everywhere, and their API tokens are revoked, so their MCP clients stop working too. They must change this password at their next login, then issue new API tokens in Settings.`}
+            label={t('password.temporaryPassword')}
+            warningTitle={t('users.copyPasswordNow')}
+            warningBody={t('users.resetRevealBody', { name: reveal.name })}
+            copyLabel={t('users.copyPassword')}
+            copiedMessage={t('users.passwordCopied')}
+            copyFailedMessage={t('users.copyPasswordFailed')}
             details={
               <Text>
-                Username: <Text code>{reveal.username}</Text>
+                {t('profile.username')}:{' '}
+                <Text code>{reveal.username}</Text>
               </Text>
             }
             extraCopy={{
-              label: 'Copy login message',
-              text: buildLoginMessage(reveal.username, reveal.password),
-              copiedMessage: 'Login message copied',
+              label: t('users.copyLoginMessage'),
+              text: buildLoginMessage(reveal.username, reveal.password, language),
+              copiedMessage: t('users.loginMessageCopied'),
             }}
           />
         )}
