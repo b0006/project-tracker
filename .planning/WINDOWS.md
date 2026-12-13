@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 10
+open_count: 12
 waived_count: 0
 fixed_count: 11
-total_count: 21
-last_updated: 2026-11-26T03:20:20.374Z
+total_count: 23
+last_updated: 2026-12-13T09:57:17.779Z
 ---
 
 # Broken Windows Ledger
@@ -36,6 +36,8 @@ last_updated: 2026-11-26T03:20:20.374Z
 | 19 | 5.2 | unrun-verify | ui/src/features/ImportRoadmap/ImportPreview.tsx |  | 05.2-09 backstop: at 320px the Import roadmap Modal fits the viewport, summary lines wrap and the problems list scrolls inside its 240px box with no horizontal page scroll; needs a visual check | open |  | 2026-11-09T00:19:56.522Z |  |
 | 20 | 11 | unrun-verify | ui/src/shared/ui/Markdown/MermaidBlock.tsx |  | 11-01 browser human-check (320 px, light/dark, no elk request, no CSP violation) not run; due in UAT 11-08 | open |  | 2026-11-14T21:18:18.622Z |  |
 | 21 | 12 | unrun-verify | .planning/phases/12-pr-digest/12-07-PLAN.md |  | 12-07 Task 3: the real dev-bot PR digest DM check is pending the lead's yes (batched with 10-07) | open |  | 2026-11-26T03:20:20.374Z |  |
+| 22 | 13 | deviation | ui/src/features/SetTzStatus/statusChange.ts |  | Plan 13-08 localized the is-now toast and error lines; they live in statusChange.ts, which the plan file list omitted | open |  | 2026-12-13T09:57:16.983Z |  |
+| 23 | 13 | deviation | ui/src/features/ImportTz/importTzReport.ts |  | Plan 13-08 localized the import summary part words and fieldWord; they live in importTzReport.ts, which the plan file list omitted | open |  | 2026-12-13T09:57:17.779Z |  |
 
 ````json
 [
@@ -299,6 +301,32 @@ last_updated: 2026-11-26T03:20:20.374Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-11-26T03:20:20.374Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 22,
+    "kind": "deviation",
+    "phase": "13",
+    "file": "ui/src/features/SetTzStatus/statusChange.ts",
+    "line": null,
+    "description": "Plan 13-08 localized the is-now toast and error lines; they live in statusChange.ts, which the plan file list omitted",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-13T09:57:16.983Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 23,
+    "kind": "deviation",
+    "phase": "13",
+    "file": "ui/src/features/ImportTz/importTzReport.ts",
+    "line": null,
+    "description": "Plan 13-08 localized the import summary part words and fieldWord; they live in importTzReport.ts, which the plan file list omitted",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-13T09:57:17.779Z",
     "resolved_at": null,
     "milestone": null
   }
