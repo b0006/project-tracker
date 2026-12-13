@@ -24,7 +24,7 @@ interface Props {
  */
 export const ReportStatusCard = ({ report, isError, onReload }: Props) => {
   const navigate = useNavigate()
-  const { t } = useLanguageContext()
+  const { language, t } = useLanguageContext()
 
   let body
   if (isError && !report) {
@@ -44,7 +44,7 @@ export const ReportStatusCard = ({ report, isError, onReload }: Props) => {
     const status = STATUSES.includes(report.status as ReportStatus)
       ? (report.status as ReportStatus)
       : 'not_started'
-    const copy = reportStatusCopy(status)
+    const copy = reportStatusCopy(status, language)
     const at = status === 'draft' ? report.updated_at : report.submitted_at
     const sentence = copy.sentence({
       cycleKey: report.cycle_key,

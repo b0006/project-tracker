@@ -853,4 +853,21 @@ export const ru: Record<keyof typeof en, string> = {
     'Запушьте ветку с {key} в имени или добавьте {key} в заголовок PR — и тикет будет меняться сам.',
   'ticket.pullRequests': 'Пулл-реквесты',
   'ticket.branches': 'Ветки',
+
+  // --- Пятничных отчёт: статусы (сущность Report, карточка «Моя работа», страницы отчёта) -------
+  'report.tagNotStarted': 'Не начат',
+  'report.tagDraft': 'Черновик',
+  'report.tagSubmitted': 'Отправлен',
+  'report.noteEditedAfterSubmit': '· изменено после отправки',
+  'report.editedTooltip':
+    'Вы изменили отчёт после отправки. Лид видит отправленную версию, пока вы не отправите его снова.',
+  'report.sentenceNotStarted': 'Вы не начали отчёт за {cycleKey}.',
+  'report.sentenceDraftSaved': 'Черновик последний раз сохранён {timestamp}. Он ещё не отправлен.',
+  'report.sentenceDraftUnsubmitted': 'Черновик ещё не отправлен.',
+  'report.sentenceSubmitted': 'Отправлен {timestamp}.',
+  'report.sentenceSubmittedEdited':
+    'Отправлен {timestamp}, затем изменён. Отправьте снова, чтобы лид увидел изменения.',
+  'report.buttonStart': 'Начать мой отчёт',
+  'report.buttonOpen': 'Открыть мой отчёт',
+  'report.buttonView': 'Смотреть мой отчёт',
 }

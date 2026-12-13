@@ -877,6 +877,23 @@ export const en = {
     'Push a branch with {key} in its name, or put {key} in a PR title, and this ticket moves on its own.',
   'ticket.pullRequests': 'Pull requests',
   'ticket.branches': 'Branches',
+
+  // --- Friday report: the status copy (the Report entity, My work card, the report pages) --------
+  'report.tagNotStarted': 'Not started',
+  'report.tagDraft': 'Draft',
+  'report.tagSubmitted': 'Submitted',
+  'report.noteEditedAfterSubmit': '· edited after submit',
+  'report.editedTooltip':
+    'You changed the report after submitting it. Your lead sees the submitted version until you submit again.',
+  'report.sentenceNotStarted': "You haven't started your report for {cycleKey}.",
+  'report.sentenceDraftSaved': "Your draft was last saved {timestamp}. It isn't submitted yet.",
+  'report.sentenceDraftUnsubmitted': "Your draft isn't submitted yet.",
+  'report.sentenceSubmitted': 'Submitted {timestamp}.',
+  'report.sentenceSubmittedEdited':
+    'Submitted {timestamp}, then edited. Submit again so your lead sees the changes.',
+  'report.buttonStart': 'Start my report',
+  'report.buttonOpen': 'Open my report',
+  'report.buttonView': 'View my report',
 } as const
 
 export type TranslationKey = keyof typeof en
