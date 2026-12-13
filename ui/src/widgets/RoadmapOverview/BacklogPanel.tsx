@@ -1,9 +1,18 @@
 import { Collapse, Flex, Skeleton, Tag, theme, Typography } from 'antd'
 import { PhaseNum, PhaseTitle, sortByNum, type PhaseRow } from '@/entities/Phase'
 import { getRoutePhase } from '@/shared/const/router'
-import { plural } from '@/shared/lib/plural'
+import { counted, type CountForms } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 
 const { Text } = Typography
+
+/** `1 backlog item` / `13 backlog items`; Russian uses the numeral forms. */
+const BACKLOG_ITEM_FORMS: CountForms = {
+  one: 'backlog item',
+  ruOne: 'отложенная идея',
+  ruFew: 'отложенные идеи',
+  ruMany: 'отложенных идей',
+}
 
 interface Props {
   /** The overview's `backlog`: every 999.x phase. Absent while the roadmap loads: the header shows
@@ -57,30 +66,33 @@ const BacklogRow = ({ row, first }: { row: PhaseRow; first: boolean }) => {
  */
 export const BacklogPanel = ({ rows }: Props) => {
   const { token } = theme.useToken()
+  const { language, t } = useLanguageContext()
   const items = rows ? sortByNum(rows) : null
   const header = (
     <Flex gap={8} align="baseline" wrap>
       <Text strong style={{ fontSize: token.fontSizeLG }}>
-        Backlog
+        {t('nav.backlog')}
       </Text>
       {items ? (
-        <Text type="secondary" title={plural(items.length, 'backlog item')}>
+        <Text type="secondary" title={counted(items.length, language, BACKLOG_ITEM_FORMS)}>
           {items.length}
         </Text>
       ) : null}
       <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-        Ideas parked for later (999.x).
+        {t('roadmap.backlogHint')}
       </Text>
     </Flex>
   )
   const body = !items ? (
     <Skeleton active title={false} paragraph={{ rows: 2 }} />
   ) : items.length === 0 ? (
-    <Text type="secondary">
-      The backlog is empty. Number a phase 999.1 or higher to park an idea here.
-    </Text>
+    <Text type="secondary">{t('roadmap.backlogEmpty')}</Text>
   ) : (
-    <ul role="list" aria-label="Backlog" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+    <ul
+      role="list"
+      aria-label={t('nav.backlog')}
+      style={{ listStyle: 'none', margin: 0, padding: 0 }}
+    >
       {items.map((row, i) => (
         <BacklogRow key={row.id} row={row} first={i === 0} />
       ))}

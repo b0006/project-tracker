@@ -8,6 +8,7 @@ import { PhaseEditor } from '@/features/EditPhase'
 import { ImportRoadmapButton, ImportRoadmapModal } from '@/features/ImportRoadmap'
 import { APP_NAME } from '@/shared/const/app'
 import { useDocumentTitle } from '@/shared/lib/hooks'
+import { useLanguageContext } from '@/shared/lib/language'
 import { RoadmapOverview, RoadmapOverviewSkeleton } from '@/widgets/RoadmapOverview'
 import { RoadmapTimeline } from '@/widgets/RoadmapTimeline'
 
@@ -23,7 +24,8 @@ const { Title, Text } = Typography
  */
 export const RoadmapPage = () => {
   const isLead = useSelector(selectIsLead)
-  useDocumentTitle(`Roadmap · ${APP_NAME}`)
+  const { t } = useLanguageContext()
+  useDocumentTitle(`${t('nav.roadmap')} · ${APP_NAME}`)
   // Ticket progress changes over MCP all day: refetch on focus, reconnect and every visit (U32).
   const { data, isError, refetch } = useGetRoadmapQuery(undefined, {
     refetchOnFocus: true,
@@ -43,7 +45,7 @@ export const RoadmapPage = () => {
   const known = data ? [...data.open, ...data.recently_closed, ...data.backlog] : []
   const newPhase = (
     <Button icon={<PlusOutlined />} onClick={() => setCreating(true)}>
-      New phase
+      {t('roadmap.newPhase')}
     </Button>
   )
 
@@ -54,9 +56,9 @@ export const RoadmapPage = () => {
       <Alert
         type="error"
         showIcon
-        title="Couldn't load the roadmap."
-        description="Check your connection and try again."
-        action={<Button onClick={() => void refetch()}>Reload roadmap</Button>}
+        title={t('roadmap.loadFailed')}
+        description={t('roadmap.checkConnection')}
+        action={<Button onClick={() => void refetch()}>{t('roadmap.reload')}</Button>}
       />
     )
   } else if (!data) {
@@ -92,12 +94,9 @@ export const RoadmapPage = () => {
       <Flex gap={16} justify="space-between" align="flex-start" wrap>
         <div style={{ minWidth: 0, flex: '1 1 320px' }}>
           <Title level={3} style={{ margin: 0 }}>
-            Roadmap
+            {t('nav.roadmap')}
           </Title>
-          <Text type="secondary">
-            What the team builds next, phase by phase. Open a phase for its goal, success criteria
-            and tickets.
-          </Text>
+          <Text type="secondary">{t('roadmap.helper')}</Text>
         </div>
         {isLead && (
           <Flex gap={8} wrap>

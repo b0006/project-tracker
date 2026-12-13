@@ -30,6 +30,7 @@ import {
 } from '@/entities/Phase'
 import { DeletePhaseAction, PhaseEditor, PhaseStatusSelect } from '@/features/EditPhase'
 import { getRouteBoard, getRoutePhase, getRouteRoadmap } from '@/shared/const/router'
+import { useLanguageContext } from '@/shared/lib/language'
 import { Markdown } from '@/shared/ui/Markdown'
 
 const { Title, Text } = Typography
@@ -41,14 +42,19 @@ const boardForLabel = (label: string) => `${getRouteBoard()}?label=${encodeURICo
  * `Roadmap › Phase 5`, or `Roadmap › Backlog › 999.4` for a 999.x phase (UI-SPEC "Phase detail").
  * Built from the number alone, so the loading state shows it before the phase arrives.
  */
-export const PhaseBreadcrumb = ({ num }: { num: string }) => (
-  <Breadcrumb
-    items={[
-      { title: <Link to={getRouteRoadmap()}>Roadmap</Link> },
-      ...(isBacklogNum(num) ? [{ title: 'Backlog' }, { title: num }] : [{ title: `Phase ${num}` }]),
-    ]}
-  />
-)
+export const PhaseBreadcrumb = ({ num }: { num: string }) => {
+  const { t } = useLanguageContext()
+  return (
+    <Breadcrumb
+      items={[
+        { title: <Link to={getRouteRoadmap()}>{t('nav.roadmap')}</Link> },
+        ...(isBacklogNum(num)
+          ? [{ title: t('nav.backlog') }, { title: num }]
+          : [{ title: t('phase.crumbPhase', { num }) }]),
+      ]}
+    />
+  )
+}
 
 /** The detail loading state: the breadcrumb stays, a title and 6 rows below it (UI-SPEC "Loading"). */
 export const PhaseDetailSkeleton = ({ num }: { num: string }) => (
@@ -67,28 +73,31 @@ const useCardStyles = () => {
 const EmptyLine = ({ children }: { children: ReactNode }) => <Text type="secondary">{children}</Text>
 
 /** One Depends on / Blocks row: number chip, the title as a one-line link, the status tag. */
-const DepRow = ({ dep }: { dep: PhaseLinkRef }) => (
-  <li>
-    <Flex gap={8} align="center" style={{ minWidth: 0 }}>
-      <PhaseNum num={dep.num} decorative />
-      <Link
-        to={getRoutePhase(dep.num)}
-        title={dep.title}
-        aria-label={`Phase ${dep.num}: ${dep.title}`}
-        style={{
-          flex: 1,
-          minWidth: 0,
-          overflow: 'hidden',
-          textOverflow: 'ellipsis',
-          whiteSpace: 'nowrap',
-        }}
-      >
-        {dep.title}
-      </Link>
-      <PhaseStatusTag status={dep.status} />
-    </Flex>
-  </li>
-)
+const DepRow = ({ dep }: { dep: PhaseLinkRef }) => {
+  const { t } = useLanguageContext()
+  return (
+    <li>
+      <Flex gap={8} align="center" style={{ minWidth: 0 }}>
+        <PhaseNum num={dep.num} decorative />
+        <Link
+          to={getRoutePhase(dep.num)}
+          title={dep.title}
+          aria-label={t('phase.titleAria', { num: dep.num, title: dep.title })}
+          style={{
+            flex: 1,
+            minWidth: 0,
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {dep.title}
+        </Link>
+        <PhaseStatusTag status={dep.status} />
+      </Flex>
+    </li>
+  )
+}
 
 const DepGroup = ({
   label,
@@ -140,6 +149,7 @@ interface Props {
  */
 export const PhaseDetail = ({ phase, isLead, ticketsSlot }: Props) => {
   const { token } = theme.useToken()
+  const { language, t } = useLanguageContext()
   const screens = Grid.useBreakpoint()
   const cardStyles = useCardStyles()
   const backlog = isBacklogNum(phase.num)
@@ -148,6 +158,7 @@ export const PhaseDetail = ({ phase, isLead, ticketsSlot }: Props) => {
   const goal = phase.goal.trim()
   const notes = phase.notes_md?.trim() ?? ''
   const ticketCount = phase.tickets.length
+  const planLine = trackLine(phase, language)
   const [editing, setEditing] = useState(false)
 
   return (
@@ -184,15 +195,19 @@ export const PhaseDetail = ({ phase, isLead, ticketsSlot }: Props) => {
               <PhaseDates phase={phase} />
               {/* A closed phase already says Done in its status. */}
               {phase.track.state !== 'done' && <PhaseTrackTag state={phase.track.state} />}
-              {trackLine(phase) && (
+              {planLine && (
                 <Text type="secondary" style={{ ...small, overflowWrap: 'anywhere' }}>
-                  {trackLine(phase)}
+                  {planLine}
                 </Text>
               )}
             </>
           )}
           {phase.spec_labels.map((label) => (
-            <Link key={label} to={boardForLabel(label)} aria-label={`Board filtered by ${label}`}>
+            <Link
+              key={label}
+              to={boardForLabel(label)}
+              aria-label={t('phase.boardFilterAria', { label })}
+            >
               <Tag style={{ marginInlineEnd: 0 }}>{label}</Tag>
             </Link>
           ))}
@@ -204,7 +219,7 @@ export const PhaseDetail = ({ phase, isLead, ticketsSlot }: Props) => {
               data-testid="phase-lead-actions"
             >
               <Button icon={<EditOutlined aria-hidden />} onClick={() => setEditing(true)}>
-                Edit phase
+                {t('phase.edit')}
               </Button>
               <DeletePhaseAction phase={phase} />
             </Flex>
@@ -218,16 +233,14 @@ export const PhaseDetail = ({ phase, isLead, ticketsSlot }: Props) => {
       <Row gutter={[24, 16]}>
         <Col xs={24} lg={16} style={{ minWidth: 0 }}>
           <Flex vertical gap={16}>
-            <Card title="Goal" styles={cardStyles}>
+            <Card title={t('phase.goal')} styles={cardStyles}>
               {goal ? (
                 <Markdown>{phase.goal}</Markdown>
               ) : (
-                <EmptyLine>
-                  No goal written yet.{isLead ? ' Add one in Edit phase.' : ''}
-                </EmptyLine>
+                <EmptyLine>{isLead ? t('phase.goalEmptyLead') : t('phase.goalEmpty')}</EmptyLine>
               )}
             </Card>
-            <Card title="Success criteria" styles={cardStyles}>
+            <Card title={t('phase.successCriteria')} styles={cardStyles}>
               {phase.success_criteria.length > 0 ? (
                 <ol
                   style={{
@@ -246,7 +259,7 @@ export const PhaseDetail = ({ phase, isLead, ticketsSlot }: Props) => {
                 </ol>
               ) : (
                 <EmptyLine>
-                  No success criteria yet.{isLead ? ' Add them in Edit phase.' : ''}
+                  {isLead ? t('phase.criteriaEmptyLead') : t('phase.criteriaEmpty')}
                 </EmptyLine>
               )}
             </Card>
@@ -254,19 +267,26 @@ export const PhaseDetail = ({ phase, isLead, ticketsSlot }: Props) => {
         </Col>
         <Col xs={24} lg={8} style={{ minWidth: 0 }}>
           <Flex vertical gap={16}>
-            <Card title="Dependencies" styles={cardStyles}>
+            <Card title={t('ticketDeps.title')} styles={cardStyles}>
               <Flex vertical gap={16}>
                 <PhaseReadiness phase={phase} />
                 <DepGroup
-                  label="Depends on"
+                  label={t('phase.dependsOn')}
                   deps={phase.depends_on}
-                  empty="Nothing. This phase can start any time."
+                  empty={t('phase.dependsEmpty')}
                 />
-                <DepGroup label="Blocks" deps={phase.blocks} empty="No phase waits for this one." />
+                <DepGroup
+                  label={t('ticketDeps.blocks')}
+                  deps={phase.blocks}
+                  empty={t('phase.blocksEmpty')}
+                />
               </Flex>
             </Card>
             {notes && (
-              <Card title={backlog ? 'Why deferred' : 'Notes'} styles={cardStyles}>
+              <Card
+                title={backlog ? t('phase.whyDeferred') : t('phase.notes')}
+                styles={cardStyles}
+              >
                 <Markdown>{notes}</Markdown>
               </Card>
             )}
@@ -277,7 +297,7 @@ export const PhaseDetail = ({ phase, isLead, ticketsSlot }: Props) => {
       <Card
         title={
           <span>
-            Tickets{' '}
+            {t('phase.ticketsCard')}{' '}
             <Text type="secondary" style={{ fontWeight: 400 }}>
               {ticketCount}
             </Text>
@@ -287,7 +307,7 @@ export const PhaseDetail = ({ phase, isLead, ticketsSlot }: Props) => {
         style={{ minWidth: 0 }}
       >
         {ticketCount === 0 ? (
-          <EmptyLine>No tickets in this phase yet. Set the Phase field on a ticket to add it here.</EmptyLine>
+          <EmptyLine>{t('phase.noTicketsInPhase')}</EmptyLine>
         ) : (
           ticketsSlot
         )}

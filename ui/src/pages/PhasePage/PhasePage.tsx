@@ -8,7 +8,10 @@ import { selectIsLead } from '@/entities/User'
 import { getErrorCode } from '@/shared/api'
 import { APP_NAME } from '@/shared/const/app'
 import { getRouteRoadmap } from '@/shared/const/router'
+import type { Language } from '@/shared/const/languages'
+import { translate } from '@/shared/lib/i18n'
 import { useDocumentTitle } from '@/shared/lib/hooks'
+import { useLanguageContext } from '@/shared/lib/language'
 import { CycleTicketTable } from '@/widgets/CycleTicketTable'
 import { PhaseDependencyGraph } from '@/widgets/PhaseDependencyGraph'
 import { PhaseBreadcrumb, PhaseDetail, PhaseDetailSkeleton } from '@/widgets/PhaseDetail'
@@ -17,15 +20,16 @@ import { PhaseBreadcrumb, PhaseDetail, PhaseDetailSkeleton } from '@/widgets/Pha
 // the copy is the raw route param, as React text.
 const PhaseNotFound = ({ num }: { num: string }) => {
   const navigate = useNavigate()
+  const { t } = useLanguageContext()
   return (
     <Result
       status="404"
-      title={`No phase ${num}`}
-      subTitle={`There's no phase ${num} on the roadmap. It may have been renumbered or deleted.`}
+      title={t('phase.notFound', { num })}
+      subTitle={t('phase.notFoundBody', { num })}
       style={{ paddingTop: 48 }}
       extra={
         <Button type="primary" onClick={() => navigate(getRouteRoadmap())}>
-          Go to Roadmap
+          {t('phase.goToRoadmap')}
         </Button>
       }
     />
@@ -42,11 +46,6 @@ const isMissingPhase = (error: unknown) => {
 
 type TicketsView = 'table' | 'graph'
 
-const VIEW_OPTIONS = [
-  { value: 'table' as const, label: 'Table', icon: <TableOutlined aria-hidden /> },
-  { value: 'graph' as const, label: 'Graph', icon: <ApartmentOutlined aria-hidden /> },
-]
-
 /**
  * The Tickets card body (UI-SPEC Contract 5, P16): a Table | Graph switch over the table or the
  * dependency graph. The page composes both widgets (a widget never imports a widget). The choice
@@ -56,7 +55,12 @@ const VIEW_OPTIONS = [
  */
 const TicketsSlot = ({ phase }: { phase: PhaseData }) => {
   const [searchParams, setSearchParams] = useSearchParams()
+  const { t } = useLanguageContext()
   const view: TicketsView = searchParams.get('view') === 'graph' ? 'graph' : 'table'
+  const options = [
+    { value: 'table' as const, label: t('phase.viewTable'), icon: <TableOutlined aria-hidden /> },
+    { value: 'graph' as const, label: t('phase.viewGraph'), icon: <ApartmentOutlined aria-hidden /> },
+  ]
   // No tickets: PhaseDetail shows its empty line instead of the slot, so no switch either.
   if (phase.tickets.length === 0) return <CycleTicketTable tickets={phase.tickets} />
   const setView = (next: TicketsView) =>
@@ -72,8 +76,8 @@ const TicketsSlot = ({ phase }: { phase: PhaseData }) => {
   return (
     <Flex vertical gap={16}>
       <Segmented<TicketsView>
-        aria-label="Show tickets as"
-        options={VIEW_OPTIONS}
+        aria-label={t('phase.ticketsViewAria')}
+        options={options}
         value={view}
         onChange={setView}
         style={{ alignSelf: 'flex-start' }}
@@ -87,8 +91,13 @@ const TicketsSlot = ({ phase }: { phase: PhaseData }) => {
   )
 }
 
-const titleOf = (num: string) =>
-  isBacklogNum(num) ? `${num} · Roadmap · ${APP_NAME}` : `Phase ${num} · Roadmap · ${APP_NAME}`
+const titleOf = (num: string, language: Language) =>
+  isBacklogNum(num)
+    ? `${num} · ${translate(language, 'nav.roadmap')} · ${APP_NAME}`
+    : `${translate(language, 'phase.crumbPhase', { num })} · ${translate(
+        language,
+        'nav.roadmap',
+      )} · ${APP_NAME}`
 
 /**
  * `/roadmap/:num` (D-11, UI-SPEC Contract 3): one phase for every signed-in user, with its goal,
@@ -107,6 +116,7 @@ export const PhasePage = () => {
 
 const PhaseView = ({ num }: { num: string }) => {
   const isLead = useSelector(selectIsLead)
+  const { language, t } = useLanguageContext()
   // Ticket progress changes over MCP all day: refetch on focus, reconnect and every visit (U32).
   // `currentData` belongs to this number only, so following a dependency link never shows the
   // previous phase under the new breadcrumb.
@@ -133,7 +143,7 @@ const PhaseView = ({ num }: { num: string }) => {
   // as its last error while the mount refetch runs.
   const missing =
     answered404 || (goneNum === num && !fetchedOk) || (isFetching && isMissingPhase(error))
-  useDocumentTitle(currentData && !missing ? titleOf(currentData.num) : undefined)
+  useDocumentTitle(currentData && !missing ? titleOf(currentData.num, language) : undefined)
 
   if (missing) return <PhaseNotFound num={num} />
   if (isError && !currentData) {
@@ -143,9 +153,9 @@ const PhaseView = ({ num }: { num: string }) => {
         <Alert
           type="error"
           showIcon
-          title="Couldn't load this phase."
-          description="Check your connection and try again."
-          action={<Button onClick={() => void refetch()}>Reload phase</Button>}
+          title={t('phase.loadFailed')}
+          description={t('roadmap.checkConnection')}
+          action={<Button onClick={() => void refetch()}>{t('phase.reload')}</Button>}
         />
       </Flex>
     )
@@ -166,9 +176,9 @@ const PhaseView = ({ num }: { num: string }) => {
       <Alert
         type="warning"
         showIcon
-        title="Couldn't refresh this phase."
-        description="What you see may be out of date. Check your connection and try again."
-        action={<Button onClick={() => void refetch()}>Reload phase</Button>}
+        title={t('phase.refreshFailed')}
+        description={t('phase.refreshBody')}
+        action={<Button onClick={() => void refetch()}>{t('phase.reload')}</Button>}
       />
       {detail}
     </Flex>

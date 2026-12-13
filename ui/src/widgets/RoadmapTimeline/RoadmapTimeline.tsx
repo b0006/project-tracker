@@ -14,6 +14,9 @@ import {
   type RoadmapTrack,
 } from '@/entities/Phase'
 import { getRoutePhase } from '@/shared/const/router'
+import type { Language } from '@/shared/const/languages'
+import { translate } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 import { attentionLine, overallLine } from './timelineLines'
 import {
   barSpan,
@@ -51,17 +54,30 @@ const useFill = () => {
 }
 
 /** `5 of 10 tickets done`, or `no tickets yet`. */
-const countText = (p: PhaseRow) =>
-  p.progress.total === 0 ? 'No tickets yet' : `${p.progress.done} / ${p.progress.total} done`
+const countText = (p: PhaseRow, language: Language) =>
+  p.progress.total === 0
+    ? translate(language, 'phase.noTicketsYet')
+    : translate(language, 'phase.progressDone', { done: p.progress.done, total: p.progress.total })
 
 /** What a screen reader hears for one bar. */
-const barLabel = (p: PhaseRow) => {
-  const dates = p.start_date && p.due_date ? formatPhaseDates(p.start_date, p.due_date) : 'no dates'
+const barLabel = (p: PhaseRow, language: Language) => {
+  const dates =
+    p.start_date && p.due_date
+      ? formatPhaseDates(p.start_date, p.due_date)
+      : translate(language, 'roadmap.barNoDates')
   const count =
     p.progress.total === 0
-      ? 'no tickets yet'
-      : `${p.progress.done} of ${p.progress.total} tickets done`
-  return `Phase ${p.num}: ${dates}, ${count}, ${trackWord(p.track.state)}`
+      ? translate(language, 'roadmap.barNoTickets')
+      : translate(language, 'roadmap.barTicketsDone', {
+          done: p.progress.done,
+          total: p.progress.total,
+        })
+  return translate(language, 'phase.barAria', {
+    num: p.num,
+    dates,
+    count,
+    state: trackWord(p.track.state, language),
+  })
 }
 
 /** Week lines behind the bars: one hairline at the start of each week. */
@@ -78,10 +94,12 @@ const WeekHeader = ({
   weeks,
   today,
   dense,
+  language,
 }: {
   weeks: TimelineWeek[]
   today: number | null
   dense: boolean
+  language: Language
 }) => {
   const { token } = theme.useToken()
   const step = dense && weeks.length > 8 ? 2 : 1
@@ -121,7 +139,7 @@ const WeekHeader = ({
             color: token.colorPrimary,
           }}
         >
-          Today
+          {translate(language, 'roadmap.today')}
         </span>
       )}
     </div>
@@ -134,12 +152,14 @@ const BarCell = ({
   scale,
   today,
   stretch = false,
+  language,
 }: {
   phase: PhaseRow
   scale: TimelineScale
   today: number | null
   /** Fill the grid row's height (from md) instead of a fixed one. */
   stretch?: boolean
+  language: Language
 }) => {
   const { token } = theme.useToken()
   const fill = useFill()
@@ -149,6 +169,7 @@ const BarCell = ({
   const closed = phase.track.state === 'done'
   const { done, total } = phase.progress
   const share = closed ? 100 : total > 0 ? Math.min(100, (done / total) * 100) : 0
+  const label = barLabel(phase, language)
   return (
     <div
       data-testid={`timeline-bar-${phase.num}`}
@@ -162,8 +183,8 @@ const BarCell = ({
       {span && (
         <div
           role="img"
-          aria-label={barLabel(phase)}
-          title={barLabel(phase)}
+          aria-label={label}
+          title={label}
           data-track={phase.track.state}
           style={{
             position: 'absolute',
@@ -218,7 +239,7 @@ const BarCell = ({
 }
 
 /** The phase's name: the number chip and the theme as a link to the phase. */
-const PhaseName = ({ phase }: { phase: PhaseRow }) => {
+const PhaseName = ({ phase, language }: { phase: PhaseRow; language: Language }) => {
   const { token } = theme.useToken()
   return (
     <Flex gap={8} align="baseline" style={{ minWidth: 0 }}>
@@ -226,7 +247,7 @@ const PhaseName = ({ phase }: { phase: PhaseRow }) => {
       <Link
         to={getRoutePhase(phase.num)}
         className="phase-title-link"
-        aria-label={`Phase ${phase.num}: ${phase.title}`}
+        aria-label={translate(language, 'phase.titleAria', { num: phase.num, title: phase.title })}
         title={phase.title}
         style={{
           minWidth: 0,
@@ -242,13 +263,21 @@ const PhaseName = ({ phase }: { phase: PhaseRow }) => {
 }
 
 /** Under the name: the dates, the optional star and what the plan expects. */
-const PhaseMeta = ({ phase, withCount }: { phase: PhaseRow; withCount: boolean }) => {
+const PhaseMeta = ({
+  phase,
+  withCount,
+  language,
+}: {
+  phase: PhaseRow
+  withCount: boolean
+  language: Language
+}) => {
   const { token } = theme.useToken()
   const small = { fontSize: token.fontSizeSM }
-  const line = trackLine(phase)
+  const line = trackLine(phase, language)
   const dates =
     phase.start_date && phase.due_date ? formatPhaseDates(phase.start_date, phase.due_date) : null
-  const text = [dates, withCount ? countText(phase) : null, line]
+  const text = [dates, withCount ? countText(phase, language) : null, line]
     .filter((part): part is string => !!part)
     .join(' · ')
   return (
@@ -272,6 +301,7 @@ const PhaseMeta = ({ phase, withCount }: { phase: PhaseRow; withCount: boolean }
  */
 export const RoadmapTimeline = ({ phases, track, isLead }: Props) => {
   const { token } = theme.useToken()
+  const { language, t } = useLanguageContext()
   const wide = !!Grid.useBreakpoint().md
   const rows = sortByNum(phases)
   const scale = buildScale(rows, track.today)
@@ -279,7 +309,7 @@ export const RoadmapTimeline = ({ phases, track, isLead }: Props) => {
   const cardStyles = wide ? undefined : { body: { padding: 16 } }
   const title = (
     <Flex gap={8} align="center" wrap>
-      <span>Timeline</span>
+      <span>{t('roadmap.timeline')}</span>
       {scale && <PhaseTrackTag state={track.state} />}
     </Flex>
   )
@@ -288,24 +318,22 @@ export const RoadmapTimeline = ({ phases, track, isLead }: Props) => {
     return (
       <Card title={title} styles={cardStyles}>
         <Text type="secondary">
-          No phase has dates yet.
-          {isLead
-            ? ' Open a phase, choose Edit phase and set its start and due dates to see it here.'
-            : ' Your lead sets them; the timeline appears here then.'}
+          {t('roadmap.noDatesYet')}
+          {isLead ? t('roadmap.noDatesLead') : t('roadmap.noDatesMember')}
         </Text>
       </Card>
     )
   }
 
   const today = todayOffset(scale, track.today)
-  const attention = attentionLine(track)
+  const attention = attentionLine(track, language)
   const rowBorder = `1px solid ${token.colorBorderSecondary}`
 
   return (
     <Card title={title} styles={cardStyles}>
       <Flex vertical gap={12} style={{ minWidth: 0 }}>
         <Flex vertical gap={2}>
-          <Text data-testid="timeline-overall">{overallLine(track)}</Text>
+          <Text data-testid="timeline-overall">{overallLine(track, language)}</Text>
           {attention && (
             <Text type="secondary" style={small} data-testid="timeline-attention">
               {attention}
@@ -316,15 +344,15 @@ export const RoadmapTimeline = ({ phases, track, isLead }: Props) => {
           {wide ? (
             <div style={{ display: 'grid', gridTemplateColumns: COLUMNS, columnGap: 16 }}>
               <span />
-              <WeekHeader weeks={scale.weeks} today={today} dense={false} />
+              <WeekHeader weeks={scale.weeks} today={today} dense={false} language={language} />
               <span />
             </div>
           ) : (
-            <WeekHeader weeks={scale.weeks} today={today} dense />
+            <WeekHeader weeks={scale.weeks} today={today} dense language={language} />
           )}
           <ul
             role="list"
-            aria-label="Roadmap timeline"
+            aria-label={t('roadmap.timelineAria')}
             style={{ listStyle: 'none', margin: 0, padding: 0 }}
           >
             {rows.map((phase) => {
@@ -341,25 +369,25 @@ export const RoadmapTimeline = ({ phases, track, isLead }: Props) => {
                   }}
                 >
                   <Flex vertical gap={2} style={{ minWidth: 0, padding: '8px 0' }}>
-                    <PhaseName phase={phase} />
-                    <PhaseMeta phase={phase} withCount={false} />
+                    <PhaseName phase={phase} language={language} />
+                    <PhaseMeta phase={phase} withCount={false} language={language} />
                   </Flex>
                   {/* Stretched to the row, so the today line runs unbroken down the chart. */}
-                  <BarCell phase={phase} scale={scale} today={today} stretch />
+                  <BarCell phase={phase} scale={scale} today={today} stretch language={language} />
                   <Flex vertical gap={2} align="flex-start" style={{ padding: '8px 0' }}>
                     <PhaseTrackTag state={phase.track.state} />
                     <Text type="secondary" style={small}>
-                      {countText(phase)}
+                      {countText(phase, language)}
                     </Text>
                   </Flex>
                 </li>
               ) : (
                 <li key={phase.id} style={{ borderTop: rowBorder, padding: '10px 0' }}>
                   <Flex vertical gap={6} style={{ minWidth: 0 }}>
-                    <PhaseName phase={phase} />
-                    <PhaseMeta phase={phase} withCount />
+                    <PhaseName phase={phase} language={language} />
+                    <PhaseMeta phase={phase} withCount language={language} />
                     {/* A phase without dates has no bar: the row is just its name and state. */}
-                    {dated && <BarCell phase={phase} scale={scale} today={today} />}
+                    {dated && <BarCell phase={phase} scale={scale} today={today} language={language} />}
                   </Flex>
                 </li>
               )

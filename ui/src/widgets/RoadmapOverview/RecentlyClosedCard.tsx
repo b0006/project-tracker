@@ -4,12 +4,21 @@ import { Link } from 'react-router-dom'
 import { PhaseNum, useListPhasesQuery, type PhaseRow } from '@/entities/Phase'
 import { getRoutePhase } from '@/shared/const/router'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
-import { plural } from '@/shared/lib/plural'
+import { counted, type CountForms } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 
 const { Text } = Typography
 
 /** The overview lists the last 8 Done phases (D-10); more than that gets Show all. */
 const RECENT = 8
+
+/** `1 done phase` / `12 done phases`; Russian uses the numeral forms. */
+const DONE_PHASE_FORMS: CountForms = {
+  one: 'done phase',
+  ruOne: 'закрытая фаза',
+  ruFew: 'закрытые фазы',
+  ruMany: 'закрытых фаз',
+}
 
 interface Props {
   /** The overview's `recently_closed`: the last 8 Done phases, newest closed first. */
@@ -26,6 +35,7 @@ const newestFirst = (rows: readonly PhaseRow[]) =>
 
 const ClosedRow = ({ row, first, wide }: { row: PhaseRow; first: boolean; wide: boolean }) => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   return (
     <li
       style={{
@@ -39,7 +49,7 @@ const ClosedRow = ({ row, first, wide }: { row: PhaseRow; first: boolean; wide: 
         <Link
           to={getRoutePhase(row.num)}
           className="phase-title-link"
-          aria-label={`Phase ${row.num}: ${row.title}`}
+          aria-label={t('phase.titleAria', { num: row.num, title: row.title })}
           title={row.title}
           style={{
             flex: 1,
@@ -62,7 +72,7 @@ const ClosedRow = ({ row, first, wide }: { row: PhaseRow; first: boolean; wide: 
               paddingInlineStart: wide ? undefined : 64,
             }}
           >
-            Closed {formatTimestamp(row.closed_at)}
+            {t('roadmap.closedAt', { timestamp: formatTimestamp(row.closed_at) })}
           </Text>
         ) : null}
       </Flex>
@@ -79,6 +89,7 @@ const ClosedRow = ({ row, first, wide }: { row: PhaseRow; first: boolean; wide: 
 export const RecentlyClosedCard = ({ rows, doneCount }: Props) => {
   const screens = Grid.useBreakpoint()
   const wide = !!screens.md
+  const { language, t } = useLanguageContext()
   const [expanded, setExpanded] = useState(false)
   const all = useListPhasesQuery({ view: 'done' }, { skip: !expanded })
   const more = doneCount > RECENT
@@ -88,11 +99,15 @@ export const RecentlyClosedCard = ({ rows, doneCount }: Props) => {
   const failed = expanded && all.isError && !all.isFetching
 
   return (
-    <Card title="Recently closed" styles={wide ? undefined : { body: { padding: 16 } }}>
+    <Card title={t('roadmap.recentlyClosed')} styles={wide ? undefined : { body: { padding: 16 } }}>
       {shown.length === 0 ? (
-        <Text type="secondary">No phases closed yet.</Text>
+        <Text type="secondary">{t('roadmap.noneClosed')}</Text>
       ) : (
-        <ul role="list" aria-label="Recently closed" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+        <ul
+          role="list"
+          aria-label={t('roadmap.recentlyClosed')}
+          style={{ listStyle: 'none', margin: 0, padding: 0 }}
+        >
           {shown.map((row, i) => (
             <ClosedRow key={row.id} row={row} first={i === 0} wide={wide} />
           ))}
@@ -102,8 +117,8 @@ export const RecentlyClosedCard = ({ rows, doneCount }: Props) => {
         <Alert
           type="error"
           showIcon
-          title="Couldn't load the done phases."
-          action={<Button onClick={() => void all.refetch()}>Reload done phases</Button>}
+          title={t('roadmap.loadDoneFailed')}
+          action={<Button onClick={() => void all.refetch()}>{t('roadmap.reloadDone')}</Button>}
           style={{ marginTop: 8 }}
         />
       ) : null}
@@ -116,7 +131,7 @@ export const RecentlyClosedCard = ({ rows, doneCount }: Props) => {
             onClick={() => setExpanded(false)}
             style={{ paddingInline: 0, marginTop: 8 }}
           >
-            Show fewer
+            {t('roadmap.showFewer')}
           </Button>
         ) : (
           <Button
@@ -124,10 +139,12 @@ export const RecentlyClosedCard = ({ rows, doneCount }: Props) => {
             type="link"
             loading={expanded && all.isFetching}
             onClick={() => setExpanded(true)}
-            aria-label={`Show all ${plural(doneCount, 'done phase')}`}
+            aria-label={t('roadmap.showAllAria', {
+              count: counted(doneCount, language, DONE_PHASE_FORMS),
+            })}
             style={{ paddingInline: 0, marginTop: 8 }}
           >
-            Show all done phases
+            {t('roadmap.showAll')}
           </Button>
         )
       ) : null}

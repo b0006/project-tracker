@@ -14,6 +14,7 @@ import {
   type PhaseRow,
 } from '@/entities/Phase'
 import { getRoutePhase } from '@/shared/const/router'
+import { useLanguageContext } from '@/shared/lib/language'
 
 const { Text } = Typography
 
@@ -32,6 +33,7 @@ const INDENT = 64
  */
 export const OpenPhaseRow = ({ phase, first }: { phase: PhaseRow; first: boolean }) => {
   const { token } = theme.useToken()
+  const { language } = useLanguageContext()
   const wide = !!Grid.useBreakpoint().md
   const small = { fontSize: token.fontSizeSM }
   const title = <PhaseTitle phase={phase} to={getRoutePhase(phase.num)} />
@@ -42,7 +44,7 @@ export const OpenPhaseRow = ({ phase, first }: { phase: PhaseRow; first: boolean
     </>
   )
   const indent = wide ? { paddingInlineStart: INDENT } : undefined
-  const planLine = trackLine(phase)
+  const planLine = trackLine(phase, language)
   return (
     <li
       style={{

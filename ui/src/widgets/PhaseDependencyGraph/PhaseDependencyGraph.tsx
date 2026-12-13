@@ -15,15 +15,15 @@ import {
   type TicketStatus,
 } from '@/entities/Ticket'
 import { getRouteTicket } from '@/shared/const/router'
+import { counted, type CountForms } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 import { STATUS_COLOR } from '@/shared/lib/tickets/display'
-import { plural } from '@/shared/lib/plural'
 import './PhaseDependencyGraph.css'
 
 const { Text, Title } = Typography
 
-const INTRO =
-  'Each ticket sits one level after the last ticket it needs in this phase. Level 0 needs nothing in this phase.'
-const NO_LINKS = 'No ticket in this phase needs another one yet.'
+/** `1 ticket` / `3 tickets` on the level headings. */
+const TICKET_FORMS: CountForms = { one: 'ticket', ruOne: 'тикет', ruFew: 'тикета', ruMany: 'тикетов' }
 
 // How long a card stays outlined after a Needs chip jumped to it (UI-SPEC Color "Graph target").
 const HIGHLIGHT_MS = 2000
@@ -79,6 +79,7 @@ interface CardProps {
 
 const GraphCard = ({ ticket, inPhase, highlighted, onJump }: CardProps) => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   // A key the server put in `needs` but that is not on the graph is drawn as outside: a link
   // always works, a jump to a missing card would not.
   const needs = (ticket.needs ?? []).filter((key) => inPhase.has(key))
@@ -113,15 +114,15 @@ const GraphCard = ({ ticket, inPhase, highlighted, onJump }: CardProps) => {
         {needs.length + outside.length > 0 && (
           <Flex wrap gap={8} align="center" style={{ fontSize: token.fontSizeSM }}>
             <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-              Needs
+              {t('ticketDeps.needs')}
             </Text>
             {needs.map((key) => (
-              <Tooltip key={key} title="Show in the graph">
+              <Tooltip key={key} title={t('phase.showInGraph')}>
                 <Button
                   type="link"
                   size="small"
                   className="phase-graph-chip"
-                  aria-label={`Go to ${key} in the graph`}
+                  aria-label={t('phase.jumpAria', { key })}
                   onClick={() => onJump(key)}
                   style={{
                     color: token.colorText,
@@ -136,8 +137,12 @@ const GraphCard = ({ ticket, inPhase, highlighted, onJump }: CardProps) => {
               </Tooltip>
             ))}
             {outside.map((key) => (
-              <Tooltip key={key} title="Outside this phase">
-                <Link to={getRouteTicket(key)} aria-label={`${key}, outside this phase`} style={NOWRAP}>
+              <Tooltip key={key} title={t('phase.outsideTitle')}>
+                <Link
+                  to={getRouteTicket(key)}
+                  aria-label={t('phase.outsideLinkAria', { key })}
+                  style={NOWRAP}
+                >
                   {key} <ExportOutlined aria-hidden />
                 </Link>
               </Tooltip>
@@ -159,15 +164,16 @@ interface LevelProps {
 
 const LevelList = ({ n, tickets, inPhase, highlighted, onJump }: LevelProps) => {
   const { token } = theme.useToken()
+  const { language, t } = useLanguageContext()
   return (
     <Flex vertical gap={8}>
       <Flex gap={8} align="baseline" wrap>
-        <Text strong>Level {n}</Text>
+        <Text strong>{t('phase.levelWord', { n })}</Text>
         <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-          {plural(tickets.length, 'ticket')}
+          {counted(tickets.length, language, TICKET_FORMS)}
         </Text>
       </Flex>
-      <ul role="list" aria-label={`Level ${n}`} style={LIST}>
+      <ul role="list" aria-label={t('phase.levelWord', { n })} style={LIST}>
         {tickets.map((t) => (
           <GraphCard
             key={t.key}
@@ -210,6 +216,7 @@ const OutsideRow = ({ row, children }: { row: PhaseGraphOutside; children: React
  */
 const OutsideSection = ({ outside }: { outside: PhaseGraphOutside[] }) => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   const byKey = (a: PhaseGraphOutside, b: PhaseGraphOutside) => keyNumber(a.key) - keyNumber(b.key)
   const neededBy = outside.filter((o) => (o.needed_by ?? []).length > 0).sort(byKey)
   const waiting = outside.filter((o) => (o.needs ?? []).length > 0).sort(byKey)
@@ -218,21 +225,23 @@ const OutsideSection = ({ outside }: { outside: PhaseGraphOutside[] }) => {
       {text}
     </Text>
   )
+  const neededLabel = t('phase.outsideNeededBy')
+  const waitingLabel = t('phase.outsideWaiting')
   return (
     <Flex vertical gap={16}>
       <Title level={4} style={{ fontSize: token.fontSizeLG, margin: 0 }}>
-        Outside this phase
+        {t('phase.outsideTitle')}
       </Title>
       {neededBy.length > 0 && (
         <Flex vertical gap={8}>
-          {label('Needed by tickets here')}
-          <ul aria-label="Needed by tickets here" style={LIST}>
+          {label(neededLabel)}
+          <ul aria-label={neededLabel} style={LIST}>
             {neededBy.map((row) => (
               <OutsideRow key={row.key} row={row}>
                 <NeedStateIcon status={row.status} />
                 <TicketKey id={row.id} ticketKey={row.key} />
                 {row.status === 'WONTFIX' ? <WontFixTag /> : <StatusTag status={row.status} />}
-                <Relation text={`for ${(row.needed_by ?? []).join(', ')}`} />
+                <Relation text={t('phase.relFor', { list: (row.needed_by ?? []).join(', ') })} />
               </OutsideRow>
             ))}
           </ul>
@@ -240,13 +249,13 @@ const OutsideSection = ({ outside }: { outside: PhaseGraphOutside[] }) => {
       )}
       {waiting.length > 0 && (
         <Flex vertical gap={8}>
-          {label('Waiting on tickets here')}
-          <ul aria-label="Waiting on tickets here" style={LIST}>
+          {label(waitingLabel)}
+          <ul aria-label={waitingLabel} style={LIST}>
             {waiting.map((row) => (
               <OutsideRow key={row.key} row={row}>
                 <TicketKey id={row.id} ticketKey={row.key} />
                 <StatusTag status={row.status} />
-                <Relation text={`needs ${(row.needs ?? []).join(', ')}`} />
+                <Relation text={t('phase.relNeeds', { list: (row.needs ?? []).join(', ') })} />
               </OutsideRow>
             ))}
           </ul>
@@ -304,6 +313,7 @@ export const PhaseDependencyGraph = ({ num }: Props) => {
   )
   const { token } = theme.useToken()
   const wide = !!Grid.useBreakpoint().md
+  const { t } = useLanguageContext()
   const { highlighted, jump } = useJump()
   // A failure with nothing to show: the Alert, inside the graph only, so the page and the Table
   // view are untouched (UI-SPEC "Graph load failed"). A refetch in flight after Reload graph
@@ -313,9 +323,9 @@ export const PhaseDependencyGraph = ({ num }: Props) => {
       <Alert
         type="error"
         showIcon
-        title="Couldn't load the graph."
-        description="Check your connection and try again."
-        action={<Button onClick={() => void refetch()}>Reload graph</Button>}
+        title={t('phase.graphLoadFailed')}
+        description={t('roadmap.checkConnection')}
+        action={<Button onClick={() => void refetch()}>{t('phase.reloadGraph')}</Button>}
       />
     )
   }
@@ -348,16 +358,16 @@ export const PhaseDependencyGraph = ({ num }: Props) => {
     <Flex vertical gap={24}>
       <Flex vertical gap={16}>
         {noLinks ? (
-          <Text type="secondary">{NO_LINKS}</Text>
+          <Text type="secondary">{t('phase.graphNoLinks')}</Text>
         ) : (
           <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-            {INTRO}
+            {t('phase.graphIntro')}
           </Text>
         )}
         {wide ? (
           <div
             role="region"
-            aria-label={`Dependency graph of phase ${num}`}
+            aria-label={t('phase.graphAria', { num })}
             tabIndex={0}
             style={{ overflowX: 'auto', paddingBottom: 4 }}
           >
