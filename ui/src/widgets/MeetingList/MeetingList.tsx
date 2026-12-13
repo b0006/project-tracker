@@ -11,6 +11,7 @@ import {
   shiftDayKey,
   type MeetingOccurrence,
 } from '@/entities/Meeting'
+import { useLanguageContext } from '@/shared/lib/language'
 import { wallParts } from '@/shared/lib/timeZone'
 import { MeetingRow } from './MeetingRow'
 
@@ -127,14 +128,17 @@ const RowBox = ({
   )
 }
 
-const DayHeading = ({ children, today }: { children: ReactNode; today?: boolean }) => (
-  <Flex align="center" gap={8} wrap>
-    <Title level={5} style={{ margin: 0 }}>
-      {children}
-    </Title>
-    {today && <Tag style={{ marginInlineEnd: 0 }}>Today</Tag>}
-  </Flex>
-)
+const DayHeading = ({ children, today }: { children: ReactNode; today?: boolean }) => {
+  const { t } = useLanguageContext()
+  return (
+    <Flex align="center" gap={8} wrap>
+      <Title level={5} style={{ margin: 0 }}>
+        {children}
+      </Title>
+      {today && <Tag style={{ marginInlineEnd: 0 }}>{t('meetings.today')}</Tag>}
+    </Flex>
+  )
+}
 
 /**
  * The Week tab's list (D-17, U19; Contract 4): Mon–Sun of the week starting `monday`, one block
@@ -144,11 +148,14 @@ const DayHeading = ({ children, today }: { children: ReactNode; today?: boolean 
  */
 export const WeekList = ({ monday, ...props }: ListProps & { monday: string }) => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   const today = dayKeyOf(props.now, props.viewerZone)
   const inWeek = Array.from({ length: 7 }, (_, i) => shiftDayKey(monday, i))
   const days = groupByDay(props.occurrences, props.viewerZone, props.isLead, props.now, inWeek.includes(today))
   if (!inWeek.some((key) => days.has(key))) {
-    return <EmptyState heading="No meetings this week." body={props.emptyBody} action={props.emptyAction} />
+    return (
+      <EmptyState heading={t('meetings.noMeetingsWeek')} body={props.emptyBody} action={props.emptyAction} />
+    )
   }
   const year = wallParts(props.now, props.viewerZone).year
   return (
@@ -164,7 +171,7 @@ export const WeekList = ({ monday, ...props }: ListProps & { monday: string }) =
                 <RowBox label={label} day={key} rows={rows} props={props} />
               ) : (
                 <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-                  No meetings
+                  {t('meetings.noMeetings')}
                 </Text>
               )}
             </Flex>
@@ -182,6 +189,7 @@ export const WeekList = ({ monday, ...props }: ListProps & { monday: string }) =
  */
 export const AgendaList = (props: ListProps) => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   const days = groupByDay(props.occurrences, props.viewerZone, props.isLead, props.now, true)
   const today = dayKeyOf(props.now, props.viewerZone)
   const tomorrow = shiftDayKey(today, 1)
@@ -190,18 +198,18 @@ export const AgendaList = (props: ListProps) => {
   const keys = [...days.keys()].filter((key) => key >= today).sort()
   const heading = (key: string) => {
     const date = formatDayKey(key, year)
-    if (key === today) return `Today · ${date}`
-    if (key === tomorrow) return `Tomorrow · ${date}`
+    if (key === today) return `${t('meetings.today')} · ${date}`
+    if (key === tomorrow) return `${t('meetings.tomorrow')} · ${date}`
     return date
   }
   return (
     <Flex vertical gap={16} style={{ minWidth: 0 }}>
       <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-        The next 30 days, in your time zone.
+        {t('meetings.agendaIntro')}
       </Text>
       {keys.length === 0 ? (
         <EmptyState
-          heading="No meetings in the next 30 days."
+          heading={t('meetings.noMeetingsAgenda')}
           body={props.emptyBody}
           action={props.emptyAction}
         />
@@ -242,6 +250,7 @@ interface NavigatorProps {
  */
 export const WeekNavigator = ({ monday, viewerZone, now, onPrev, onNext, onThisWeek }: NavigatorProps) => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   const thisWeek = mondayOf(now, viewerZone)
   const year = wallParts(now, viewerZone).year
   return (
@@ -254,7 +263,7 @@ export const WeekNavigator = ({ monday, viewerZone, now, onPrev, onNext, onThisW
       </div>
       <Flex align="center" gap={8} wrap>
         <Button icon={<LeftOutlined aria-hidden />} onClick={onPrev} disabled={monday <= FIRST_WEEK}>
-          Previous week
+          {t('meetings.prevWeek')}
         </Button>
         <Button
           icon={<RightOutlined aria-hidden />}
@@ -262,11 +271,11 @@ export const WeekNavigator = ({ monday, viewerZone, now, onPrev, onNext, onThisW
           onClick={onNext}
           disabled={monday >= LAST_WEEK}
         >
-          Next week
+          {t('meetings.nextWeek')}
         </Button>
         {monday !== thisWeek && (
           <Button type="link" onClick={onThisWeek}>
-            This week
+            {t('meetings.thisWeek')}
           </Button>
         )}
       </Flex>

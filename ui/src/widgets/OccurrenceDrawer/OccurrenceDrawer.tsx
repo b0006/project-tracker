@@ -34,6 +34,8 @@ import {
 } from '@/features/ManageOccurrence'
 import { answerView, MeetingAnswer } from '@/features/RsvpMeeting'
 import { getRouteDoc } from '@/shared/const/router'
+import type { TranslationKey } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 import { formatClock, wallParts } from '@/shared/lib/timeZone'
 import { Markdown } from '@/shared/ui/Markdown'
 import { UserAvatar } from '@/shared/ui/UserAvatar'
@@ -84,11 +86,11 @@ const Section = ({ title, children }: { title: string; children: ReactNode }) =>
   )
 }
 
-const GROUPS: { key: string | null; label: string; icon: ReactNode }[] = [
-  { key: 'going', label: 'Going', icon: <CheckCircleOutlined aria-hidden /> },
-  { key: 'maybe', label: 'Maybe', icon: <QuestionCircleOutlined aria-hidden /> },
-  { key: 'cant', label: "Can't", icon: <CloseCircleOutlined aria-hidden /> },
-  { key: null, label: 'No answer', icon: <MinusCircleOutlined aria-hidden /> },
+const GROUPS: { key: string | null; labelKey: TranslationKey; icon: ReactNode }[] = [
+  { key: 'going', labelKey: 'meetings.groupGoing', icon: <CheckCircleOutlined aria-hidden /> },
+  { key: 'maybe', labelKey: 'meetings.groupMaybe', icon: <QuestionCircleOutlined aria-hidden /> },
+  { key: 'cant', labelKey: 'meetings.groupCant', icon: <CloseCircleOutlined aria-hidden /> },
+  { key: null, labelKey: 'meetings.groupNoAnswer', icon: <MinusCircleOutlined aria-hidden /> },
 ]
 
 /**
@@ -98,16 +100,18 @@ const GROUPS: { key: string | null; label: string; icon: ReactNode }[] = [
  */
 const WhosComing = ({ attendees }: { attendees: OccurrenceAttendee[] }) => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   return (
     <Flex vertical gap={16} style={{ minWidth: 0 }}>
       {GROUPS.map((group) => {
         const people = attendees.filter((a) => (a.response ?? null) === group.key)
         if (people.length === 0) return null
+        const label = t(group.labelKey)
         return (
-          <Flex key={group.label} vertical gap={8} style={{ minWidth: 0 }}>
+          <Flex key={group.labelKey} vertical gap={8} style={{ minWidth: 0 }}>
             <Flex align="center" gap={8}>
               {group.icon}
-              <Text>{`${group.label} · ${people.length}`}</Text>
+              <Text>{`${label} · ${people.length}`}</Text>
             </Flex>
             {people.map((a) => (
               <Flex key={a.user.id} align="flex-start" gap={8} style={{ minWidth: 0 }}>
@@ -148,24 +152,29 @@ interface BodyProps {
 const OccurrenceBody = ({ occ, isLead, viewerZone, now, onEditSeries }: BodyProps) => {
   const { token } = theme.useToken()
   const { message } = App.useApp()
+  const { t, language } = useLanguageContext()
   const small: CSSProperties = { fontSize: token.fontSizeSM }
   const off = isOffStatus(occ.status)
   const past = isPastOccurrence(occ, now)
-  const time = formatMeetingTime(occ.start, {
-    viewerZone,
-    organizerZone: occ.tz,
-    endIso: occ.end,
-    range: true,
-  })
+  const time = formatMeetingTime(
+    occ.start,
+    {
+      viewerZone,
+      organizerZone: occ.tz,
+      endIso: occ.end,
+      range: true,
+    },
+    language,
+  )
   const showJoin = !past && !off && isSafeCallUrl(occ.call_url)
   const answer = answerView(occ, isLead, now)
 
   const copyLink = async () => {
     try {
       await navigator.clipboard.writeText(occ.call_url ?? '')
-      message.success('Call link copied.')
+      message.success(t('meetings.linkCopied'))
     } catch {
-      message.error("Couldn't copy. Open the meeting and copy the link from the browser.")
+      message.error(t('meetings.copyFailed'))
     }
   }
 
@@ -186,7 +195,7 @@ const OccurrenceBody = ({ occ, isLead, viewerZone, now, onEditSeries }: BodyProp
         <span data-time-line="" style={{ fontVariantNumeric: 'tabular-nums', minWidth: 0 }}>
           <span style={NOWRAP}>
             <Text>{time.when}</Text>
-            {time.hint && <Text> (your time)</Text>}
+            {time.hint && <Text>{t('meetings.yourTime')}</Text>}
           </span>
           {time.hint && (
             <>
@@ -198,25 +207,25 @@ const OccurrenceBody = ({ occ, isLead, viewerZone, now, onEditSeries }: BodyProp
           )}
         </span>
         <Text type="secondary" style={small}>
-          {describeRepeat(repeatSource(occ), now)}
+          {describeRepeat(repeatSource(occ), now, language)}
         </Text>
         <Text type="secondary" style={{ ...small, ...WRAP }}>
-          Organized by {occ.organizer.name}
+          {t('meetings.organizedBy', { name: occ.organizer.name })}
         </Text>
         {occ.status === 'moved' && occ.moved_from && (
           <Text type="secondary" style={small}>
-            {`Moved from ${formatMeetingDate(occ.moved_from, viewerZone, now)} ${formatClock(
-              new Date(occ.moved_from),
-              viewerZone,
-            )}.`}
+            {`${t('meetings.movedFrom', {
+              day: formatMeetingDate(occ.moved_from, viewerZone, now),
+              clock: formatClock(new Date(occ.moved_from), viewerZone),
+            })}.`}
           </Text>
         )}
         {occ.status === 'skipped' && isLead && (
           <Alert
             type="info"
             showIcon
-            title="This occurrence is skipped."
-            description="Attendees don't see it, and calendars show it as cancelled."
+            title={t('meetings.skippedTitle')}
+            description={t('meetings.skippedBody')}
             action={
               canRestoreOccurrence(occ, now) ? (
                 <RestoreOccurrenceButton occurrence={occ} size="small" />
@@ -228,13 +237,18 @@ const OccurrenceBody = ({ occ, isLead, viewerZone, now, onEditSeries }: BodyProp
           <Alert
             type="info"
             showIcon
-            title="This meeting is cancelled."
+            title={t('meetings.cancelledTitle')}
             description={
               occ.cancelled_at
-                ? `Cancelled on ${formatMeetingDate(occ.cancelled_at, viewerZone, now)}${
-                    occ.cancelled_by ? ` by ${occ.cancelled_by.name}` : ''
-                  }. Nothing else is planned for it.`
-                : 'Nothing else is planned for it.'
+                ? occ.cancelled_by
+                  ? t('meetings.cancelledOnBy', {
+                      day: formatMeetingDate(occ.cancelled_at, viewerZone, now),
+                      name: occ.cancelled_by.name,
+                    })
+                  : t('meetings.cancelledOn', {
+                      day: formatMeetingDate(occ.cancelled_at, viewerZone, now),
+                    })
+                : t('meetings.cancelledPlain')
             }
           />
         )}
@@ -245,7 +259,9 @@ const OccurrenceBody = ({ occ, isLead, viewerZone, now, onEditSeries }: BodyProp
             // A call held (or under way) before its series was cancelled keeps its status (R2
             // IN-06). Never on a skipped one, whose Alert already says it is off (R3 WR-06).
             <Text type="secondary" style={small}>
-              {`This series was cancelled on ${formatMeetingDate(occ.cancelled_at, viewerZone, now)}; this call took place before that.`}
+              {t('meetings.cancelledBefore', {
+                day: formatMeetingDate(occ.cancelled_at, viewerZone, now),
+              })}
             </Text>
           )}
       </Flex>
@@ -254,13 +270,13 @@ const OccurrenceBody = ({ occ, isLead, viewerZone, now, onEditSeries }: BodyProp
         <Flex align="center" gap={8} wrap>
           <JoinButton url={occ.call_url} start={occ.start} end={occ.end} now={now} />
           <Button type="link" icon={<CopyOutlined aria-hidden />} onClick={() => void copyLink()}>
-            Copy link
+            {t('meetings.copyLink')}
           </Button>
         </Flex>
       )}
 
       {answer !== 'none' && (
-        <Section title="Your answer">
+        <Section title={t('meetings.yourAnswer')}>
           <MeetingAnswer
             occurrence={occ}
             isLead={isLead}
@@ -271,19 +287,19 @@ const OccurrenceBody = ({ occ, isLead, viewerZone, now, onEditSeries }: BodyProp
         </Section>
       )}
 
-      <Section title="Agenda">
+      <Section title={t('meetings.agenda')}>
         {occ.agenda_md.trim() ? (
           <div style={WRAP}>
             <Markdown ticketHashRefs={false}>{occ.agenda_md}</Markdown>
           </div>
         ) : (
           <Text type="secondary" style={small}>
-            No agenda.
+            {t('meetings.noAgenda')}
           </Text>
         )}
       </Section>
 
-      <Section title="Notes">
+      <Section title={t('meetings.notes')}>
         {occ.notes_path ? (
           <RouterLink to={getRouteDoc(occ.notes_path)} style={WRAP}>
             <FileTextOutlined aria-hidden /> {occ.notes_path}
@@ -293,7 +309,7 @@ const OccurrenceBody = ({ occ, isLead, viewerZone, now, onEditSeries }: BodyProp
           <CreateNotesButton occurrence={occ} />
         ) : (
           <Text type="secondary" style={small}>
-            No notes yet.
+            {t('meetings.noNotes')}
           </Text>
         )}
         {occ.doc_path && (
@@ -302,20 +318,20 @@ const OccurrenceBody = ({ occ, isLead, viewerZone, now, onEditSeries }: BodyProp
               <ReadOutlined aria-hidden /> {occ.doc_path}
             </RouterLink>
             <Text type="secondary" style={small}>
-              Meeting page
+              {t('meetings.docPageLabel')}
             </Text>
           </Flex>
         )}
       </Section>
 
       {occ.attendees.length > 0 && (
-        <Section title="Who's coming">
+        <Section title={t('meetings.whoIsComing')}>
           <WhosComing attendees={occ.attendees} />
         </Section>
       )}
 
       {isLead && !isCancelledSeries(occ) && (
-        <Section title="Manage">
+        <Section title={t('meetings.manage')}>
           <ManageOccurrence
             occurrence={occ}
             viewerZone={viewerZone}
@@ -352,6 +368,7 @@ export const OccurrenceDrawer = ({
   onEditSeries,
 }: OccurrenceDrawerProps) => {
   const screens = Grid.useBreakpoint()
+  const { t } = useLanguageContext()
   const { currentData, error, isError, isFetching, refetch } = useGetMeetingOccurrenceQuery(
     occ ?? { meetingId: 0, occurrenceDate: '' },
     { skip: !occ || !open },
@@ -372,9 +389,9 @@ export const OccurrenceDrawer = ({
     body = (
       <Result
         status="404"
-        title="This meeting isn't available."
-        subTitle="It may have been moved to another date, or you're not invited."
-        extra={<Button onClick={onClose}>Back to meetings</Button>}
+        title={t('meetings.notAvailable')}
+        subTitle={t('meetings.notAvailableBody')}
+        extra={<Button onClick={onClose}>{t('meetings.backToMeetings')}</Button>}
       />
     )
   } else if (isError) {
@@ -382,11 +399,11 @@ export const OccurrenceDrawer = ({
       <Alert
         type="error"
         showIcon
-        title="Couldn't load this meeting."
-        description="Check your connection and try again."
+        title={t('meetings.meetingLoadError')}
+        description={t('meetings.checkConnection')}
         action={
           <Button size="small" loading={isFetching} onClick={() => void refetch()}>
-            Reload meeting
+            {t('meetings.reloadMeeting')}
           </Button>
         }
       />

@@ -23,6 +23,7 @@ import { OccurrenceDrawer, type OccurrenceKey } from '@/widgets/OccurrenceDrawer
 import { APP_NAME } from '@/shared/const/app'
 import { getRouteMeetings, getRouteSettings } from '@/shared/const/router'
 import { useDocumentTitle } from '@/shared/lib/hooks'
+import { useLanguageContext } from '@/shared/lib/language'
 import {
   browserZone,
   canFormatZone,
@@ -32,9 +33,6 @@ import {
 } from '@/shared/lib/timeZone'
 
 const { Title, Text } = Typography
-
-const MEMBER_EMPTY = 'When the lead plans a meeting, it shows up here with its time in your zone.'
-const LEAD_EMPTY = "Plan the team's sync, retro or a 1:1, and everyone sees it in their own time zone."
 
 type View = 'week' | 'agenda'
 
@@ -87,6 +85,7 @@ const normalisedSearch = (params: URLSearchParams): string | null => {
  */
 const DeviceZoneHint = ({ profileZone, now }: { profileZone: string; now: number }) => {
   const [closed, setClosed] = useState(false)
+  const { t } = useLanguageContext()
   const device = browserZone()
   if (closed || !device || zoneOffsetMinutes(device, now) === zoneOffsetMinutes(profileZone, now)) {
     return null
@@ -96,13 +95,13 @@ const DeviceZoneHint = ({ profileZone, now }: { profileZone: string; now: number
       type="info"
       showIcon
       icon={<GlobalOutlined aria-hidden />}
-      title={`Your device is set to ${device} (${zoneOffsetLabel(device, now)}).`}
-      description={`Times here use your profile zone, ${profileZone}.`}
-      action={<Link to={getRouteSettings('timezone')}>Change in Settings</Link>}
+      title={t('timeZone.deviceHint', { zone: device, offset: zoneOffsetLabel(device, now) })}
+      description={t('meetings.profileZoneTimes', { zone: profileZone })}
+      action={<Link to={getRouteSettings('timezone')}>{t('meetings.changeInSettings')}</Link>}
       // An object `closable` needs its `closeIcon` to render the button at all (antd 6).
       closable={{
         closeIcon: <CloseOutlined aria-hidden />,
-        'aria-label': 'Close',
+        'aria-label': t('meetings.closeAria'),
         onClose: () => setClosed(true),
       }}
     />
@@ -122,6 +121,7 @@ interface TabProps {
  * so another week shows the skeleton, never the previous week's rows.
  */
 const MeetingsQuery = ({ range, skip, children }: TabProps) => {
+  const { t } = useLanguageContext()
   const { currentData, isError, isFetching, refetch } = useListMeetingsQuery(range, {
     skip,
     refetchOnFocus: true,
@@ -133,11 +133,11 @@ const MeetingsQuery = ({ range, skip, children }: TabProps) => {
       <Alert
         type="error"
         showIcon
-        title="Couldn't load meetings."
-        description="Check your connection and try again."
+        title={t('meetings.listError')}
+        description={t('meetings.checkConnection')}
         action={
           <Button size="small" loading={isFetching} onClick={() => void refetch()}>
-            Reload meetings
+            {t('meetings.reloadList')}
           </Button>
         }
       />
@@ -155,7 +155,8 @@ const MeetingsQuery = ({ range, skip, children }: TabProps) => {
  * `?occ=<id>:<date>` with `{ fromList: true }` for the Drawer (07-17).
  */
 export const MeetingsPage = () => {
-  useDocumentTitle(`Meetings · ${APP_NAME}`)
+  const { t } = useLanguageContext()
+  useDocumentTitle(`${t('nav.meetings')} · ${APP_NAME}`)
   const navigate = useNavigate()
   const pathname = getRouteMeetings()
   const [params] = useSearchParams()
@@ -268,7 +269,7 @@ export const MeetingsPage = () => {
       icon={<PlusOutlined aria-hidden />}
       onClick={() => openForm({ open: true, mode: 'create' })}
     >
-      New meeting
+      {t('meetings.newMeeting')}
     </Button>
   )
 
@@ -276,7 +277,7 @@ export const MeetingsPage = () => {
     viewerZone,
     now,
     isLead,
-    emptyBody: isLead ? LEAD_EMPTY : MEMBER_EMPTY,
+    emptyBody: t(isLead ? 'meetings.emptyLead' : 'meetings.emptyMember'),
     emptyAction: isLead ? newMeetingButton : undefined,
     hrefOf,
     onOpen,
@@ -321,10 +322,10 @@ export const MeetingsPage = () => {
       <Flex justify="space-between" align="flex-start" gap={8} wrap>
         <Flex align="baseline" gap={8} wrap style={{ minWidth: 0 }}>
           <Title level={3} style={{ margin: 0 }}>
-            Meetings
+            {t('nav.meetings')}
           </Title>
           <Text type="secondary">
-            Times in your zone: {teamZoneLabel(shownZone)} ({zoneOffsetLabel(shownZone, now)})
+            {t('meetings.timesInZone', { zone: teamZoneLabel(shownZone), offset: zoneOffsetLabel(shownZone, now) })}
           </Text>
         </Flex>
         {isLead && newMeetingButton}
@@ -335,8 +336,8 @@ export const MeetingsPage = () => {
         activeKey={view}
         onChange={(key) => navigate(withParams({ view: key === 'agenda' ? 'agenda' : null }))}
         items={[
-          { key: 'week', label: 'Week', children: view === 'week' ? weekTab : null },
-          { key: 'agenda', label: 'Agenda', children: view === 'agenda' ? agendaTab : null },
+          { key: 'week', label: t('meetings.weekTab'), children: view === 'week' ? weekTab : null },
+          { key: 'agenda', label: t('meetings.agendaTab'), children: view === 'agenda' ? agendaTab : null },
         ]}
       />
       </div>

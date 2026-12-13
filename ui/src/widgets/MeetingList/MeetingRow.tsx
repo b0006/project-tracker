@@ -12,6 +12,7 @@ import {
   RsvpCounts,
   type MeetingOccurrence,
 } from '@/entities/Meeting'
+import { useLanguageContext } from '@/shared/lib/language'
 
 const { Link, Text } = Typography
 
@@ -52,17 +53,22 @@ export const MeetingRow = ({
   listedOn,
 }: MeetingRowProps) => {
   const { token } = theme.useToken()
+  const { t, language } = useLanguageContext()
   const past = isPastOccurrence(occ, now)
   const off = isOffStatus(occ.status)
   const dim = past || off
-  const time = formatMeetingTime(occ.start, {
-    viewerZone,
-    organizerZone: occ.tz,
-    endIso: occ.end,
-    range: true,
-    weekday: false,
-    listedOn,
-  })
+  const time = formatMeetingTime(
+    occ.start,
+    {
+      viewerZone,
+      organizerZone: occ.tz,
+      endIso: occ.end,
+      range: true,
+      weekday: false,
+      listedOn,
+    },
+    language,
+  )
   const color = dim ? token.colorTextSecondary : undefined
 
   const open = (e: MouseEvent<HTMLElement>) => {
@@ -98,7 +104,7 @@ export const MeetingRow = ({
             <Text strong style={{ color }}>
               {time.when}
             </Text>
-            {time.hint && <Text style={{ color }}> (your time)</Text>}
+            {time.hint && <Text style={{ color }}>{t('meetings.yourTime')}</Text>}
           </span>
           {time.hint && (
             <>
