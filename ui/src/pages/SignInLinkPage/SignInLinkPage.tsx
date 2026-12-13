@@ -5,6 +5,7 @@ import { AuthLayout } from '@/shared/ui/AuthLayout'
 import { useFragmentToken } from '@/shared/lib/hooks'
 import { getRouteLogin, getRouteRoot } from '@/shared/const/router'
 import { APP_NAME } from '@/shared/const/app'
+import { useLanguageContext } from '@/shared/lib/language'
 
 const { Title, Text } = Typography
 
@@ -16,6 +17,7 @@ const { Title, Text } = Typography
  * its new token.
  */
 export const SignInLinkPage = () => {
+  const { t } = useLanguageContext()
   const token = useFragmentToken()
   const navigate = useNavigate()
 
@@ -29,7 +31,7 @@ export const SignInLinkPage = () => {
         {APP_NAME}
       </Title>
       <Text type="secondary" style={{ display: 'block', marginBottom: 24 }}>
-        Finish signing in
+        {t('auth.finishSignIn')}
       </Text>
       {token ? (
         // Keyed on the token: a link opened in this tab again starts over with a fresh button.
@@ -41,8 +43,8 @@ export const SignInLinkPage = () => {
           <Alert
             type="error"
             showIcon
-            title="This sign-in link is incomplete."
-            description="Open the link from the email again, or ask for a new one."
+            title={t('auth.linkIncompleteTitle')}
+            description={t('auth.linkIncompleteBody')}
             style={{ marginBottom: 16 }}
           />
           <Button
@@ -52,7 +54,7 @@ export const SignInLinkPage = () => {
             autoFocus
             onClick={() => navigate(getRouteLogin(), { replace: true })}
           >
-            Back to sign in
+            {t('auth.backToSignIn')}
           </Button>
         </>
       )}

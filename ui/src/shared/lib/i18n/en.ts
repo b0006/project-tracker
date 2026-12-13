@@ -2319,6 +2319,55 @@ export const en = {
   'daily.previousDay': 'Previous day',
   'daily.nextDay': 'Next day',
   'daily.dayLabel': 'Day',
+
+  // --- Auth surface: the login page, the email-link steps and the sign-in link page (13-14) --------
+  // The public routes a person sees before a session exists. The 6-digit code, emails, GitHub
+  // logins, sign-in link URLs and API error codes stay verbatim; only the words around them
+  // translate. The email-link sent line keeps one hedged wording for an existing and a missing
+  // address in every language (D-07).
+  'auth.signInToContinue': 'Sign in to continue',
+  'auth.logoutRevokedTitle': "You've been logged out.",
+  'auth.logoutRevokedBody':
+    'Your password was changed or reset. Sign in with your current password. If your lead reset it, use the temporary password they sent you.',
+  'auth.deactivatedTitle': 'Your account is deactivated.',
+  'auth.deactivatedBody': 'Ask your team lead if you think this is a mistake.',
+  'auth.expiredTitle': 'Your session expired.',
+  'auth.expiredBody': 'Sign in again to continue.',
+  'auth.identifierLabel': 'Username or email',
+  'auth.identifierRequired': 'Enter your username or email.',
+  'auth.passwordLabel': 'Password',
+  'auth.passwordRequired': 'Enter your password.',
+  'auth.leadLinkHint': 'Ask your team lead for a one-time sign-in link.',
+  'auth.forgotPassword': 'Forgot password?',
+  'auth.signIn': 'Sign in',
+  'auth.or': 'or',
+  'auth.signInByEmailLink': 'Sign in by email link',
+  'auth.pressToSignIn': 'Press the button to sign in. This link works once.',
+  'auth.backToSignIn': 'Back to sign in',
+  'auth.emailStepHelper': "We'll email you a link and a 6-digit code. Both work for 15 minutes.",
+  'auth.resetTitle': 'Reset your password',
+  'auth.resetHelper': "We'll email you a sign-in link. Then set a new password in Settings.",
+  'auth.emailRequired': 'Enter your email address.',
+  'auth.emailMeLink': 'Email me a link',
+  'auth.backToPassword': 'Back to password',
+  'auth.codeInvalid':
+    'This code is invalid or has expired. Open the link in the newest email, or ask for a new one.',
+  'auth.checkEmailTitle': 'Check your email',
+  'auth.sentHedgedBefore': 'If an account uses ',
+  'auth.sentHedgedAfter':
+    ', we sent it a sign-in link and a 6-digit code. Both work for 15 minutes.',
+  'auth.sentAgain':
+    'Sent again at {time}. A new email replaces the earlier link and code, so use the newest one.',
+  'auth.codeStepHint': 'Open the link on any device, or type the code here.',
+  'auth.codeLabel': '6-digit code',
+  'auth.codeDigitAria': 'Digit {n} of {total}',
+  'auth.signInWithCode': 'Sign in with code',
+  'auth.sendAnotherLink': 'Send another link',
+  'auth.sendAnotherLinkIn': 'Send another link in {seconds} s',
+  'auth.useDifferentEmail': 'Use a different email',
+  'auth.finishSignIn': 'Finish signing in',
+  'auth.linkIncompleteTitle': 'This sign-in link is incomplete.',
+  'auth.linkIncompleteBody': 'Open the link from the email again, or ask for a new one.',
 } as const
 
 export type TranslationKey = keyof typeof en

@@ -9,6 +9,7 @@ import {
 import { errorMessage, getErrorCode } from '@/shared/api'
 import { useAppDispatch } from '@/shared/lib/hooks'
 import { formatTimestamp } from '@/shared/lib/formatTimestamp'
+import { useLanguageContext } from '@/shared/lib/language'
 
 const { Title, Text, Paragraph } = Typography
 
@@ -17,27 +18,10 @@ const CODE_RE = /^\d{6}$/
 // U7: one resend a minute. The server supersedes the older link (D-06) and caps an address at
 // 3 links per 15 min (D-12), so a cooldown avoids silent drops.
 const RESEND_COOLDOWN_MS = 60_000
-// The code step's own `invalid_link` line (R2-WR-01, UI-SPEC amendment): once a user's links took
-// the day's wrong-code budget the server refuses every code, the right one included, while the
-// emailed link still works. So the line points at the link before "ask for a new one", which
-// alone would loop. `/signin/link` keeps the shared line.
-const CODE_STEP_INVALID =
-  'This code is invalid or has expired. Open the link in the newest email, or ask for a new one.'
 // UI-SPEC "Component Inventory": the OTP keeps digits only.
 const digitsOnly = (v: string) => v.replace(/\D/g, '')
 
 export type EmailStepVariant = 'signin' | 'reset'
-
-const EMAIL_STEP_COPY: Record<EmailStepVariant, { title: string; helper: string }> = {
-  signin: {
-    title: 'Sign in by email link',
-    helper: "We'll email you a link and a 6-digit code. Both work for 15 minutes.",
-  },
-  reset: {
-    title: 'Reset your password',
-    helper: "We'll email you a sign-in link. Then set a new password in Settings.",
-  },
-}
 
 interface EmailStepProps {
   variant: EmailStepVariant
@@ -49,6 +33,7 @@ interface EmailStepProps {
 
 /** "Sign in by email link" / "Reset your password": asks for the email and sends the link. */
 export const EmailStep = ({ variant, initialEmail, onSent, onBack }: EmailStepProps) => {
+  const { t } = useLanguageContext()
   const [requestLink, { isLoading }] = useRequestEmailLinkMutation()
   const [error, setError] = useState<string | null>(null)
   // One request at a time: the loading button blocks clicks, this also blocks Enter.
@@ -62,7 +47,10 @@ export const EmailStep = ({ variant, initialEmail, onSent, onBack }: EmailStepPr
       alive.current = false
     }
   }, [])
-  const copy = EMAIL_STEP_COPY[variant]
+  const copy =
+    variant === 'signin'
+      ? { title: t('auth.signInByEmailLink'), helper: t('auth.emailStepHelper') }
+      : { title: t('auth.resetTitle'), helper: t('auth.resetHelper') }
 
   const handleFinish = async (values: { email: string }) => {
     if (inFlight.current) return
@@ -91,14 +79,14 @@ export const EmailStep = ({ variant, initialEmail, onSent, onBack }: EmailStepPr
       <Form layout="vertical" onFinish={handleFinish} initialValues={{ email: initialEmail ?? '' }}>
         {error && <Alert type="error" title={error} style={{ marginBottom: 16 }} />}
         <Form.Item
-          label="Email"
+          label={t('profile.email')}
           name="email"
           rules={[
-            { required: true, whitespace: true, message: 'Enter your email address.' },
+            { required: true, whitespace: true, message: t('auth.emailRequired') },
             {
               type: 'email',
               transform: (v: string | undefined) => v?.trim(),
-              message: 'Enter a valid email address, like ivan@example.com.',
+              message: t('profile.emailInvalid'),
             },
           ]}
         >
@@ -116,12 +104,12 @@ export const EmailStep = ({ variant, initialEmail, onSent, onBack }: EmailStepPr
         </Form.Item>
         <Form.Item>
           <Button type="primary" htmlType="submit" size="large" block loading={isLoading}>
-            Email me a link
+            {t('auth.emailMeLink')}
           </Button>
         </Form.Item>
       </Form>
       <Button type="link" icon={<ArrowLeftOutlined />} onClick={onBack} style={{ padding: 0 }}>
-        Back to password
+        {t('auth.backToPassword')}
       </Button>
     </>
   )
@@ -137,6 +125,7 @@ interface CodeStepProps {
 
 /** "Check your email": the hedged sent line and the 6-digit code from the email. */
 export const CodeStep = ({ email, onUseDifferentEmail, onBack, onSignedIn }: CodeStepProps) => {
+  const { t } = useLanguageContext()
   const [signIn, { isLoading }] = useSignInWithCodeMutation()
   const [requestLink, { isLoading: isResending }] = useRequestEmailLinkMutation()
   const dispatch = useAppDispatch()
@@ -167,8 +156,10 @@ export const CodeStep = ({ email, onUseDifferentEmail, onBack, onSignedIn }: Cod
   useEffect(() => {
     otpRef.current?.nativeElement
       ?.querySelectorAll('input')
-      .forEach((input, i) => input.setAttribute('aria-label', `Digit ${i + 1} of ${CODE_LENGTH}`))
-  }, [])
+      .forEach((input, i) =>
+        input.setAttribute('aria-label', t('auth.codeDigitAria', { n: i + 1, total: CODE_LENGTH })),
+      )
+  }, [t])
 
   const submit = async (value: string) => {
     if (inFlight.current || !CODE_RE.test(value)) return
@@ -184,8 +175,10 @@ export const CodeStep = ({ email, onUseDifferentEmail, onBack, onSignedIn }: Cod
       const errorCode = getErrorCode(e)
       // A wrong, used or expired code, the fifth wrong one (the server then refuses this link's
       // code; the emailed token still works), or a spent daily wrong-code budget: the same line
-      // for every cause (D-07). Start over from the first box.
-      setError(errorCode === 'invalid_link' ? CODE_STEP_INVALID : errorMessage(errorCode))
+      // for every cause (D-07). Start over from the first box. R2-WR-01: the code step's own line
+      // points at the emailed link before "ask for a new one", which alone would loop;
+      // `/signin/link` keeps the shared line.
+      setError(errorCode === 'invalid_link' ? t('auth.codeInvalid') : errorMessage(errorCode))
       if (errorCode === 'invalid_link') {
         setCode('')
         setCodeStatus('error')
@@ -218,28 +211,30 @@ export const CodeStep = ({ email, onUseDifferentEmail, onBack, onSignedIn }: Cod
   return (
     <>
       <Title level={5} style={{ marginTop: 0 }}>
-        Check your email
+        {t('auth.checkEmailTitle')}
       </Title>
       <Paragraph style={{ marginBottom: 8 }}>
-        If an account uses <Text strong style={{ overflowWrap: 'anywhere' }}>{email}</Text>, we sent
-        it a sign-in link and a 6-digit code. Both work for 15 minutes.
+        {t('auth.sentHedgedBefore')}
+        <Text strong style={{ overflowWrap: 'anywhere' }}>
+          {email}
+        </Text>
+        {t('auth.sentHedgedAfter')}
       </Paragraph>
       {resentAt && (
         <Text
           type="secondary"
           style={{ display: 'block', fontSize: token.fontSizeSM, marginBottom: 8 }}
         >
-          Sent again at {formatTimestamp(resentAt)}. A new email replaces the earlier link and code,
-          so use the newest one.
+          {t('auth.sentAgain', { time: formatTimestamp(resentAt) })}
         </Text>
       )}
-      <Paragraph type="secondary">Open the link on any device, or type the code here.</Paragraph>
+      <Paragraph type="secondary">{t('auth.codeStepHint')}</Paragraph>
       <Form layout="vertical" onFinish={() => void submit(code)}>
         {error && <Alert type="error" title={error} style={{ marginBottom: 16 }} />}
-        <Form.Item label="6-digit code">
+        <Form.Item label={t('auth.codeLabel')}>
           <Input.OTP
             ref={otpRef}
-            aria-label="6-digit code"
+            aria-label={t('auth.codeLabel')}
             length={CODE_LENGTH}
             autoComplete="one-time-code"
             inputMode="numeric"
@@ -265,7 +260,7 @@ export const CodeStep = ({ email, onUseDifferentEmail, onBack, onSignedIn }: Cod
             loading={isLoading}
             disabled={!CODE_RE.test(code)}
           >
-            Sign in with code
+            {t('auth.signInWithCode')}
           </Button>
         </Form.Item>
       </Form>
@@ -274,20 +269,22 @@ export const CodeStep = ({ email, onUseDifferentEmail, onBack, onSignedIn }: Cod
         <Button
           type="link"
           icon={<SendOutlined />}
-          aria-label="Send another link"
+          aria-label={t('auth.sendAnotherLink')}
           disabled={waiting || isResending}
           onClick={() => void resend()}
           style={{ padding: 0 }}
         >
           <span aria-live="off">
-            {waiting ? `Send another link in ${secondsLeft} s` : 'Send another link'}
+            {waiting
+              ? t('auth.sendAnotherLinkIn', { seconds: secondsLeft })
+              : t('auth.sendAnotherLink')}
           </span>
         </Button>
         <Button type="link" onClick={onUseDifferentEmail} style={{ padding: 0 }}>
-          Use a different email
+          {t('auth.useDifferentEmail')}
         </Button>
         <Button type="link" icon={<ArrowLeftOutlined />} onClick={onBack} style={{ padding: 0 }}>
-          Back to password
+          {t('auth.backToPassword')}
         </Button>
       </Flex>
     </>

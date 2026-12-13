@@ -5,6 +5,7 @@ import { startSession, useConsumeEmailLinkMutation } from '@/entities/User'
 import { errorMessage, getErrorCode } from '@/shared/api'
 import { useAppDispatch } from '@/shared/lib/hooks'
 import { getRouteLogin } from '@/shared/const/router'
+import { useLanguageContext } from '@/shared/lib/language'
 
 const { Paragraph } = Typography
 
@@ -24,6 +25,7 @@ interface ConsumeLinkProps {
  * Sign in, so the person can retry the same unused link.
  */
 export const ConsumeLink = ({ token, onSignedIn }: ConsumeLinkProps) => {
+  const { t } = useLanguageContext()
   const [consume, { isLoading }] = useConsumeEmailLinkMutation()
   const dispatch = useAppDispatch()
   const navigate = useNavigate()
@@ -52,7 +54,7 @@ export const ConsumeLink = ({ token, onSignedIn }: ConsumeLinkProps) => {
 
   return (
     <>
-      {!dead && <Paragraph>Press the button to sign in. This link works once.</Paragraph>}
+      {!dead && <Paragraph>{t('auth.pressToSignIn')}</Paragraph>}
       {error && <Alert type="error" showIcon title={error} style={{ marginBottom: 16 }} />}
       {dead ? (
         // Its own key: a fresh button, not the Sign in one with its leaving loading icon.
@@ -64,7 +66,7 @@ export const ConsumeLink = ({ token, onSignedIn }: ConsumeLinkProps) => {
           autoFocus
           onClick={() => navigate(getRouteLogin(), { replace: true })}
         >
-          Back to sign in
+          {t('auth.backToSignIn')}
         </Button>
       ) : (
         <Button
@@ -76,7 +78,7 @@ export const ConsumeLink = ({ token, onSignedIn }: ConsumeLinkProps) => {
           loading={isLoading}
           onClick={signIn}
         >
-          Sign in
+          {t('auth.signIn')}
         </Button>
       )}
     </>

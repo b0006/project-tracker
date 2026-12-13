@@ -14,26 +14,30 @@ import {
 import { AuthLayout } from '@/shared/ui/AuthLayout'
 import { getRouteRoot } from '@/shared/const/router'
 import { APP_NAME } from '@/shared/const/app'
+import type { TranslationKey } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 
 const { Title, Text } = Typography
 
 // UI-SPEC "Login page: logout reasons". A manual logout clears the reason, so it shows none.
-const LOGOUT_BANNER: Record<LogoutReason, Pick<AlertProps, 'type' | 'title' | 'description'>> = {
+const LOGOUT_BANNER: Record<
+  LogoutReason,
+  Pick<AlertProps, 'type'> & { titleKey: TranslationKey; descriptionKey: TranslationKey }
+> = {
   session_revoked: {
     type: 'info',
-    title: "You've been logged out.",
-    description:
-      'Your password was changed or reset. Sign in with your current password. If your lead reset it, use the temporary password they sent you.',
+    titleKey: 'auth.logoutRevokedTitle',
+    descriptionKey: 'auth.logoutRevokedBody',
   },
   account_deactivated: {
     type: 'warning',
-    title: 'Your account is deactivated.',
-    description: 'Ask your team lead if you think this is a mistake.',
+    titleKey: 'auth.deactivatedTitle',
+    descriptionKey: 'auth.deactivatedBody',
   },
   expired: {
     type: 'info',
-    title: 'Your session expired.',
-    description: 'Sign in again to continue.',
+    titleKey: 'auth.expiredTitle',
+    descriptionKey: 'auth.expiredBody',
   },
 }
 
@@ -51,6 +55,7 @@ const asEmail = (identifier: string) => (identifier.includes('@') ? identifier :
  * code. The typed email and the step live in component state only; nothing reaches the URL.
  */
 export const LoginPage = () => {
+  const { t } = useLanguageContext()
   const isAuthenticated = useSelector(selectIsAuthenticated)
   const isInitializing = useSelector(selectIsInitializing)
   const logoutReason = useSelector(selectLogoutReason)
@@ -91,9 +96,17 @@ export const LoginPage = () => {
         {APP_NAME}
       </Title>
       <Text type="secondary" style={{ display: 'block', marginBottom: 24 }}>
-        Sign in to continue
+        {t('auth.signInToContinue')}
       </Text>
-      {banner && <Alert showIcon {...banner} style={{ marginBottom: 16 }} />}
+      {banner && (
+        <Alert
+          showIcon
+          type={banner.type}
+          title={t(banner.titleKey)}
+          description={t(banner.descriptionKey)}
+          style={{ marginBottom: 16 }}
+        />
+      )}
       {step === 'password' && (
         <LoginForm
           emailLogin={options?.email_login}

@@ -6,6 +6,8 @@ import { startSession, useLoginMutation } from '@/entities/User'
 import { errorMessage, getErrorCode } from '@/shared/api'
 import { useAppDispatch } from '@/shared/lib/hooks'
 import { getRouteRoot } from '@/shared/const/router'
+import type { TranslationKey } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 
 interface LocationState {
   from?: { pathname?: string; search?: string }
@@ -13,9 +15,12 @@ interface LocationState {
 
 type LoginError = Pick<AlertProps, 'type' | 'title' | 'description'>
 
+type T = (key: TranslationKey, params?: Record<string, string | number>) => string
+
 // UI-SPEC "Login page: logout reasons and errors". The server only says the account is
 // deactivated after a correct password (D19), so that case is a warning, not a credentials error.
-const toLoginError = (e: unknown): LoginError => {
+// The error-code copy (`errorMessage`) is the shared map's; this adds only the deactivated lines.
+const toLoginError = (e: unknown, t: T): LoginError => {
   const code = getErrorCode(e)
   // A schema 422 on the password (over 200 characters): no account has such a password, so it is
   // the ordinary credentials line, never a new-password length rule.
@@ -25,8 +30,8 @@ const toLoginError = (e: unknown): LoginError => {
   if (code === 'account_deactivated') {
     return {
       type: 'warning',
-      title: 'Your account is deactivated.',
-      description: 'Ask your team lead if you think this is a mistake.',
+      title: t('auth.deactivatedTitle'),
+      description: t('auth.deactivatedBody'),
     }
   }
   return { type: 'error', title: errorMessage(code) }
@@ -48,6 +53,7 @@ export const LoginForm = ({
   onEmailLink,
   onForgot,
 }: LoginFormProps) => {
+  const { t } = useLanguageContext()
   const [login, { isLoading }] = useLoginMutation()
   const dispatch = useAppDispatch()
   const navigate = useNavigate()
@@ -88,7 +94,7 @@ export const LoginForm = ({
         replace: true,
       })
     } catch (e: unknown) {
-      setError(toLoginError(e))
+      setError(toLoginError(e, t))
     } finally {
       inFlight.current = false
     }
@@ -104,9 +110,9 @@ export const LoginForm = ({
     >
       {error && <Alert {...error} showIcon={error.type === 'warning'} style={{ marginBottom: 16 }} />}
       <Form.Item
-        label="Username or email"
+        label={t('auth.identifierLabel')}
         name="username"
-        rules={[{ required: true, whitespace: true, message: 'Enter your username or email.' }]}
+        rules={[{ required: true, whitespace: true, message: t('auth.identifierRequired') }]}
       >
         <Input
           size="large"
@@ -121,14 +127,10 @@ export const LoginForm = ({
           "Password" (UI-SPEC "Password step"). */}
       <div style={{ position: 'relative' }}>
         <Form.Item
-          label="Password"
+          label={t('auth.passwordLabel')}
           name="password"
-          rules={[{ required: true, message: 'Enter your password.' }]}
-          extra={
-            showLeadHint && emailLogin !== true
-              ? 'Ask your team lead for a one-time sign-in link.'
-              : undefined
-          }
+          rules={[{ required: true, message: t('auth.passwordRequired') }]}
+          extra={showLeadHint && emailLogin !== true ? t('auth.leadLinkHint') : undefined}
         >
           <Input.Password size="large" autoComplete="current-password" />
         </Form.Item>
@@ -137,19 +139,19 @@ export const LoginForm = ({
           onClick={handleForgot}
           style={{ position: 'absolute', top: 0, right: 0, padding: 0, height: 'auto' }}
         >
-          Forgot password?
+          {t('auth.forgotPassword')}
         </Button>
       </div>
       <Form.Item>
         <Button type="primary" htmlType="submit" size="large" block loading={isLoading}>
-          Sign in
+          {t('auth.signIn')}
         </Button>
       </Form.Item>
       {emailLogin === true && (
         <>
-          <Divider plain>or</Divider>
+          <Divider plain>{t('auth.or')}</Divider>
           <Button size="large" block icon={<MailOutlined />} onClick={() => onEmailLink?.(identifier())}>
-            Sign in by email link
+            {t('auth.signInByEmailLink')}
           </Button>
         </>
       )}

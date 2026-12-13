@@ -2262,4 +2262,51 @@ export const ru: Record<keyof typeof en, string> = {
   'daily.previousDay': 'Предыдущий день',
   'daily.nextDay': 'Следующий день',
   'daily.dayLabel': 'День',
+
+  // --- Публичная часть: вход, шаги со ссылкой и страница ссылки входа (13-14) -----------------------
+  // Формулировка «если аккаунт использует…» одинакова для существующего и несуществующего адреса
+  // в обоих языках (D-07); 6-значный код, адреса, логины, ссылки и коды ошибок не переводятся.
+  'auth.signInToContinue': 'Войдите, чтобы продолжить',
+  'auth.logoutRevokedTitle': 'Вы вышли из аккаунта.',
+  'auth.logoutRevokedBody':
+    'Ваш пароль изменили или сбросили. Войдите с текущим паролем. Если его сбросил лид, используйте временный пароль, который он прислал.',
+  'auth.deactivatedTitle': 'Ваш аккаунт деактивирован.',
+  'auth.deactivatedBody': 'Если вам кажется, что это ошибка, спросите лида команды.',
+  'auth.expiredTitle': 'Сессия истекла.',
+  'auth.expiredBody': 'Войдите снова, чтобы продолжить.',
+  'auth.identifierLabel': 'Логин или email',
+  'auth.identifierRequired': 'Введите логин или email.',
+  'auth.passwordLabel': 'Пароль',
+  'auth.passwordRequired': 'Введите пароль.',
+  'auth.leadLinkHint': 'Попросите у лида команды одноразовую ссылку для входа.',
+  'auth.forgotPassword': 'Забыли пароль?',
+  'auth.signIn': 'Войти',
+  'auth.or': 'или',
+  'auth.signInByEmailLink': 'Войти по ссылке из письма',
+  'auth.pressToSignIn': 'Нажмите кнопку, чтобы войти. Ссылка работает один раз.',
+  'auth.backToSignIn': 'Вернуться ко входу',
+  'auth.emailStepHelper': 'Мы отправим ссылку и 6-значный код. Оба работают 15 минут.',
+  'auth.resetTitle': 'Сбросить пароль',
+  'auth.resetHelper': 'Мы отправим ссылку для входа. Затем задайте новый пароль в настройках.',
+  'auth.emailRequired': 'Введите адрес почты.',
+  'auth.emailMeLink': 'Отправить ссылку на почту',
+  'auth.backToPassword': 'Назад к паролю',
+  'auth.codeInvalid':
+    'Этот код недействителен или истёк. Откройте ссылку из самого свежего письма или запросите новую.',
+  'auth.checkEmailTitle': 'Проверьте почту',
+  'auth.sentHedgedBefore': 'Если аккаунт использует ',
+  'auth.sentHedgedAfter':
+    ', мы отправили ему ссылку для входа и 6-значный код. Оба работают 15 минут.',
+  'auth.sentAgain':
+    'Отправлено снова в {time}. Новое письмо заменяет прежние ссылку и код, используйте самое свежее.',
+  'auth.codeStepHint': 'Откройте ссылку на любом устройстве или введите код здесь.',
+  'auth.codeLabel': '6-значный код',
+  'auth.codeDigitAria': 'Цифра {n} из {total}',
+  'auth.signInWithCode': 'Войти по коду',
+  'auth.sendAnotherLink': 'Отправить ссылку ещё раз',
+  'auth.sendAnotherLinkIn': 'Отправить ссылку ещё раз через {seconds} с',
+  'auth.useDifferentEmail': 'Использовать другой email',
+  'auth.finishSignIn': 'Завершение входа',
+  'auth.linkIncompleteTitle': 'Ссылка для входа неполная.',
+  'auth.linkIncompleteBody': 'Откройте ссылку из письма снова или запросите новую.',
 }
