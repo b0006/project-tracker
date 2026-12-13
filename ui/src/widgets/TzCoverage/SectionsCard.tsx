@@ -1,6 +1,8 @@
 import { Card, Flex, theme, Typography } from 'antd'
 import { TzCode, TzStatusBar, type TzSectionRow } from '@/entities/TzItem'
-import { plural } from '@/shared/lib/plural'
+import type { Language } from '@/shared/const/languages'
+import { counted, translate, type CountForms } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 import { VisuallyHidden } from '@/shared/ui/VisuallyHidden'
 import { CountTitle } from './CountTitle'
 import { useCardBody } from './useCardBody'
@@ -8,20 +10,44 @@ import './SectionsCard.css'
 
 const { Text } = Typography
 
+const SECTION_FORMS: CountForms = {
+  one: 'section',
+  ruOne: 'раздел',
+  ruFew: 'раздела',
+  ruMany: 'разделов',
+}
+const ITEM_FORMS: CountForms = {
+  one: 'item',
+  ruOne: 'пункт',
+  ruFew: 'пункта',
+  ruMany: 'пунктов',
+}
+
+// The ` · ` between count parts is punctuation, not copy: it reads the same in both languages.
+const SEPARATOR = ' · '
+
 /**
  * Line 3 of a section row (UI-SPEC "Section row, line 3"). Zero parts stay: they are the shape of
  * the section (U12); dropped only when there are any. With nothing in scope the line says why
  * there is no % and no bar: only optional items (VOICE under Required) or every item dropped.
  */
-const countLine = (s: TzSectionRow): string => {
+const countLine = (s: TzSectionRow, language: Language = 'en'): string => {
   if (s.total === 0) {
     return s.dropped > 0
-      ? `All ${plural(s.dropped, 'item')} dropped.`
-      : 'Optional items only. Choose All items to count them.'
+      ? translate(language, 'tz.allDropped', {
+          count: counted(s.dropped, language, ITEM_FORMS),
+        })
+      : translate(language, 'tz.optionalOnly')
   }
   const { DONE, IN_PROGRESS, NOT_STARTED } = s.by_status
-  const dropped = s.dropped > 0 ? ` · ${s.dropped} dropped` : ''
-  return `${DONE} / ${s.total} done · ${s.linked_pct}% linked · ${IN_PROGRESS} in progress · ${NOT_STARTED} not started${dropped}`
+  const parts: string[] = [
+    translate(language, 'tz.countsDone', { done: DONE, total: s.total }),
+    translate(language, 'tz.countsLinked', { pct: s.linked_pct }),
+    translate(language, 'tz.countsInProgress', { inProgress: IN_PROGRESS }),
+    translate(language, 'tz.countsNotStarted', { notStarted: NOT_STARTED }),
+  ]
+  if (s.dropped > 0) parts.push(translate(language, 'tz.countsDropped', { count: s.dropped }))
+  return parts.join(SEPARATOR)
 }
 
 /**
@@ -39,6 +65,7 @@ const SectionRow = ({
   onShow?: (code: string) => void
 }) => {
   const { token } = theme.useToken()
+  const { language, t } = useLanguageContext()
   const inScope = section.total > 0
   const titleStyle = {
     fontWeight: 600,
@@ -57,7 +84,7 @@ const SectionRow = ({
       <Flex vertical gap={8}>
         <Flex gap={8} align="baseline">
           {onShow ? (
-            // The name is "Show items in CHAT: Чат": the English part hidden, and `lang` on the
+            // The name is "Show items in CHAT: Чат": the app's own part hidden, and `lang` on the
             // Russian title only, so a screen reader reads each part in its own voice (U26).
             <button
               type="button"
@@ -65,7 +92,7 @@ const SectionRow = ({
               onClick={() => onShow(section.code)}
               style={titleStyle}
             >
-              <VisuallyHidden>{`Show items in ${section.code}:`}</VisuallyHidden>{' '}
+              <VisuallyHidden>{t('tz.showItemsIn', { code: section.code })}</VisuallyHidden>{' '}
               <span lang="ru">{section.title}</span>
             </button>
           ) : (
@@ -84,11 +111,11 @@ const SectionRow = ({
             done={section.by_status.DONE}
             inProgress={section.by_status.IN_PROGRESS}
             notStarted={section.by_status.NOT_STARTED}
-            label={`Section ${section.code}`}
+            label={t('tz.sectionBarLabel', { code: section.code })}
           />
         ) : null}
         <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-          {countLine(section)}
+          {countLine(section, language)}
         </Text>
       </Flex>
     </li>
@@ -107,12 +134,19 @@ export const SectionsCard = ({
   onShowSection?: (code: string) => void
 }) => {
   const cardBody = useCardBody()
+  const { t } = useLanguageContext()
   return (
     <Card
-      title={<CountTitle title="Sections" count={sections.length} unit="section" />}
+      title={
+        <CountTitle title={t('tz.sections')} count={sections.length} unit={SECTION_FORMS} />
+      }
       styles={cardBody}
     >
-      <ul role="list" aria-label="Sections" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+      <ul
+        role="list"
+        aria-label={t('tz.sections')}
+        style={{ listStyle: 'none', margin: 0, padding: 0 }}
+      >
         {sections.map((section, i) => (
           <SectionRow
             key={section.code}

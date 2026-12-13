@@ -2,8 +2,10 @@ import { useRef, type ReactNode } from 'react'
 import { Card, Col, Empty, Flex, Row, Skeleton, Statistic, theme, Typography } from 'antd'
 import type { TzCounts, TzOverview } from '@/entities/TzItem'
 import { HEADER_HEIGHT } from '@/shared/const/layout'
+import type { Language } from '@/shared/const/languages'
 import { getRouteTz } from '@/shared/const/router'
-import { plural } from '@/shared/lib/plural'
+import { counted, type CountForms, type TranslationKey } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 import { ItemsCard, type TzItemsNav } from './ItemsCard'
 import { SectionsCard } from './SectionsCard'
 import { UncoveredCard } from './UncoveredCard'
@@ -26,10 +28,17 @@ interface Props {
 }
 
 interface Tile {
-  title: string
+  titleKey: TranslationKey
   value: (c: TzCounts) => number
   suffix?: string
-  footer: (c: TzCounts) => string
+  footer: (c: TzCounts, language: Language, t: (key: TranslationKey, params?: Record<string, string | number>) => string) => string
+}
+
+const ITEM_FORMS: CountForms = {
+  one: 'item',
+  ruOne: 'пункт',
+  ruFew: 'пункта',
+  ruMany: 'пунктов',
 }
 
 // The headline tiles in UI-SPEC order (D-07, U4, U5). Every number is the server's: the two
@@ -37,29 +46,35 @@ interface Tile {
 // the footer; Uncovered is the in-scope items without a live ticket and Dropped the lead's drops.
 const TILES: Tile[] = [
   {
-    title: 'Covered',
+    titleKey: 'tz.covered',
     value: (c) => c.done_pct,
     suffix: '%',
-    footer: (c) => `${c.by_status.DONE} of ${plural(c.total, 'item')} done`,
+    footer: (c, language, t) =>
+      t('tz.coveredFooter', { done: c.by_status.DONE, items: counted(c.total, language, ITEM_FORMS) }),
   },
   {
-    title: 'Planned',
+    titleKey: 'tz.planned',
     value: (c) => c.linked_pct,
     suffix: '%',
-    footer: (c) => `${c.linked} of ${c.total} linked to tickets`,
+    footer: (c, _language, t) => t('tz.plannedFooter', { linked: c.linked, total: c.total }),
   },
-  { title: 'Uncovered', value: (c) => c.total - c.linked, footer: () => 'no ticket yet' },
-  { title: 'Dropped', value: (c) => c.dropped, footer: () => 'not counted' },
+  {
+    titleKey: 'tz.uncovered',
+    value: (c) => c.total - c.linked,
+    footer: (_c, _language, t) => t('tz.uncoveredFooter'),
+  },
+  { titleKey: 'tz.dropped', value: (c) => c.dropped, footer: (_c, _language, t) => t('tz.droppedFooter') },
 ]
 
 const TileCard = ({ tile, counts }: { tile: Tile; counts: TzCounts }) => {
   const { token } = theme.useToken()
+  const { language, t } = useLanguageContext()
   return (
     <Card size="small" style={{ height: '100%' }}>
       <Flex vertical gap={4}>
-        <Statistic title={tile.title} value={tile.value(counts)} suffix={tile.suffix} />
+        <Statistic title={t(tile.titleKey)} value={tile.value(counts)} suffix={tile.suffix} />
         <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-          {tile.footer(counts)}
+          {tile.footer(counts, language, t)}
         </Text>
       </Flex>
     </Card>
@@ -69,6 +84,7 @@ const TileCard = ({ tile, counts }: { tile: Tile; counts: TzCounts }) => {
 /** No ТЗ items at all (UI-SPEC Core elements "Empty state"): what happens next, by role. */
 const EmptyTz = ({ isLead, actions }: { isLead: boolean; actions?: ReactNode }) => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   return (
     <Card>
       <Empty
@@ -84,13 +100,9 @@ const EmptyTz = ({ isLead, actions }: { isLead: boolean; actions?: ReactNode }) 
                 lineHeight: token.lineHeightHeading5,
               }}
             >
-              No ТЗ yet
+              {t('tz.emptyTitle')}
             </Title>
-            <Text type="secondary">
-              {isLead
-                ? 'Import the ТЗ items from the roadmap file. Tickets created by the roadmap import get linked to them.'
-                : 'Your lead imports the ТЗ here. Check back later.'}
-            </Text>
+            <Text type="secondary">{isLead ? t('tz.emptyLead') : t('tz.emptyMember')}</Text>
           </Flex>
         }
       >
@@ -112,11 +124,12 @@ const EmptyTz = ({ isLead, actions }: { isLead: boolean; actions?: ReactNode }) 
  */
 export const TzCoverageSkeleton = () => {
   const cardBody = useCardBody()
+  const { t } = useLanguageContext()
   return (
     <Flex vertical gap={24}>
       <Row gutter={[16, 16]}>
         {TILES.map((tile) => (
-          <Col key={tile.title} xs={12} md={6}>
+          <Col key={tile.titleKey} xs={12} md={6}>
             <Card size="small">
               <Skeleton active title={false} paragraph={{ rows: 1 }} />
             </Card>
@@ -125,17 +138,17 @@ export const TzCoverageSkeleton = () => {
       </Row>
       <Row gutter={[24, 16]}>
         <Col xs={24} xl={16}>
-          <Card title="Sections" styles={cardBody}>
+          <Card title={t('tz.sections')} styles={cardBody}>
             <Skeleton active paragraph={{ rows: 8 }} />
           </Card>
         </Col>
         <Col xs={24} xl={8}>
-          <Card title="Uncovered" styles={cardBody}>
+          <Card title={t('tz.uncovered')} styles={cardBody}>
             <Skeleton active paragraph={{ rows: 4 }} />
           </Card>
         </Col>
       </Row>
-      <Card title="Items" styles={cardBody}>
+      <Card title={t('tz.items')} styles={cardBody}>
         <Skeleton active paragraph={{ rows: 8 }} />
       </Card>
     </Flex>
@@ -149,6 +162,7 @@ export const TzCoverageSkeleton = () => {
  */
 export const TzCoverage = ({ data, isLead, emptyActions, items }: Props) => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   const itemsRef = useRef<HTMLDivElement>(null)
   const itemsHeadingRef = useRef<HTMLDivElement>(null)
   // No ТЗ items at all: the empty state, and the Items card (with its request) never mounts.
@@ -165,7 +179,7 @@ export const TzCoverage = ({ data, isLead, emptyActions, items }: Props) => {
     <Flex vertical gap={24}>
       <Row gutter={[16, 16]}>
         {TILES.map((tile) => (
-          <Col key={tile.title} xs={12} md={6}>
+          <Col key={tile.titleKey} xs={12} md={6}>
             <TileCard tile={tile} counts={data.overall} />
           </Col>
         ))}

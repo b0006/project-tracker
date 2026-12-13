@@ -7,6 +7,7 @@ import { TicketKey } from '@/entities/Ticket'
 import { TzCode, TzStatusTag, type TzItemRow, type TzTicketRef } from '@/entities/TzItem'
 import { AcceptSuggestionButton, TzStatusSelect } from '@/features/SetTzStatus'
 import { getRouteTicket } from '@/shared/const/router'
+import { useLanguageContext } from '@/shared/lib/language'
 
 const { Text } = Typography
 
@@ -74,6 +75,7 @@ export const ItemRow = memo(function ItemRow({
   firstInList = false,
 }: Props) {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   const [pending, setPending] = useState(false)
   const tickets = [...item.tickets].sort((a, b) => a.id - b.id)
   return (
@@ -105,7 +107,7 @@ export const ItemRow = memo(function ItemRow({
             <Flex gap={4} align="center">
               <BulbOutlined aria-hidden style={{ color: token.colorTextSecondary }} />
               <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-                Tickets suggest
+                {t('tz.ticketsSuggest')}
               </Text>
               <TzStatusTag status={item.suggested_status} />
             </Flex>
@@ -117,12 +119,12 @@ export const ItemRow = memo(function ItemRow({
         <Flex wrap gap={8} align="center" style={{ fontSize: token.fontSizeSM }}>
           {tickets.length === 0 ? (
             <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-              No tickets linked.
+              {t('tz.noTickets')}
             </Text>
           ) : (
             <>
               <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-                Tickets:
+                {t('tz.ticketsLine')}
               </Text>
               {tickets.map((ticket) => (
                 <TicketRef key={ticket.id} ticket={ticket} />

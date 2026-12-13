@@ -15,7 +15,7 @@ import {
 import { SearchOutlined } from '@ant-design/icons'
 import {
   TZ_STATUSES,
-  TZ_STATUS_WORD,
+  tzStatusWord,
   useGetTzItemQuery,
   useListTzItemsQuery,
   type TzItemRow,
@@ -23,7 +23,8 @@ import {
   type TzStatus,
 } from '@/entities/TzItem'
 import { historyEntryKey } from '@/shared/lib/historyEntryKey'
-import { plural } from '@/shared/lib/plural'
+import { counted, type CountForms } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 import { CountTitle } from './CountTitle'
 import { ItemRow } from './ItemRow'
 import { useCardBody } from './useCardBody'
@@ -90,7 +91,19 @@ const Q_MAX = 200
 
 const REFETCH = { refetchOnFocus: true, refetchOnReconnect: true, refetchOnMountOrArgChange: true }
 
-const STATUS_OPTIONS = TZ_STATUSES.map((value) => ({ value, label: TZ_STATUS_WORD[value] }))
+const ITEM_FORMS: CountForms = {
+  one: 'item',
+  ruOne: 'пункт',
+  ruFew: 'пункта',
+  ruMany: 'пунктов',
+}
+const STATUS_FORMS: CountForms = {
+  one: 'status',
+  many: 'statuses',
+  ruOne: 'статус',
+  ruFew: 'статуса',
+  ruMany: 'статусов',
+}
 
 const hasFilters = (f: TzFilters) =>
   f.section !== null || f.status !== null || f.uncovered || f.differs || f.q !== ''
@@ -112,10 +125,11 @@ const ItemList = memo(function ItemList({
   isLead: boolean
   busy?: boolean
 }) {
+  const { t } = useLanguageContext()
   return (
     <ul
       role="list"
-      aria-label="ТЗ items"
+      aria-label={t('tz.itemsAria')}
       aria-busy={busy || undefined}
       style={{ listStyle: 'none', margin: 0, padding: 0, opacity: busy ? 0.6 : undefined }}
     >
@@ -136,15 +150,18 @@ const ItemList = memo(function ItemList({
   )
 })
 
-const LoadError = ({ onReload }: { onReload: () => void }) => (
-  <Alert
-    type="error"
-    showIcon
-    title="Couldn't load the ТЗ items."
-    description="Check your connection and try again."
-    action={<Button onClick={onReload}>Reload items</Button>}
-  />
-)
+const LoadError = ({ onReload }: { onReload: () => void }) => {
+  const { t } = useLanguageContext()
+  return (
+    <Alert
+      type="error"
+      showIcon
+      title={t('tz.itemsLoadFailed')}
+      description={t('tz.checkConnection')}
+      action={<Button onClick={onReload}>{t('tz.reloadItems')}</Button>}
+    />
+  )
+}
 
 const isNotFound = (error: unknown) =>
   typeof error === 'object' && error !== null && 'status' in error && error.status === 404
@@ -164,6 +181,7 @@ const SingleItem = ({
   onShowAllItems: () => void
 }) => {
   const { code } = target
+  const { t } = useLanguageContext()
   const { currentData: item, isError, error, refetch } = useGetTzItemQuery(
     { code: code ?? '' },
     { skip: code === null, ...REFETCH },
@@ -178,12 +196,17 @@ const SingleItem = ({
 
   const showAll = (
     <Button type="link" size="small" onClick={onShowAllItems}>
-      Show all items
+      {t('tz.showAllItems')}
     </Button>
   )
   if (code === null || (isError && isNotFound(error))) {
     return (
-      <Alert type="warning" showIcon title={`There's no ТЗ item ${target.raw}.`} action={showAll} />
+      <Alert
+        type="warning"
+        showIcon
+        title={t('tz.itemMissing', { raw: target.raw })}
+        action={showAll}
+      />
     )
   }
   let row
@@ -200,7 +223,7 @@ const SingleItem = ({
   }
   return (
     <Flex vertical gap={16}>
-      <Alert type="info" showIcon title={`Showing ${code} only.`} action={showAll} />
+      <Alert type="info" showIcon title={t('tz.showingOnly', { code })} action={showAll} />
       {row}
     </Flex>
   )
@@ -233,7 +256,12 @@ const FilterBar = ({
   searchRef,
 }: FilterBarProps) => {
   const screens = Grid.useBreakpoint()
+  const { language, t } = useLanguageContext()
   const wide = (px: number) => (screens.md ? px : '100%')
+  const statusOptions = TZ_STATUSES.map((value) => ({
+    value,
+    label: tzStatusWord(value, language),
+  }))
   const [searchText, setSearchText] = useState(filters.q)
   // The history entry the last keystroke was typed on, while that text may still be waiting.
   const [typedOn, setTypedOn] = useState<string | null>(null)
@@ -261,8 +289,8 @@ const FilterBar = ({
       <Input
         ref={searchRef}
         allowClear
-        aria-label="Search ТЗ items"
-        placeholder="Search code or text"
+        aria-label={t('tz.searchAria')}
+        placeholder={t('tz.searchPlaceholder')}
         prefix={<SearchOutlined aria-hidden />}
         maxLength={Q_MAX}
         value={searchText}
@@ -272,8 +300,8 @@ const FilterBar = ({
       <Select<string>
         allowClear
         showSearch={{ optionFilterProp: 'label' }}
-        aria-label="Section"
-        placeholder="All sections"
+        aria-label={t('tz.sectionFilterAria')}
+        placeholder={t('tz.allSections')}
         value={filters.section ?? undefined}
         onChange={(section) => onFiltersChange({ section: section ?? null })}
         options={sections.map((s) => ({ value: s.code, label: `${s.code} · ${s.title}` }))}
@@ -281,11 +309,11 @@ const FilterBar = ({
       />
       <Select<TzStatus>
         allowClear
-        aria-label="Status"
-        placeholder="Any status"
+        aria-label={t('tz.statusFilterAria')}
+        placeholder={t('tz.anyStatus')}
         value={filters.status ?? undefined}
         onChange={(status) => onFiltersChange({ status: status ?? null })}
-        options={STATUS_OPTIONS}
+        options={statusOptions}
         style={{ width: wide(160) }}
       />
       <Flex wrap gap={8} align="center">
@@ -293,18 +321,18 @@ const FilterBar = ({
           checked={filters.uncovered}
           onChange={(e) => onFiltersChange({ uncovered: e.target.checked })}
         >
-          Uncovered only
+          {t('tz.uncoveredOnly')}
         </Checkbox>
         <Checkbox
           checked={filters.differs}
           onChange={(e) => onFiltersChange({ differs: e.target.checked })}
         >
-          Suggestion differs
+          {t('tz.suggestionDiffers')}
         </Checkbox>
       </Flex>
       {hasFilters(filters) || searchText !== '' ? (
         <Button type="link" onClick={clear}>
-          Clear filters
+          {t('tz.clearFilters')}
         </Button>
       ) : null}
     </Flex>
@@ -333,6 +361,7 @@ export const ItemsCard = ({
   headingRef,
 }: ItemsCardProps & { headingRef?: Ref<HTMLDivElement> }) => {
   const cardBody = useCardBody()
+  const { language, t } = useLanguageContext()
   const searchRef = useRef<InputRef>(null)
 
   // Clear filters (the bar's link and the empty state's button) puts the cursor back in search.
@@ -370,8 +399,8 @@ export const ItemsCard = ({
     } else if (data.items.length === 0) {
       count = 0
       list = (
-        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No items match these filters.">
-          {hasFilters(filters) ? <Button onClick={clear}>Clear filters</Button> : null}
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('tz.noMatches')}>
+          {hasFilters(filters) ? <Button onClick={clear}>{t('tz.clearFilters')}</Button> : null}
         </Empty>
       )
     } else {
@@ -397,12 +426,12 @@ export const ItemsCard = ({
             showIcon
             title={
               differsCount === 1
-                ? `${plural(differsCount, 'status', 'statuses')} differs from what the tickets suggest.`
-                : `${plural(differsCount, 'status', 'statuses')} differ from what the tickets suggest.`
+                ? t('tz.differsOne', { statuses: counted(differsCount, language, STATUS_FORMS) })
+                : t('tz.differsMany', { statuses: counted(differsCount, language, STATUS_FORMS) })
             }
             action={
               <Button type="link" size="small" onClick={onReviewDiffers}>
-                Review them
+                {t('tz.reviewThem')}
               </Button>
             }
           />
@@ -417,9 +446,9 @@ export const ItemsCard = ({
       id="tz-items-heading"
       ref={headingRef}
       tabIndex={-1}
-      title="Items"
+      title={t('tz.items')}
       count={count}
-      unit="item"
+      unit={ITEM_FORMS}
     />
   )
   return (

@@ -15,6 +15,7 @@ import { APP_NAME } from '@/shared/const/app'
 import { RoutePaths } from '@/shared/const/router'
 import { historyEntryKey } from '@/shared/lib/historyEntryKey'
 import { useDocumentTitle } from '@/shared/lib/hooks'
+import { useLanguageContext } from '@/shared/lib/language'
 import {
   TzCoverage,
   TzCoverageSkeleton,
@@ -27,11 +28,6 @@ import {
 const { Title, Text } = Typography
 
 type Scope = TzScope
-
-const SCOPE_OPTIONS: { label: string; value: Scope }[] = [
-  { label: 'Required', value: 'required' },
-  { label: 'All items', value: 'all' },
-]
 
 /** `q` longer than this is ignored as if absent (the server's cap). */
 const Q_MAX = 200
@@ -88,6 +84,7 @@ const writeFilter = <K extends keyof TzFilters>(
  */
 export const TzPage = () => {
   const { token } = theme.useToken()
+  const { t } = useLanguageContext()
   const isLead = useSelector(selectIsLead)
   useDocumentTitle(`ТЗ · ${APP_NAME}`)
   const [searchParams, setSearchParams] = useSearchParams()
@@ -104,7 +101,7 @@ export const TzPage = () => {
     { scope },
     { refetchOnFocus: true, refetchOnReconnect: true, refetchOnMountOrArgChange: true },
   )
-  const reload = <Button onClick={() => void refetch()}>Reload coverage</Button>
+  const reload = <Button onClick={() => void refetch()}>{t('tz.reload')}</Button>
   // One Import ТЗ dialog for the header's button and the empty page's: it lives here, so the
   // empty page going away once the import applied leaves it (and its result step) open.
   const [importOpen, setImportOpen] = useState(false)
@@ -214,8 +211,8 @@ export const TzPage = () => {
       <Alert
         type="error"
         showIcon
-        title="Couldn't load the ТЗ coverage."
-        description="Check your connection and try again."
+        title={t('tz.loadFailed')}
+        description={t('tz.checkConnection')}
         action={reload}
       />
     )
@@ -247,25 +244,25 @@ export const TzPage = () => {
               lineHeight: token.lineHeightHeading3,
             }}
           >
-            ТЗ coverage
+            {t('tz.title')}
           </Title>
-          <Text type="secondary">
-            The organizer&apos;s spec, item by item: what is built, what has tickets and what nobody
-            has picked up yet.
-          </Text>
+          <Text type="secondary">{t('tz.intro')}</Text>
         </div>
         <Flex gap={8} align="flex-start" wrap>
           <Flex vertical gap={4}>
             {/* AntD draws the selected segment on colorBgElevated, never colorPrimary (UI-SPEC). */}
             <Segmented<Scope>
-              aria-label="Scope"
-              options={SCOPE_OPTIONS}
+              aria-label={t('tz.scopeAria')}
+              options={[
+                { label: t('tz.scopeRequired'), value: 'required' },
+                { label: t('tz.scopeAll'), value: 'all' },
+              ]}
               value={scope}
               onChange={setScope}
             />
             {scope === 'required' ? (
               <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-                Optional items (VOICE) are left out.
+                {t('tz.scopeHint')}
               </Text>
             ) : null}
           </Flex>
@@ -279,8 +276,8 @@ export const TzPage = () => {
         <Alert
           type="warning"
           showIcon
-          title="Couldn't refresh the ТЗ."
-          description="What you see may be out of date. Check your connection and try again."
+          title={t('tz.refreshFailed')}
+          description={t('tz.refreshHint')}
           action={reload}
         />
       ) : null}

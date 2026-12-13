@@ -1,6 +1,8 @@
 import { Button, Card, Empty, Flex, theme, Typography } from 'antd'
 import { OptionalTag } from '@/entities/Phase'
 import { TzCode, TzStatusTag, type TzUncoveredRow } from '@/entities/TzItem'
+import { type CountForms } from '@/shared/lib/i18n'
+import { useLanguageContext } from '@/shared/lib/language'
 import { CountTitle } from './CountTitle'
 import { useCardBody } from './useCardBody'
 
@@ -8,6 +10,13 @@ const { Text } = Typography
 
 /** Rows shown before the "Show all" link (UI-SPEC U16). */
 const SHOWN = 10
+
+const UNCOVERED_FORMS: CountForms = {
+  one: 'uncovered item',
+  ruOne: 'непокрытый пункт',
+  ruFew: 'непокрытых пункта',
+  ruMany: 'непокрытых пунктов',
+}
 
 /**
  * One uncovered item: the code as a link to its single-item view, the status, Optional when
@@ -70,21 +79,28 @@ export const UncoveredCard = ({
 }) => {
   const { token } = theme.useToken()
   const cardBody = useCardBody()
+  const { t } = useLanguageContext()
   return (
     <Card
-      title={<CountTitle title="Uncovered" count={rows.length} unit="uncovered item" />}
+      title={
+        <CountTitle
+          title={t('tz.uncovered')}
+          count={rows.length}
+          unit={UNCOVERED_FORMS}
+        />
+      }
       styles={cardBody}
     >
       {rows.length === 0 ? (
-        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Every item in scope has a ticket." />
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('tz.everythingCovered')} />
       ) : (
         <Flex vertical gap={8} align="flex-start">
           <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-            Items in scope with no ticket, in spec order. Link a ticket to one from the ticket page.
+            {t('tz.uncoveredHint')}
           </Text>
           <ul
             role="list"
-            aria-label="Uncovered items"
+            aria-label={t('tz.uncoveredItemsAria')}
             style={{ listStyle: 'none', margin: 0, padding: 0, alignSelf: 'stretch' }}
           >
             {rows.slice(0, SHOWN).map((row, i) => (
@@ -93,7 +109,7 @@ export const UncoveredCard = ({
           </ul>
           {rows.length > SHOWN && onShowAll ? (
             <Button type="link" onClick={onShowAll} style={{ paddingInline: 0 }}>
-              {`Show all ${rows.length} uncovered items`}
+              {t('tz.showAllUncovered', { count: rows.length })}
             </Button>
           ) : null}
         </Flex>
