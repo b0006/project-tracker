@@ -27,11 +27,13 @@ interface Props {
   items?: TzItemsNav
 }
 
+type TzTranslate = (key: TranslationKey, params?: Record<string, string | number>) => string
+
 interface Tile {
   titleKey: TranslationKey
   value: (c: TzCounts) => number
   suffix?: string
-  footer: (c: TzCounts, language: Language, t: (key: TranslationKey, params?: Record<string, string | number>) => string) => string
+  footer: (c: TzCounts, language: Language, t: TzTranslate) => string
 }
 
 const ITEM_FORMS: CountForms = {
@@ -50,7 +52,10 @@ const TILES: Tile[] = [
     value: (c) => c.done_pct,
     suffix: '%',
     footer: (c, language, t) =>
-      t('tz.coveredFooter', { done: c.by_status.DONE, items: counted(c.total, language, ITEM_FORMS) }),
+      t('tz.coveredFooter', {
+        done: c.by_status.DONE,
+        items: counted(c.total, language, ITEM_FORMS),
+      }),
   },
   {
     titleKey: 'tz.planned',
@@ -63,7 +68,11 @@ const TILES: Tile[] = [
     value: (c) => c.total - c.linked,
     footer: (_c, _language, t) => t('tz.uncoveredFooter'),
   },
-  { titleKey: 'tz.dropped', value: (c) => c.dropped, footer: (_c, _language, t) => t('tz.droppedFooter') },
+  {
+    titleKey: 'tz.dropped',
+    value: (c) => c.dropped,
+    footer: (_c, _language, t) => t('tz.droppedFooter'),
+  },
 ]
 
 const TileCard = ({ tile, counts }: { tile: Tile; counts: TzCounts }) => {

@@ -212,7 +212,9 @@ export const ImportTzModal = ({ open, onClose }: ImportTzModalProps) => {
   } else if (step.kind === 'checking') {
     body = (
       <Flex vertical gap={16}>
-        <Text style={{ overflowWrap: 'anywhere' }}>{t('roadmap.import.checking', { filename: step.filename })}</Text>
+        <Text style={{ overflowWrap: 'anywhere' }}>
+          {t('roadmap.import.checking', { filename: step.filename })}
+        </Text>
         <Skeleton active title={false} paragraph={{ rows: 4 }} />
       </Flex>
     )

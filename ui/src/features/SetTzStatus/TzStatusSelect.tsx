@@ -33,7 +33,10 @@ export const TzStatusSelect = ({ item, disabled = false, onPendingChange }: Prop
   const [updateTzItem, { isLoading }] = useUpdateTzItemMutation()
   const [sending, setSending] = useState<TzStatus | null>(null)
   const { code } = item
-  const options = TZ_STATUSES.map((value) => ({ value, label: tzStatusWord(value, language) }))
+  const options = TZ_STATUSES.map((value) => ({
+    value,
+    label: tzStatusWord(value, language),
+  }))
 
   const onChange = async (status: TzStatus) => {
     setSending(status)
